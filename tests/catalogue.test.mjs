@@ -141,7 +141,7 @@ test('stars are where the coordinates in their names say', () => {
 });
 
 test('what the newer Gaia list does not confirm is left out', () => {
-  // It was closer than Altair in 2018. In 2022, the star at its place is 9,000 light-years away.
+  // In 2018 it was 19.6 light-years away. In 2022, the star at its place is 9,000 light-years away.
   assert(!stars.some(star => star.Common_name_of_the_star === 'Gaia DR2 5312099874809857024'), 'No star near the Sun');
   assert(stars.some(star => star.Common_name_of_the_star === 'Gaia DR2 5692638306546374016'), 'This one is confirmed, with a new number');
 });
