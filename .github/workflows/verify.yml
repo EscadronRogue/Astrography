@@ -37,7 +37,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps ${{ matrix.browser }}
+      # The download sometimes hangs. Then it is tried again, instead of blocking the job until its time is up.
+      - run: for attempt in 1 2 3; do timeout 240 npx playwright install --with-deps ${{ matrix.browser }} && exit 0; done; exit 1
       # Firefox needs a screen for 3D graphics, even a virtual one.
       - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} npm run test:browser
         env:

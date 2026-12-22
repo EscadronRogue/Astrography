@@ -3,12 +3,13 @@
  */
 import { state } from './appStateFactory.js';
 import { createMapFiles } from './exportBindings.js';
+import { createHistory } from './history.js';
 import { hideProgress, setProgress, showStartError } from './loadingProgress.js';
 import { MapView } from './mapView.js';
-import { loadPresets, savePresets } from './presets.js';
 import { setupMapToggles } from './projectionVisibility.js';
 import { createRenderRequester } from './renderFrame.js';
 import { revealStar } from './revealStar.js';
+import { loadSettings, saveSettings } from './savedSettings.js';
 import { projectStars } from './starPreprocessor.js';
 import { updateViewpointControls } from './viewpointControls.js';
 import { loadStarData } from '../data/loaders/loadStarData.js';
@@ -31,6 +32,8 @@ import { notify, notifyError } from '../shared/userNotifications.js';
 import { getViewpointPosition, setViewpointStar } from '../shared/viewpoint.js';
 import { setupMapTools } from '../ui/mapTools.js';
 import { buildPlaceList, buildSidebar } from '../ui/sidebar/buildSidebar.js';
+import { setupHistoryButtons } from '../ui/historyButtons.js';
+import { setupPresets } from '../ui/presetPanel.js';
 import { setupEmpirePanel } from '../ui/sidebar/empirePanel.js';
 import { setupStarSearch } from '../ui/starSearch.js';
 import { setupTips } from '../ui/tips.js';
@@ -55,11 +58,12 @@ async function loadMapFonts() {
 
 function updateStarCount({ filters, stars }) {
   const range = filters.minDistance > 0 ? `${filters.minDistance} to ${filters.maxDistance} light-years away` : `within ${filters.maxDistance} light-years`;
-  document.getElementById('star-count').textContent =
-    `${stars.length.toLocaleString('en')} ${stars.length === 1 ? 'star' : 'stars'} ${range}`;
+  const place = document.createElement('span');
+  place.textContent = ` ${range}`;
+  document.getElementById('star-count').replaceChildren(`${stars.length.toLocaleString('en')} ${stars.length === 1 ? 'star' : 'stars'}`, place);
 }
 
-function createContext(form, maps, sidebar, requestRender) {
+function createContext(form, maps, sidebar, requestRender, history) {
   let timer = 0;
   /** Name of the slider that moved since the last update, and how long updates took for each. */
   let slider = '';
@@ -69,7 +73,10 @@ function createContext(form, maps, sidebar, requestRender) {
     getMaps: () => maps,
     requestRender,
     syncControls: sidebar.sync,
-    saveSettings: () => savePresets(form),
+    saveSettings() {
+      saveSettings(form);
+      history.record('settings');
+    },
 
     async applyFilters() {
       clearTimeout(timer);
@@ -251,9 +258,15 @@ export async function bootstrapApp() {
     const requestRender = createRenderRequester(mapList);
     setRenderRequester(requestRender);
 
-    const ctx = createContext(form, maps, sidebar, requestRender);
-    loadPresets(form);
+    loadSettings(form);
     sidebar.sync();
+    const history = createHistory(form, {
+      onRestore() {
+        form.querySelectorAll('input[name="map-projection"]').forEach(input => input.dispatchEvent(new Event('change', { bubbles: true })));
+        form.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+    const ctx = createContext(form, maps, sidebar, requestRender, history);
     setupMapToggles(maps, ctx.scheduleFilters);
     form.addEventListener('change', () => {
       ctx.scheduleFilters();
@@ -269,6 +282,9 @@ export async function bootstrapApp() {
     );
     ctx.markPlace = buildPlaceList(places, ctx.selectPlace);
     setupEmpires(ctx);
+    onEmpiresChange(() => history.record('empires'));
+    setupHistoryButtons(history);
+    setupPresets(form);
     setupInteractions(ctx, mapList);
     setupMapTools(createMapFiles({ state, maps, yieldToUI }));
     setupTips();

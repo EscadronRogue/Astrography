@@ -5,7 +5,7 @@ import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions.mjs';
 import { DEFAULT_FILTERS, findStar, getProjectPath, loadCatalogue, readJson } from './support.mjs';
-import { migratePresetForm } from '../src/app/presets.js';
+import { migrateSettings } from '../src/app/savedSettings.js';
 import {
   validateCloudData,
   validateConstellationCenters,
@@ -39,19 +39,19 @@ test('stars are found by all their names', () => {
 });
 
 test('settings saved by earlier versions still work', () => {
-  const old = migratePresetForm({
+  const old = migrateSettings({
     'dust-cloud-leo': false, 'dust-density-leo': true, 'max-distance-slider': '40', 'connection-width-slider': '0.2'
   }, 3);
   assertEqual(old['dust-cloud-leo'], true, 'A cloud that was shown as haze is still shown');
   assertEqual(old['max-distance-slider'], '40', 'Others are kept');
   assert(!('dust-density-leo' in old) && !('connection-width-slider' in old), 'Settings with another meaning are dropped');
   assertArrayEqual(
-    migratePresetForm({ 'dust-cloud-leo': true, 'dust-cloud-mode-lines': true, 'cloud-density-radius-slider': '7', 'cloud-opacity-slider': '100' }, 5),
+    migrateSettings({ 'dust-cloud-leo': true, 'dust-cloud-mode-lines': true, 'cloud-density-radius-slider': '7', 'cloud-opacity-slider': '100' }, 5),
     { 'dust-cloud-leo': true },
     'Clouds stay selected, without the ways of drawing them that are gone'
   );
   const current = { 'connection-width-slider': '4', 'cloud-opacity-slider': '50' };
-  assertArrayEqual(migratePresetForm(current, 6), current, 'Current settings are left alone');
+  assertArrayEqual(migrateSettings(current, 6), current, 'Current settings are left alone');
 });
 
 test('exported pictures are large and have the shape of the map', () => {

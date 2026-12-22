@@ -26,6 +26,9 @@ const STAR_LIFT = 30;
 const NEAR_VIEW = 0.75;
 /** Diameter of emblems that stand alone, in pixels. */
 const EMBLEM_SIZE = 32;
+/** Radius of the mark at the foot of a star in the 3D map, and the shortest line with its length beside it, in pixels. */
+const FOOT_SIZE = 6;
+const MIN_HEIGHT_LINE = 34;
 
 export class MapView {
   /**
@@ -398,8 +401,10 @@ export class MapView {
     context.textAlign = 'left';
 
     if (!isExport && this.hoveredStar !== this.state.selectedStarData) {
+      this.drawHeight(context, this.hoveredStar, project, HOVERED_COLOR);
       this.drawRing(context, this.hoveredStar, project, camera, HOVERED_COLOR, 1.1);
     }
+    this.drawHeight(context, this.state.selectedStarData, project, SELECTED_COLOR);
     this.drawRing(context, this.state.selectedStarData, project, camera, SELECTED_COLOR, 1.5);
     this.drawEmblems(context, project, camera);
     if (legend) drawLegend(context, legend);
@@ -418,6 +423,48 @@ export class MapView {
       drawEmblem(context, empire, point.x, point.y - EMBLEM_SIZE * 0.8, EMBLEM_SIZE, () => this.requestRender());
       context.globalAlpha = 1;
     });
+  }
+
+  /**
+   * Shows where a star of the 3D map is in depth: a line down or up to the plane of the rings, with its length, and one
+   * from there to the middle.
+   */
+  drawHeight(context, star, project, color) {
+    if (this.projection.isSky || !this.layers.get('grid')?.object || !star || !this.starSet.has(star)) return;
+    const { x, y, z } = this.getStarPosition(star);
+    const [top, foot, middle] = [{}, {}, {}];
+    if (!project(x, y, z, top) || !project(x, 0, z, foot) || !project(0, 0, 0, middle)) return;
+    const drawLine = (points, alpha) => {
+      context.globalAlpha = alpha;
+      context.beginPath();
+      points.forEach((point, index) => context[index ? 'lineTo' : 'moveTo'](point.x, point.y));
+      context.stroke();
+    };
+    context.strokeStyle = color;
+    context.lineWidth = 1;
+    // A small circle that lies in the plane shows how the plane is tilted.
+    const radius = FOOT_SIZE / foot.scale;
+    drawLine(Array.from({ length: 25 }, (_, index) => {
+      const point = {};
+      project(x + radius * Math.cos(index * Math.PI / 12), 0, z + radius * Math.sin(index * Math.PI / 12), point);
+      return point;
+    }), 0.8);
+    drawLine([middle, foot], 0.3);
+    drawLine([top, foot], 0.8);
+    const length = Math.hypot(top.x - foot.x, top.y - foot.y);
+    if (length > MIN_HEIGHT_LINE) {
+      context.globalAlpha = 0.9;
+      context.fillStyle = color;
+      context.font = '11px Inter, sans-serif';
+      context.textBaseline = 'middle';
+      const place = [`${Math.abs(y).toFixed(1)} LY`, (top.x + foot.x) / 2 + 6, (top.y + foot.y) / 2];
+      // A dark edge, because names of stars can lie behind it.
+      context.strokeStyle = '#070a12';
+      context.lineWidth = 3;
+      context.strokeText(...place);
+      context.fillText(...place);
+    }
+    context.globalAlpha = 1;
   }
 
   drawRing(context, star, project, camera, color, lineWidth) {

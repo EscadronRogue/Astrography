@@ -4,11 +4,13 @@ Maps of 9,500 stars within 100 light-years of the Sun, in the browser.
 
 ![The 3D map of the stars within 20 light-years](screenshots/3d-map.webp)
 
-- **3D map** – where the stars really are, with distance rings.
+- **3D map** – where the stars really are, with distance rings. Pointing at a star shows how far it is above or below their plane.
 - **Sky map** – the whole sky unrolled, by right ascension and declination. It goes on past its left and right edges, so any part of the sky can be moved to the middle.
 - **Sky globe** – the same sky on a ball, seen from outside.
 
 You can search for a star by any of its names, open its card, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, the space around each star, seas and continents, interstellar gas clouds, constellations, and the planes of the galaxy, the ecliptic and the equator.
+
+**Presets** show ready-made maps with one click. Everything can be undone: settings, presets, a reset, and changes of empires.
 
 **The space around each star** can be shown like the countries of a political map, as a slice, or for a single star. **Star empires** join stars of your choice: the space of all of them becomes one territory with a name, a color and an emblem, which is one of the 88 constellations or a picture of your own.
 
@@ -39,6 +41,7 @@ Needs Node.js 22 or later, and `npm ci` once.
 | `npm run lint` | Finds undefined names, unused code and similar mistakes. |
 | `npm test` | Checks the files (imports, ids, unused modules), then runs the tests in `tests/` on the real data. |
 | `npm run test:browser` | Uses the page in Chromium as a desktop and as a phone. Pictures and downloads go to `artifacts/browser-smoke/`. |
+| `npm run presets:pictures` | Takes the pictures of the presets again, after a change of how the maps look. |
 | `npm run vendor:check` | Compares the libraries in `vendor/` with the versions in `package.json`. |
 
 `ASTROGRAPHY_BROWSERS=chromium,firefox,webkit npm run test:browser` tests other browsers too, after `npx playwright install`. `ASTROGRAPHY_TARGETS=desktop` or `=phone` runs only one of the two devices, so that both can run next to each other. GitHub runs all of this after every push.
@@ -84,6 +87,7 @@ Some things worth knowing:
 
 - **One frame for everything.** `src/shared/celestialFrame.js` defines how sky directions become scene axes. The frame is right-handed, like space, so models and prints are not mirrored. All maps go through it.
 - **Settings come from one list,** `src/features/filters/state/settings.js`: every panel, control, default value and word. `src/ui/sidebar/controls.js` builds each kind of control, so all of its members look and work the same: a switch in the title turns a layer on, joined buttons choose one of a few, a checkbox is a part of a layer, and an amount is a line with a slider. Controls without an effect are left out, and changing something of a layer switches it on.
+- **Undo** (`src/app/history.js`) keeps the whole state of the settings, hidden stars and empires after every change, so new settings can be undone without any code of their own.
 - **Few words.** Text is the last resort. A panel has at most one short sentence. Technical words are explained once, in `src/shared/terms.js`, and show it when they are pointed at (`src/ui/tips.js`). `tests/settings.test.mjs` checks their length and that none is missing.
 - **A change of settings** runs `src/features/filters/pipeline/filterPipeline.js`: read the form, choose the stars, then `drawMaps.js` redraws only the layers whose signature changed.
 - **The three maps are one map in three projections.** `src/app/mapView.js` is the only map class. What differs between them is one small file each in `src/render/projections/`: where stars and lines go, and which camera looks at them. How things look, such as the size of stars, the strength of text, and how both change with the zoom, the distance and the number of stars, is decided once in `src/render/mapStyle.js`.

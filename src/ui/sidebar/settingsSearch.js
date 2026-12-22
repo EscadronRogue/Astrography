@@ -5,7 +5,7 @@ const HIDDEN = 'is-search-hidden';
 
 export function setupSettingsSearch(form, input = document.getElementById('settings-search')) {
   const emptyNote = document.getElementById('settings-search-empty');
-  const panels = Array.from(form.querySelectorAll('.panel'));
+  const panels = Array.from(form.querySelectorAll('.panel-box > .panel'));
   /** Panels that the user had open before the search started. */
   let openBefore = null;
 
@@ -36,9 +36,14 @@ export function setupSettingsSearch(form, input = document.getElementById('setti
       panel.parentElement.classList.toggle(HIDDEN, !isMatch);
       panel.open = isMatch;
     });
+    const presets = form.querySelector('#presets');
+    const buttons = [...presets?.querySelectorAll('.preset') ?? []];
+    buttons.forEach(button => button.classList.toggle(HIDDEN, !includes(button)));
+    const isPreset = buttons.some(includes);
+    presets?.classList.toggle(HIDDEN, !isPreset);
     const sections = [...form.querySelectorAll('section')];
     sections.forEach(section => section.classList.toggle(HIDDEN, !section.querySelector(`.panel-box:not(.${HIDDEN})`)));
-    emptyNote.hidden = sections.some(section => !section.classList.contains(HIDDEN));
+    emptyNote.hidden = isPreset || sections.some(section => !section.classList.contains(HIDDEN));
   }
 
   input.addEventListener('input', search);

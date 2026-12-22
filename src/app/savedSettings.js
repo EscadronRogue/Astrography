@@ -6,12 +6,13 @@ import { captureFormState, restoreFormState } from '../shared/formUtils.js';
 import { readStorageItem, removeStorageItem, writeStorageItem } from '../shared/storageUtils.js';
 import { logWarn } from '../shared/logger.js';
 
-export const PRESET_KEY = 'astrography-presets';
-export const PRESET_SCHEMA_VERSION = 6;
+/** Its name is older than that of this file. Another one would lose what is saved. */
+const SETTINGS_KEY = 'astrography-presets';
+const SCHEMA_VERSION = 6;
 const REMEMBER_ID = 'enable-save-presets';
 
 /** Brings settings saved by earlier versions into the current form. */
-export function migratePresetForm(savedForm, schemaVersion = 1) {
+export function migrateSettings(savedForm, schemaVersion = 1) {
   const form = { ...savedForm };
   if (schemaVersion < 4) {
     // Clouds used to have one checkbox for the lines and another one for the haze.
@@ -35,25 +36,25 @@ export function migratePresetForm(savedForm, schemaVersion = 1) {
   return form;
 }
 
-export function savePresets(form) {
+export function saveSettings(form) {
   if (!document.getElementById(REMEMBER_ID).checked) {
-    removeStorageItem(PRESET_KEY, { onError: error => logWarn('Could not delete the saved settings:', error) });
+    removeStorageItem(SETTINGS_KEY, { onError: error => logWarn('Could not delete the saved settings:', error) });
     return;
   }
   const payload = {
-    schemaVersion: PRESET_SCHEMA_VERSION,
+    schemaVersion: SCHEMA_VERSION,
     form: captureFormState(form),
     hiddenStars: [...hiddenStars],
     hiddenNames: [...hiddenNames]
   };
-  writeStorageItem(PRESET_KEY, JSON.stringify(payload), {
+  writeStorageItem(SETTINGS_KEY, JSON.stringify(payload), {
     onError: error => logWarn('Could not save the settings:', error)
   });
 }
 
 /** Returns true if saved settings were restored. */
-export function loadPresets(form) {
-  const text = readStorageItem(PRESET_KEY, { onError: error => logWarn('Could not read the saved settings:', error) });
+export function loadSettings(form) {
+  const text = readStorageItem(SETTINGS_KEY, { onError: error => logWarn('Could not read the saved settings:', error) });
   if (!text) return false;
   let payload;
   try {
@@ -61,9 +62,9 @@ export function loadPresets(form) {
   } catch {
     return false;
   }
-  if (!payload?.form || payload.schemaVersion > PRESET_SCHEMA_VERSION) return false;
+  if (!payload?.form || payload.schemaVersion > SCHEMA_VERSION) return false;
 
-  restoreFormState(form, migratePresetForm(payload.form, payload.schemaVersion));
+  restoreFormState(form, migrateSettings(payload.form, payload.schemaVersion));
   document.getElementById(REMEMBER_ID).checked = true;
   [[hiddenStars, payload.hiddenStars], [hiddenNames, payload.hiddenNames]].forEach(([target, ids]) => {
     target.clear();

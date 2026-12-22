@@ -5,11 +5,11 @@
  * ASTROGRAPHY_HEADED    Set to 1 to open windows. Firefox has no 3D graphics without one on many machines.
  * ASTROGRAPHY_URL       Test a published page instead of the files of this folder.
  */
-import { createServer } from 'node:http';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
-import { extname, join, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as playwright from 'playwright';
+import { startServer } from './server.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const artifacts = join(root, 'artifacts', 'browser-smoke');
@@ -18,15 +18,6 @@ const browserNames = readList(process.env.ASTROGRAPHY_BROWSERS || 'chromium');
 /** Devices to test, so that they can run next to each other. All of them if there is no choice. */
 const targets = readList(process.env.ASTROGRAPHY_TARGETS || '');
 
-const CONTENT_TYPES = {
-  '.html': 'text/html;charset=utf-8',
-  '.js': 'text/javascript;charset=utf-8',
-  '.css': 'text/css;charset=utf-8',
-  '.json': 'application/json;charset=utf-8',
-  '.svg': 'image/svg+xml;charset=utf-8',
-  '.txt': 'text/plain;charset=utf-8',
-  '.woff2': 'font/woff2'
-};
 const MAPS = ['map3D', 'uvMap', 'sphereMap'];
 /** Button, map, start of the file, smallest believable size. */
 const EXPORTS = [
@@ -41,25 +32,6 @@ const ALL_STARS_LIMIT_MS = 20_000;
 
 function assert(condition, message) {
   if (!condition) throw new Error(message);
-}
-
-function startServer() {
-  const server = createServer(async (request, response) => {
-    const { pathname } = new URL(request.url, 'http://localhost');
-    const path = resolve(root, `.${decodeURIComponent(pathname === '/' ? '/index.html' : pathname)}`);
-    try {
-      if (!path.startsWith(root + sep)) throw new Error('Outside of the project');
-      const bytes = await readFile(path);
-      response.writeHead(200, { 'content-type': CONTENT_TYPES[extname(path)] ?? 'application/octet-stream' });
-      response.end(bytes);
-    } catch {
-      response.writeHead(404);
-      response.end('Not found');
-    }
-  });
-  return new Promise(done => {
-    server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() }));
-  });
 }
 
 /** Everything a test needs to use the page like a person. */
@@ -210,8 +182,24 @@ const TESTS = {
         await user.openPanel('panel-places');
         await user.settle(() => user.get('cut-places').uncheck());
       },
+      async 'shows ready-made maps and undoes everything'(user) {
+        const { page } = user;
+        const isOn = title => page.getByRole('switch', { name: title }).isChecked();
+        const read = () => page.getByRole('switch').evaluateAll(switches => switches.map(({ checked }) => checked).join());
+        const before = await read();
+        await user.settle(() => page.getByRole('button', { name: 'Seas and Land' }).click());
+        assert(await isOn('Seas and Continents') && !await isOn('Constellations'), 'The preset is not what the maps show');
+        await user.settle(() => page.getByRole('button', { name: 'Night Sky' }).click());
+        assert(await user.getCount() > 200 && !await isOn('Seas and Continents'), 'The other preset is not there');
+        await user.settle(() => page.keyboard.press('Control+z'));
+        assert(await isOn('Seas and Continents') && await page.getByRole('button', { name: 'Redo' }).isEnabled(), 'Not undone');
+        await user.settle(() => page.getByRole('button', { name: 'Undo' }).click());
+        assert(await read() === before, 'Not back at the beginning');
+      },
       async 'finds settings, explains words, and switches a layer on with its controls'(user) {
         const { page } = user;
+        await user.get('settings-search').fill('crystal');
+        assert(await page.locator('.preset:visible').count() === 1, 'The search does not find a preset');
         await user.get('settings-search').fill('voronoi');
         assert(await page.locator('.panel-title:visible').allInnerTexts().then(titles => titles.join() === 'Star Cells'), 'The search does not find the cells');
         await user.settle(() => page.getByRole('radio', { name: 'Slice' }).click());
@@ -273,9 +261,11 @@ const TESTS = {
         await user.checkMaps();
         await user.screenshot('empire');
         await user.openPanel('panel-empires');
-        await user.page.getByRole('button', { name: 'Delete Empire' }).click();
-        await user.settle(() => user.page.getByRole('button', { name: 'Delete Sirian League?' }).click());
+        await user.settle(() => user.page.getByRole('button', { name: 'Delete Empire' }).click());
         assert((await read()).length === 0, 'The empire is still there');
+        await user.settle(() => user.page.getByRole('button', { name: 'Undo' }).click());
+        assert((await read())[0]?.name === 'Sirian League', 'The empire does not come back');
+        await user.settle(() => user.page.getByRole('button', { name: 'Redo' }).click());
         await user.openPanel('panel-territories');
         await user.settle(() => user.get('show-territories').uncheck());
       },

@@ -171,6 +171,58 @@
   font-weight: 500;
 }
 
+/* ---- Presets ---- */
+
+.presets {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px 7px;
+  padding: 0 0 12px;
+}
+
+.preset {
+  display: grid;
+  gap: 4px;
+  border: 0;
+  background: none;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.preset img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.preset:hover,
+.preset[aria-pressed="true"] {
+  color: var(--accent-strong);
+}
+
+.preset:hover img,
+.preset[aria-pressed="true"] img {
+  border-color: var(--accent);
+}
+
+/* Above the maps they lie in one line, which a finger can move. */
+#presets-above-maps .presets {
+  display: flex;
+  padding: 0 0 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+#presets-above-maps .preset {
+  flex: none;
+  width: 104px;
+}
+
 /* ---- Switch of a layer ---- */
 
 .switch {
@@ -515,11 +567,6 @@
 .button.is-main:hover:not(:disabled) {
   background: var(--accent-strong);
   color: var(--accent-ink);
-}
-
-.delete[data-is-sure] {
-  border-color: var(--danger);
-  color: var(--danger);
 }
 
 .chips {

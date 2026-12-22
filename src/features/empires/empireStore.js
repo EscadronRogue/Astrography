@@ -84,6 +84,8 @@ export function createEmpire(changes = {}) {
 }
 
 export const updateEmpire = (id, changes) => change(empires.map(empire => (empire.id === id ? cleanEmpires([{ ...empire, ...changes }])[0] : empire)));
+/** Brings back an earlier state, or takes over empires from elsewhere. */
+export const replaceEmpires = list => change(cleanEmpires(list));
 export const removeEmpire = id => change(empires.filter(empire => empire.id !== id));
 
 /**

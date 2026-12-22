@@ -13,7 +13,8 @@ import { buildPanels } from './panels.js';
 import { setupSettingsSearch } from './settingsSearch.js';
 import { buildStellarClassControls } from './stellarClassControls.js';
 
-const WIDE_SCREEN = '(min-width: 1100px)';
+/** Where there is room for the settings next to the maps, so they are open at first. */
+export const WIDE_SCREEN = '(min-width: 1100px)';
 
 function setupMenu() {
   const button = document.getElementById('menu-toggle');
@@ -24,7 +25,6 @@ function setupMenu() {
   };
   const isWide = () => window.matchMedia(WIDE_SCREEN).matches;
 
-  // Next to the maps there is room for the settings; on small screens they would cover the maps.
   setOpen(isWide());
   button.addEventListener('click', () => setOpen(!sidebar.classList.contains('open')));
   document.querySelector('.maps-section').addEventListener('pointerdown', () => {

@@ -24,6 +24,7 @@
     </button>
     <h1>Astrography</h1>
     <p id="star-count" role="status"></p>
+    <div id="history" class="history"></div>
     <div id="star-search" class="star-search">
       <input type="search" id="star-search-input" placeholder="Find a star" aria-label="Find a star" autocomplete="off" spellcheck="false"
         role="combobox" aria-expanded="false" aria-controls="star-search-results" aria-autocomplete="list" />
@@ -36,6 +37,7 @@
       <input type="search" id="settings-search" placeholder="Find a setting" aria-label="Find a setting" />
       <form id="filters-form">
         <div id="settings-list">
+          <details id="presets" class="panel" open></details>
           <p id="settings-search-empty" class="note" hidden>No setting found.</p>
         </div>
         <div class="settings-foot">
@@ -46,6 +48,7 @@
     </aside>
 
     <main class="maps-section">
+      <div id="presets-above-maps"></div>
       <div id="viewpoint-banner" hidden>
         <span id="viewpoint-banner-text"></span>
         <button type="button" id="viewpoint-banner-reset" class="button is-main">Back to the Sun</button>

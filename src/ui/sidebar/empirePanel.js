@@ -141,10 +141,9 @@ export function setupEmpirePanel({ onEdit }) {
     const edit = createButton(isEditing ? 'Done' : 'Add Stars', () => setEditing(!isEditing), { className: 'edit-stars' });
     edit.setAttribute('aria-pressed', String(isEditing));
     const remove = createButton('Delete Empire', () => {
-      if (remove.dataset.isSure) { setEditing(false); removeEmpire(empire.id); return; }
-      remove.dataset.isSure = 'true';
-      remove.textContent = `Delete ${empire.name}?`;
-    }, { className: 'wide delete' });
+      setEditing(false);
+      removeEmpire(empire.id);
+    }, { className: 'wide' });
     editor.replaceChildren(createLine('Name', name), buildColors(empire), ...buildEmblems(empire), createLine('Stars', edit), buildMembers(empire), remove);
   }
 

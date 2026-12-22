@@ -1,13 +1,9 @@
 /**
  * @file The buttons on each map: zoom, whole map, fullscreen and save.
  */
-import { createButton, createElement } from './sidebar/controls.js';
+import { createTool } from './icons.js';
+import { createElement } from './sidebar/controls.js';
 
-const ICONS = Object.freeze({
-  reset: 'M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8',
-  fullscreen: 'M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10',
-  save: 'M8 2.5v7M5 7l3 3 3-3M3 11.5v2h10v-2'
-});
 const ZOOM_STEP = 1.35;
 const HINT_DURATION_MS = 1600;
 
@@ -39,23 +35,6 @@ async function toggleFullscreen(viewport) {
   } catch {
     viewport.classList.add('is-maximized');
   }
-}
-
-function createIcon(name) {
-  const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  icon.setAttribute('viewBox', '0 0 16 16');
-  icon.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
-  path.setAttribute('d', ICONS[name]);
-  icon.append(path);
-  return icon;
-}
-
-/** A button that is only a symbol. Its name shows as a tip. */
-function createTool(label, symbol, run) {
-  const button = createButton(label, run, { content: [ICONS[symbol] ? createIcon(symbol) : symbol] });
-  button.dataset.tip = '';
-  return button;
 }
 
 /** The menu of the save button, with one line for each kind of file. Returns its button and the menu. */

@@ -163,6 +163,32 @@ header h1 {
   text-overflow: ellipsis;
 }
 
+.history {
+  display: flex;
+  flex: none;
+  gap: 2px;
+}
+
+.history button {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--fg-muted);
+}
+
+.history button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.history button:disabled {
+  opacity: 0.3;
+}
+
 /* ---- Star search ---- */
 
 .star-search {
@@ -396,7 +422,9 @@ label .term {
     padding: 0 10px;
   }
 
-  header h1 {
+  /* A preset is chosen above the maps there, so undo is needed more than redo. */
+  header h1,
+  .history button:last-child {
     display: none;
   }
 
@@ -411,7 +439,8 @@ label .term {
 }
 
 @media (max-width: 480px) {
-  #menu-toggle span {
+  #menu-toggle span,
+  #star-count span {
     display: none;
   }
 
