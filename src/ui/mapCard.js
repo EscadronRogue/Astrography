@@ -2,7 +2,7 @@
  * @file The card in the corner of a map: what the pointer is on, or what is selected. It is the same for stars, seas and
  * empires, and always in the same corner, so it never hides what it is about.
  */
-import { createButton, createElement } from './sidebar/controls.js';
+import { createButton, createElement, createLine, createSegments } from './sidebar/controls.js';
 import { addTerm } from './tips.js';
 
 /** Whether "More" is open. It stays so from star to star. */
@@ -31,8 +31,9 @@ export class MapCard {
   }
 
   /**
-   * @param {Object|null} card - { key, title, color, kind, rows, more, link, warning, siblings, actions, line, onClose }.
-   * It is only built again when its `key` changes. `siblings` and `actions` are { label, run, isMain }, and `line` is
+   * @param {Object|null} card - { key, title, color, kind, rows, more, link, warning, siblings, choices, actions, line, onClose }.
+   * It is only built again when its `key` changes. `siblings` and `actions` are { label, run, isMain }, `choices`
+   * are { label, options, chosen, onChoose } as in createSegments(), and `line` is
    * what the pointer is on while something else is selected.
    */
   show(card) {
@@ -43,7 +44,7 @@ export class MapCard {
     this.line.hidden = !card.line;
   }
 
-  build({ key, title, color, kind, rows = [], more = [], link, warning, siblings = [], actions = [], onClose }) {
+  build({ key, title, color, kind, rows = [], more = [], link, warning, siblings = [], choices = [], actions = [], onClose }) {
     this.key = key;
     const dot = color ? createElement('span', { className: 'swatch' }) : null;
     if (dot) dot.style.background = color;
@@ -59,6 +60,7 @@ export class MapCard {
       warning ? createElement('p', { className: 'note', textContent: warning }) : null,
       toButtons(siblings, 'chips'),
       more.length ? createMore(more, link) : null,
+      ...choices.map(({ label, options, chosen, onChoose }) => createLine(label, createSegments(label, options, chosen, onChoose))),
       toButtons(actions, 'card-actions'),
       this.line,
       onClose ? createButton('Close', onClose, { className: 'close', content: ['×'] }) : null

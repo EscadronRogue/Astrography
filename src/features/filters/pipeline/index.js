@@ -9,6 +9,7 @@ import { applyStarVisibility } from '../logic/starVisibility.js';
 import { applyDistanceFilter } from '../logic/distanceFilter.js';
 import { computeDisplayStats, needsDisplayStats } from '../logic/starDisplayStats.js';
 import { getAngularProjectionStars } from '../state/filterProjectionStars.js';
+import { getRoute } from '../../routes/routeModel.js';
 import { computeConnectionPairs, computeKNearestPairs } from '../../connections/connectionPairs.js';
 
 function getConnections(stars, filters) {
@@ -37,6 +38,7 @@ export function applyFilters(allStars, filters) {
     candidates,
     stars,
     connections,
+    route: getRoute(stars, allStars, filters),
     skyStars,
     // The nearest systems of a star may include the viewpoint, so they are looked up again without it.
     skyConnections: skyStars.length === stars.length ? connections : getConnections(skyStars, filters)

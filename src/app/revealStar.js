@@ -7,8 +7,8 @@ import { getStarId } from '../shared/starUtils.js';
 import { getPrimaryClass } from '../shared/stellarClassUtils.js';
 import { notify } from '../shared/userNotifications.js';
 
-/** Changes only the settings that hide the star. Returns what was changed, in words. */
-function unhideStar(star) {
+/** Changes only the settings that hide a star, and says so. Whoever calls this has to bring the maps up to date. */
+export function unhideStar(star) {
   const changes = [];
   const nearest = document.getElementById('min-distance-slider');
   const farthest = document.getElementById('max-distance-slider');
@@ -31,7 +31,7 @@ function unhideStar(star) {
     changes.push(`class ${getPrimaryClass(star)}`);
   }
   if (hiddenStars.delete(getStarId(star))) changes.push('the star itself');
-  return changes;
+  if (changes.length) notify(`Now shown for ${star.Common_name_of_the_star}: ${changes.join(', ')}`);
 }
 
 /** The map that fills most of the window. */
@@ -48,11 +48,10 @@ function getMainMap(maps) {
 export async function revealStar(ctx, maps, star) {
   const isShown = ctx.state.currentFilteredStars.includes(star);
   if (!isShown) {
-    const changes = unhideStar(star);
+    unhideStar(star);
     ctx.syncControls();
     await ctx.applyFilters();
     ctx.saveSettings();
-    if (changes.length) notify(`Now shown for ${star.Common_name_of_the_star}: ${changes.join(', ')}`);
   }
   maps.filter(map => map.isVisible).forEach(map => map.view.focus(map.getStarPosition(star)));
   const map = getMainMap(maps);

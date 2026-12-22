@@ -1,5 +1,5 @@
 /**
- * @file The "Find a star" field in the header.
+ * @file Fields that find a star: the one in the header, and those in the settings.
  */
 import { formatDistance } from '../features/filters/logic/starVisibility.js';
 import { STELLAR_CLASS_NAMES } from '../shared/constants.js';
@@ -73,13 +73,23 @@ function describe({ star, alias }) {
   return [alias, formatDistance(star.distance), stellarClass].filter(Boolean).join(' · ');
 }
 
-/** @param {Function} onSelect - Called with the chosen star. */
-export function setupStarSearch(stars, onSelect) {
-  const input = document.getElementById('star-search-input');
-  const list = document.getElementById('star-search-results');
-  const index = buildSearchIndex(stars);
+/**
+ * Lets a field find stars by all their names, with a list of the best ones below it.
+ *
+ * @param {Object} options
+ * @param {Object[]} options.index - From buildSearchIndex().
+ * @param {boolean} options.keepsName - Whether the name of the chosen star stays in the field, which can be emptied.
+ * @param {Function} options.onChoose - Called with the star, or null for an emptied field.
+ */
+function bindStarField(input, list, { index, keepsName = false, onChoose }) {
   let results = [];
   let activeIndex = -1;
+  let before = input.value;
+  input.setAttribute('role', 'combobox');
+  input.setAttribute('aria-controls', list.id);
+  input.setAttribute('aria-autocomplete', 'list');
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', 'Stars');
 
   const close = () => {
     list.hidden = true;
@@ -97,13 +107,17 @@ export function setupStarSearch(stars, onSelect) {
       }
     });
   };
+  const leave = value => {
+    input.value = value;
+    before = value;
+    close();
+    input.blur();
+  };
   const choose = position => {
     const result = results[position];
     if (!result) return;
-    input.value = '';
-    close();
-    input.blur();
-    onSelect(result.star);
+    leave(keepsName ? result.star.Common_name_of_the_star : '');
+    onChoose(result.star);
   };
   const show = () => {
     results = searchStars(index, input.value);
@@ -113,7 +127,7 @@ export function setupStarSearch(stars, onSelect) {
     }
     list.replaceChildren(...results.map((result, position) => {
       const item = document.createElement('li');
-      item.id = `star-search-result-${position}`;
+      item.id = `${list.id}-${position}`;
       item.setAttribute('role', 'option');
       const name = document.createElement('span');
       name.className = 'search-name';
@@ -138,22 +152,52 @@ export function setupStarSearch(stars, onSelect) {
     setActive(results.length ? 0 : -1);
   };
 
+  close();
   input.addEventListener('input', show);
-  input.addEventListener('focus', show);
-  input.addEventListener('blur', close);
+  input.addEventListener('focus', () => {
+    before = input.value;
+    if (keepsName) input.select();
+    else show();
+  });
+  input.addEventListener('blur', () => {
+    close();
+    if (!keepsName || input.value === before) return;
+    // What was only typed is no star yet.
+    if (input.value.trim()) input.value = before;
+    else {
+      before = '';
+      onChoose(null);
+    }
+  });
   input.addEventListener('keydown', event => {
     if (event.key === 'Escape') {
-      input.value = '';
-      close();
-      input.blur();
+      event.stopPropagation();
+      // Some browsers empty the field.
+      event.preventDefault();
+      leave(keepsName ? before : '');
     } else if (event.key === 'Enter') {
-      choose(activeIndex);
+      event.preventDefault();
+      if (keepsName && !input.value.trim()) input.blur();
+      else choose(activeIndex);
     } else if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && results.length) {
       event.preventDefault();
       const step = event.key === 'ArrowDown' ? 1 : -1;
       setActive((activeIndex + step + results.length) % results.length);
     }
   });
+  // While a name is typed, no setting has changed yet.
+  if (keepsName) ['input', 'change'].forEach(type => input.addEventListener(type, event => event.stopPropagation()));
+}
+
+/** A field of the settings for a star. Its value is the name. */
+export const setupStarField = (id, index, onChoose) => (
+  bindStarField(document.getElementById(id), document.getElementById(`${id}-results`), { index, keepsName: true, onChoose })
+);
+
+/** The field in the header. @param {Function} onChoose - Called with the chosen star. */
+export function setupStarSearch(index, onChoose) {
+  const input = document.getElementById('star-search-input');
+  bindStarField(input, document.getElementById('star-search-results'), { index, onChoose });
   document.addEventListener('keydown', event => {
     const isTyping = event.target.closest?.('input, textarea, select');
     if (event.key !== '/' || isTyping || event.ctrlKey || event.metaKey) return;

@@ -8,7 +8,7 @@ export { computeKNearestPairs };
 const NEIGHBOR_OFFSETS = [-1, 0, 1].flatMap(dx => [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dz => [dx, dy, dz])));
 
 /** Components of one system share a position in the catalogue, so one line per system is enough. */
-function getPositionKey({ truePosition: { x, y, z } }) {
+export function getPositionKey({ truePosition: { x, y, z } }) {
   return `${x.toFixed(6)},${y.toFixed(6)},${z.toFixed(6)}`;
 }
 

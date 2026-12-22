@@ -288,6 +288,11 @@
   margin: 0 0 8px;
 }
 
+.map-card .line {
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: 8px;
+}
+
 .card-actions {
   display: grid;
   gap: 6px;

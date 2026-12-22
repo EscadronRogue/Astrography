@@ -1,5 +1,6 @@
 /**
- * @file Draws connections: short ones are thick and bright, long ones thin and faint.
+ * @file Draws connections: short ones are thick and bright, long ones thin and faint. The jumps of a route are drawn in
+ * the same way, but all alike.
  */
 import { SegmentBuffer } from '../../render/layers/lineLayer.js';
 import { TEXT_STYLES, getTextColor } from '../../render/mapStyle.js';
@@ -35,19 +36,19 @@ export function getConnectionSignature(pairs, { width, labelSize, viewpoint }) {
   return `${pairs.length}:${hash}:${width}:${labelSize}:${viewpoint}`;
 }
 
-/** Returns the line segments and the distance labels for one map. */
-export function buildConnectionLayer(pairs, projection, { width = 2, labelSize = 1 } = {}) {
+/** Returns the line segments and the distance labels for one map. With a `color` all lines look the same. */
+export function buildConnectionLayer(pairs, projection, { width = 2, labelSize = 1, color = null } = {}) {
   const segments = new SegmentBuffer(pairs.length * 4 + 16);
   const labels = [];
   const { shortest, range } = getDistanceBounds(pairs);
 
   pairs.forEach(({ starA, starB, distance, pairKey }) => {
-    const length = range > 0 ? (distance - shortest) / range : 0;
+    const length = range > 0 && !color ? (distance - shortest) / range : 0;
     const alpha = 1 + (LONGEST_ALPHA - 1) * length;
     const points = projection.getLine(starA, starB);
     addPath(segments, projection, points, {
-      color: hexToUnitRgb(starA.displayColor, '#ffffff'),
-      colorEnd: hexToUnitRgb(starB.displayColor, '#ffffff'),
+      color: hexToUnitRgb(color ?? starA.displayColor, '#ffffff'),
+      colorEnd: hexToUnitRgb(color ?? starB.displayColor, '#ffffff'),
       width: Math.max(MIN_WIDTH, width + (1 - width) * length),
       alpha
     });
@@ -61,7 +62,7 @@ export function buildConnectionLayer(pairs, projection, { width = 2, labelSize =
       key: `connection ${pairKey}`,
       text: formatConnectionDistance(distance),
       size,
-      color: getTextColor(interpolateHexColor(starA.displayColor, starB.displayColor, 0.5)),
+      color: getTextColor(color ?? interpolateHexColor(starA.displayColor, starB.displayColor, 0.5)),
       alpha: TEXT_STYLES.connection.alpha * (0.5 + 0.5 * alpha)
     });
   });

@@ -39,9 +39,10 @@ import {
   getShownPlanes,
   getSkyGridLabels
 } from '../../planes/planeLayer.js';
+import { getStarId } from '../../../shared/starUtils.js';
 import { getTerritoryRegions } from '../../territories/territoryRegions.js';
 import { drawTerritories, getSliceHeight, getStarStrength, getTerritoryLegend, getTerritorySignature, paintTerritories } from './drawTerritories.js';
-import { getLegend } from './legend.js';
+import { ROUTE_COLOR, getLegend } from './legend.js';
 
 /** Usual distance between neighbouring stars, which makes a good bucket size for searches. */
 const TYPICAL_STAR_SPACING = 5;
@@ -163,6 +164,26 @@ function drawConnections(map, connections, filters) {
   if (labels) map.setLabels('connections', labels);
 }
 
+/** The jumps of a route. The sky maps have none that begins or ends at the viewpoint. */
+function drawRoute(map, route, stars, filters) {
+  const shown = new Set(stars);
+  const jumps = route?.stops.slice(1).map((starB, index) => ({
+    starA: route.stops[index], starB, distance: route.jumps[index], pairKey: `route ${index}`
+  })).filter(({ starA, starB }) => shown.has(starA) && shown.has(starB)) ?? [];
+  const signature = jumps.length > 0 && [...jumps.map(({ starA, starB }) => `${getStarId(starA)}|${getStarId(starB)}`), getFrameKey()].join();
+  let labels = [];
+  const isNew = map.setLayer('route', signature, () => {
+    if (!signature) return null;
+    const layer = buildConnectionLayer(jumps, map.projection, { width: 2.5, labelSize: 1.25, color: ROUTE_COLOR });
+    labels = layer.labels;
+    return createLineLayer(layer.segments, { renderOrder: 4 });
+  });
+  if (isNew) map.setLabels('route', labels);
+  map.setLayerOpacity('route', filters.routeOpacity);
+  map.setLabelOpacity('route', filters.routeOpacity);
+  map.setRoute(jumps.length ? route.stops : []);
+}
+
 function drawClouds(map, cloudMap, clouds, filters) {
   const { projection } = map;
   const { minDistance, maxDistance, cloudOpacity } = filters;
@@ -245,7 +266,7 @@ function updateSkyOverlay({ overlays, showFills, cloudMap, clouds, territories, 
 }
 
 /** @returns {{ overlays: Array }} */
-export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars, skyConnections }) {
+export function drawMaps(ctx, { filters, cloudMap, stars, connections, route, skyStars, skyConnections }) {
   const maps = Object.values(ctx.getMaps());
   const allStars = ctx.state.cachedStars;
   const atSun = isDefaultViewpoint();
@@ -254,7 +275,8 @@ export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars,
   const legend = filters.showLegend ? getLegend(filters, {
     stars,
     clouds,
-    planes: getShownPlanes(filters, atSun)
+    planes: getShownPlanes(filters, atSun),
+    route
   }) : [];
   const names = getStarNames(stars);
   const territories = getTerritoryRegions(filters, getEmpires(), ctx.state.selectedStarData);
@@ -272,6 +294,7 @@ export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars,
     map.setStarNameOpacity(filters.starNameOpacity);
     map.setStars(isSky ? skyStars : stars, names, getStarStrength(map.projection, arePlacesShown(filters) ? null : territories, filters));
     drawConnections(map, isSky ? skyConnections : connections, filters);
+    drawRoute(map, route, isSky ? skyStars : stars, filters);
     drawClouds(map, cloudMap, clouds, filters);
     drawPlaces(map, filters);
     drawTerritories(map, territories, filters, { arePlacesShown: arePlacesShown(filters) });

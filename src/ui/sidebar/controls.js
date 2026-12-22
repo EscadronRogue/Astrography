@@ -133,6 +133,12 @@ export function createSpan({ unit, min, max, step, ends }) {
   return createElement('div', { className: 'control span' }, fields[0], track, fields[1]);
 }
 
+/** A field for the name of a star. setupStarField() in starSearch.js makes it find them. */
+export function createStarField({ id, name, label, value }) {
+  const input = createInput('search', { id, name, value, placeholder: 'Find a star', 'aria-label': label, autocomplete: 'off', spellcheck: 'false' });
+  return createLine(label, createElement('div', { className: 'star-field' }, input, createElement('ul', { id: `${id}-results`, className: 'star-results', hidden: true })));
+}
+
 /** Brings the numbers and tracks up to date after the sliders were set by a reset or by saved settings. */
 export function syncAmounts(root) {
   root.querySelectorAll('.track').forEach(track => {

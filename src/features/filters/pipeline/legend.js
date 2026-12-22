@@ -6,7 +6,11 @@ import { getAppearanceClass } from '../../../shared/stellarClassUtils.js';
 import { CROWDED_COLOR, EMPTY_COLOR } from '../../density/densityOverlay.js';
 import { ISOLATION_COLOR } from '../../isolation/isolationOverlay.js';
 import { PLANES } from '../../planes/planeLayer.js';
+import { describeRoute } from '../../routes/routeModel.js';
 import { getStellarClassData } from '../logic/stellarClassData.js';
+
+/** Of the line, its distances, and the rings around both ends. */
+export const ROUTE_COLOR = '#ffe9c4';
 
 function toCss({ r, g, b }) {
   return `rgb(${[r, g, b].map(channel => Math.round(channel * 255)).join(', ')})`;
@@ -31,8 +35,8 @@ function getStarColorEntries(filters, stars) {
     }));
 }
 
-/** @param {{ stars: Array, clouds?: Array, planes?: string[] }} shown - What is on the maps. */
-export function getLegend(filters, { stars, clouds = [], planes = [] }) {
+/** @param {{ stars: Array, clouds?: Array, planes?: string[], route?: Object }} shown - What is on the maps. */
+export function getLegend(filters, { stars, clouds = [], planes = [], route = null }) {
   return [
     ...(stars.length ? getStarColorEntries(filters, stars) : []),
     ...(filters.enableDensityFilter ? [
@@ -42,6 +46,7 @@ export function getLegend(filters, { stars, clouds = [], planes = [] }) {
     ...(filters.enableIsolationFilter ? [{ color: toCss(ISOLATION_COLOR), label: 'Isolated' }] : []),
     // Their names stand on the maps in the same colors.
     ...(filters.showCloudNames ? [] : clouds).map(({ latin, color }) => ({ color, label: latin })),
+    ...(route ? [{ color: ROUTE_COLOR, label: `Route: ${describeRoute(route)}` }] : []),
     ...planes.map(plane => ({ color: PLANES[plane].color, label: PLANES[plane].label }))
   ];
 }

@@ -40,14 +40,17 @@ const isViewpoint = star => (isSolStar(star) ? isDefaultViewpoint() : getViewpoi
 /** The card of the selected star, with everything one can do with it. */
 function getOpenCard(ctx, star, pointed) {
   const system = getSystemOf(star);
+  const end = ctx.route.getEnd(star);
   const actions = [
     ...(isViewpoint(star) ? [] : [{ label: 'View from Here', isMain: true, run: () => ctx.changeViewpoint(isSolStar(star) ? null : star) }]),
     ...(system ? ctx.getEmpireActions?.(system) ?? [] : [])
   ];
   return {
     ...withEmpire(getStarCard(star, true), star),
-    key: ['open', getStarId(star), getViewpointStarId(), ...actions.map(({ label }) => label)].join('|'),
+    key: ['open', getStarId(star), getViewpointStarId(), end, ...actions.map(({ label }) => label)].join('|'),
     siblings: ctx.getSystemStars(star).filter(other => other !== star).map(other => ({ label: other.Common_name_of_the_star, run: () => ctx.revealStar(other) })),
+    // Another click on the end that the star is takes it away again.
+    choices: [{ label: 'Route', options: [['from', 'From Here'], ['to', 'To Here']], chosen: end, onChoose: value => ctx.route.setEnds({ [value]: value === end ? null : star }) }],
     actions,
     line: pointed && pointed !== star ? pointed.Common_name_of_the_star : null,
     onClose: () => selectStar(ctx, null)

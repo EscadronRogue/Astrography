@@ -17,6 +17,8 @@ const choice = (name, label, options, extra = {}) => ({
 /** Room for something that is built elsewhere. */
 const slot = id => ({ type: 'slot', id });
 /** Says when a setting cannot do what its number suggests. */
+/** The name of a star. */
+const star = (id, label, value = '') => ({ type: 'star', id, name: id, label, value });
 const note = id => ({ type: 'note', id });
 const divider = { type: 'divider' };
 
@@ -163,6 +165,20 @@ export const SETTINGS = Object.freeze([
         ]
       },
       {
+        id: 'panel-route',
+        title: 'Route',
+        layer: 'show-route',
+        about: 'The shortest way over the stars in between.',
+        words: 'path travel jumps',
+        controls: [
+          star('route-from', 'From', 'Sol'),
+          star('route-to', 'To'),
+          amount('route-jump', 'Longest jump', 8, [1, 30, 0.5], 'LY'),
+          slot('route-stops'),
+          opacity('route-opacity', 90)
+        ]
+      },
+      {
         id: 'panel-territories',
         title: 'Star Cells',
         layer: 'show-territories',
@@ -241,7 +257,7 @@ const CONTROLS = PANELS.flatMap(({ controls, more = [] }) => [...controls, ...mo
 
 /** The default of every amount and choice by its name, for whatever a form does not say. */
 export const DEFAULTS = Object.freeze(Object.fromEntries(CONTROLS.flatMap(control => {
-  if (control.type === 'amount') return [[control.name, control.value]];
+  if (control.type === 'amount' || control.type === 'star') return [[control.name, control.value]];
   if (control.type === 'span') return control.ends.map(({ id, value }) => [id, value]);
   return control.type === 'choice' ? [[control.name, control.options[0].value]] : [];
 })));

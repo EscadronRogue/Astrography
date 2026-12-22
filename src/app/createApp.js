@@ -8,7 +8,7 @@ import { hideProgress, setProgress, showStartError } from './loadingProgress.js'
 import { MapView } from './mapView.js';
 import { setupMapToggles } from './projectionVisibility.js';
 import { createRenderRequester } from './renderFrame.js';
-import { revealStar } from './revealStar.js';
+import { revealStar, unhideStar } from './revealStar.js';
 import { loadSettings, saveSettings } from './savedSettings.js';
 import { createSharedMap } from './sharedMap.js';
 import { projectStars } from './starPreprocessor.js';
@@ -38,7 +38,8 @@ import { setupHistoryButtons } from '../ui/historyButtons.js';
 import { setupPresets } from '../ui/presetPanel.js';
 import { setupShareMenu, setupSharedBanner } from '../ui/shareMenu.js';
 import { setupEmpirePanel } from '../ui/sidebar/empirePanel.js';
-import { setupStarSearch } from '../ui/starSearch.js';
+import { setupRoutePanel } from '../ui/sidebar/routePanel.js';
+import { buildSearchIndex, setupStarSearch } from '../ui/starSearch.js';
 import { setupTips } from '../ui/tips.js';
 
 const FONT_TIMEOUT_MS = 3000;
@@ -113,6 +114,7 @@ function createContext(form, maps, sidebar, requestRender, history) {
       sidebar.update(result);
       updateStarCount(result);
       ctx.markPlace?.(state.selectedPlace);
+      ctx.route?.update(result.route);
       Object.values(maps).forEach(map => showCard(ctx, map));
       // The card of a star that is no longer on the maps would point at nothing.
       if (state.selectedStarData && !result.stars.includes(state.selectedStarData)) selectStar(ctx, null);
@@ -187,7 +189,7 @@ function setupEmpires(ctx) {
 }
 
 /** Everything that happens on the maps and in the header. */
-function setupInteractions(ctx, maps) {
+function setupInteractions(ctx, maps, form) {
   const systems = new Map();
   state.cachedStars.forEach(star => {
     const system = getStarSystemName(star);
@@ -199,7 +201,17 @@ function setupInteractions(ctx, maps) {
   ctx.revealStar = star => revealStar(ctx, maps, star);
   maps.forEach(map => initStarInteractions(ctx, map));
   setupSelectionControls(ctx, maps);
-  setupStarSearch(state.cachedStars, ctx.revealStar);
+  const index = buildSearchIndex(state.cachedStars);
+  setupStarSearch(index, ctx.revealStar);
+  ctx.route = setupRoutePanel(index, {
+    onChange(stars) {
+      stars.filter(star => !state.currentFilteredStars.includes(star)).forEach(unhideStar);
+      form.dispatchEvent(new Event('change', { bubbles: true }));
+      stars.forEach(star => maps.forEach(map => map.turnTo(star)));
+    },
+    onPick: ctx.revealStar
+  });
+  ctx.route.update(state.currentRoute);
   document.getElementById('viewpoint-banner-reset').addEventListener('click', () => ctx.changeViewpoint(null));
 }
 
@@ -314,7 +326,7 @@ export async function bootstrapApp() {
     onEmpiresChange(() => history.record('empires'));
     setupHistoryButtons(history);
     setupPresets(form);
-    setupInteractions(ctx, mapList);
+    setupInteractions(ctx, mapList, form);
     setupMapTools(createMapFiles({ state, maps, yieldToUI }));
     setupTips();
     await setupSharing(form, { stars, ctx, history, announceChange });

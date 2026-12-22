@@ -3,13 +3,14 @@
  * switch if it is a layer, its controls, and rare ones under "More".
  */
 import { SETTINGS } from '../../features/filters/state/settings.js';
-import { createAmount, createCheck, createChoice, createElement, createSpan, syncAmounts } from './controls.js';
+import { createAmount, createCheck, createChoice, createElement, createSpan, createStarField, syncAmounts } from './controls.js';
 
 const BUILDERS = Object.freeze({
   amount: createAmount,
   check: createCheck,
   choice: createChoice,
   span: createSpan,
+  star: createStarField,
   slot: ({ id }) => createElement('div', { id, className: 'slot' }),
   note: ({ id }) => createElement('p', { id, className: 'note', hidden: true }),
   'sun-note': ({ text }) => createElement('p', { className: 'note sun-note', hidden: true, textContent: text }),

@@ -8,7 +8,7 @@ Maps of 9,500 stars within 100 light-years of the Sun, in the browser.
 - **Sky map** – the whole sky unrolled, by right ascension and declination. It goes on past its left and right edges, so any part of the sky can be moved to the middle.
 - **Sky globe** – the same sky on a ball, seen from outside.
 
-You can search for a star by any of its names, open its card, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, the space around each star, seas and continents, interstellar gas clouds, constellations, and the planes of the galaxy, the ecliptic and the equator. All maps can lie on any of these three planes.
+You can search for a star by any of its names, open its card, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, the space around each star, seas and continents, interstellar gas clouds, constellations, and the planes of the galaxy, the ecliptic and the equator. All maps can lie on any of these three planes. A route shows the shortest way from star to star in jumps of a limited length.
 
 **Presets** show ready-made maps with one click. Everything can be undone: settings, presets, a reset, and changes of empires. A map can be shared as a link or a file. One from elsewhere is only shown at first, so opening it never overwrites the own empires.
 
@@ -76,7 +76,7 @@ After changing the catalogue or `src/data/starCorrections.js`, run `npm run data
 | Folder | Content |
 | --- | --- |
 | `src/app/` | Start of the page, the maps, viewpoint, saved settings, export buttons. |
-| `src/features/` | One folder for each thing on the maps: filters, connections, density, isolation, places (seas and continents), territories (space around each star), empires, clouds, constellations, planes, labels, export. |
+| `src/features/` | One folder for each thing on the maps: filters, connections, routes, density, isolation, places (seas and continents), territories (space around each star), empires, clouds, constellations, planes, labels, export. |
 | `src/render/` | Drawing: projections, cameras, stars, lines, names, legend, what the card of a star says. |
 | `src/ui/` | Settings, search, map buttons, the card of a star, and tips. |
 | `src/data/` | Loading, checking and correcting the star data. |
@@ -85,7 +85,7 @@ After changing the catalogue or `src/data/starCorrections.js`, run `npm run data
 
 Some things worth knowing:
 
-- **One frame for everything.** `src/shared/celestialFrame.js` defines how sky directions become scene axes. The frame is right-handed, like space, so models and prints are not mirrored. All maps go through it.
+- **One frame for everything.** `src/shared/celestialFrame.js` defines how sky directions become scene axes. It also knows the base plane: the equator, the galaxy or the ecliptic. Data has right ascension and declination, pictures and grids have longitude and latitude along that plane. The frame is right-handed, like space, so models and prints are not mirrored. All maps go through it.
 - **Settings come from one list,** `src/features/filters/state/settings.js`: every panel, control, default value and word. `src/ui/sidebar/controls.js` builds each kind of control, so all of its members look and work the same: a switch in the title turns a layer on, joined buttons choose one of a few, a checkbox is a part of a layer, and an amount is a line with a slider. Controls without an effect are left out, and changing something of a layer switches it on.
 - **The state of a map** is plain data: settings, hidden stars and empires (`src/app/mapState.js`). Undo (`history.js`), files and links (`sharedMap.js`) all use it, so whatever is added to the settings is part of them without any code of its own. The data of a link stands behind the `#` of the address, which browsers do not send to the server.
 - **Few words.** Text is the last resort. A panel has at most one short sentence. Technical words are explained once, in `src/shared/terms.js`, and show it when they are pointed at (`src/ui/tips.js`). `tests/settings.test.mjs` checks their length and that none is missing.

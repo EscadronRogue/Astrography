@@ -54,6 +54,12 @@ export function readFilterState(form) {
     showConnectionDistances: isOn('show-connection-distances'),
     connectionLabelSize: number('connection-label-size'),
 
+    showRoute: isOn('show-route'),
+    routeFrom: choice('route-from'),
+    routeTo: choice('route-to'),
+    routeJump: number('route-jump'),
+    routeOpacity: percent('route-opacity'),
+
     enableDensityFilter: isOn('enable-density-filter'),
     density: number('density'),
     densityTopPercent: number('density-top-percent'),

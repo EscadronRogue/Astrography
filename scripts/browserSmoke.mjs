@@ -302,6 +302,35 @@ const TESTS = {
   files: {
     options: { viewport: { width: 1440, height: 1000 } },
     steps: {
+      async 'finds the way from star to star'(user) {
+        const { page } = user;
+        await user.get('star-search-input').fill('altair');
+        await page.keyboard.press('Enter');
+        const card = user.getCard();
+        await user.settle(() => card.getByRole('button', { name: 'To Here' }).click());
+        assert(await card.getByRole('button', { name: 'To Here' }).getAttribute('aria-pressed') === 'true', 'The card does not show the end of the route');
+        assert(/^\d+\.\d LY$/.test(await user.get('panel-route-reading').innerText()), 'The route has no length');
+        await user.openPanel('panel-route');
+        const stops = user.get('route-stops').getByRole('button');
+        const count = await stops.count();
+        assert(count > 2 && /^Altair/.test(await stops.last().innerText()), 'The stops are not listed');
+        await user.checkMaps();
+        await user.screenshot('route');
+        await user.settle(() => user.setNumber('route-jump-number', 5));
+        await user.settle(() => user.get('route-stops').getByRole('button', { name: /^Allow/ }).click());
+        assert(await stops.count() > 1, 'The jump it asks for is not enough');
+        // What is only typed changes nothing.
+        await user.get('route-to').fill('sir');
+        await page.keyboard.press('Escape');
+        assert(await user.getValue('route-to') === 'Altair', 'The name is gone');
+        await user.get('route-to').fill('sirius');
+        await user.settle(() => page.keyboard.press('Enter'));
+        assert(await user.getValue('route-to') === 'Sirius A', 'The star was not chosen');
+        await user.settle(() => page.getByRole('button', { name: 'Undo' }).click());
+        assert(await user.getValue('route-to') === 'Altair', 'Not undone');
+        await user.settle(() => page.getByRole('switch', { name: 'Route' }).click());
+        assert(!await user.get('panel-route-reading').innerText(), 'The route is still there');
+      },
       async 'opens a map from a file without losing the own one'(user) {
         const { page } = user;
         const readNames = () => page.evaluate(() => (JSON.parse(localStorage.getItem('astrography-empires')) ?? { empires: [] }).empires.map(({ name }) => name).join());

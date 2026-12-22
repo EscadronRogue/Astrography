@@ -12,7 +12,7 @@ import { SpaceLayout } from './spaceLayout.js';
 import { FADE_IN, TextMesh, createTextUniforms } from './textMesh.js';
 
 /** Kinds of text. Those listed first get their place first. */
-const SOURCES = Object.freeze(['empires', 'main-stars', 'clouds', 'directions', 'constellations', 'scale', 'stars', 'connections']);
+const SOURCES = Object.freeze(['empires', 'main-stars', 'route', 'clouds', 'directions', 'constellations', 'scale', 'stars', 'connections']);
 
 /** Milliseconds per frame for giving text its place: after a change, and while the map is looked at. */
 const CHANGE_BUDGET = 40;

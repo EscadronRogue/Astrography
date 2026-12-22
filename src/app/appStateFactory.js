@@ -13,6 +13,7 @@ export const state = {
   /** Stars and connections on the 3D map. */
   currentFilteredStars: [],
   currentConnections: [],
+  currentRoute: null,
   /** The same without the viewpoint star, which has no direction on the sky. */
   currentGlobeFilteredStars: [],
   currentGlobeConnections: []

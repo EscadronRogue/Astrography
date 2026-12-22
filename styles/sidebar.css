@@ -115,6 +115,11 @@
   margin-left: auto;
 }
 
+/* Beside the switch. */
+.panel-box:has(> .switch) .panel-reading {
+  margin-right: 46px;
+}
+
 .panel-reading,
 .reading {
   color: var(--fg-dim);
@@ -520,6 +525,27 @@
   background: var(--bg-control);
 }
 
+.star-field input[type="search"] {
+  height: 30px;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+}
+
+.star-field {
+  margin: 3px 0;
+}
+
+/* The list keeps to the settings. */
+.star-field .star-results {
+  width: 252px;
+  max-height: 300px;
+}
+
+.fact {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
 .slot .amount {
   grid-template-columns: 11px 114px minmax(0, 1fr) auto;
   gap: 0 8px;
@@ -622,6 +648,14 @@
 
 .row .reading {
   grid-column: 2;
+}
+
+.row.is-line {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+.row.is-line .reading {
+  grid-column: 3;
 }
 
 .row .emblem {

@@ -32,6 +32,7 @@ export async function buildAndApplyFilters(ctx) {
   state.filters = filters;
   state.currentFilteredStars = result.stars;
   state.currentConnections = result.connections;
+  state.currentRoute = result.route;
   state.currentGlobeFilteredStars = result.skyStars;
   state.currentGlobeConnections = result.skyConnections;
 

@@ -195,7 +195,7 @@ header h1 {
   opacity: 0.3;
 }
 
-/* ---- Star search ---- */
+/* ---- Fields that find a star ---- */
 
 .star-search {
   position: relative;
@@ -221,8 +221,13 @@ input[type="search"]:focus {
   border-color: var(--accent);
 }
 
-#star-search-results {
+.star-field {
+  position: relative;
+}
+
+.star-results {
   position: absolute;
+  z-index: 5;
   top: calc(100% + 6px);
   right: 0;
   width: max(100%, 300px);
@@ -237,17 +242,17 @@ input[type="search"]:focus {
   list-style: none;
 }
 
-#star-search-results li {
+.star-results li {
   padding: 7px 10px;
   border-radius: var(--radius-sm);
 }
 
-#star-search-results li[role="option"] {
+.star-results li[role="option"] {
   cursor: pointer;
 }
 
-#star-search-results li[aria-selected="true"],
-#star-search-results li[role="option"]:hover {
+.star-results li[aria-selected="true"],
+.star-results li[role="option"]:hover {
   background: var(--accent-soft);
 }
 

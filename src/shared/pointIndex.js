@@ -33,9 +33,8 @@ export class PointIndex {
     return [Math.floor(x / this.bucketSize), Math.floor(y / this.bucketSize), Math.floor(z / this.bucketSize)];
   }
 
-  /** Distances from a place to all points at most `radius` away, in no particular order. */
-  getDistancesWithin(x, y, z, radius) {
-    const distances = [];
+  /** Calls `visit` with every point at most `radius` away from a place and its distance, in no particular order. */
+  visitWithin(x, y, z, radius, visit) {
     const from = this.getBucket(x - radius, y - radius, z - radius);
     const to = this.getBucket(x + radius, y + radius, z + radius);
     for (let ix = Math.max(from[0], this.min[0]); ix <= Math.min(to[0], this.max[0]); ix += 1) {
@@ -43,11 +42,17 @@ export class PointIndex {
         for (let iz = Math.max(from[2], this.min[2]); iz <= Math.min(to[2], this.max[2]); iz += 1) {
           this.buckets.get(getBucketKey(ix, iy, iz))?.forEach(point => {
             const distance = Math.hypot(point.x - x, point.y - y, point.z - z);
-            if (distance <= radius) distances.push(distance);
+            if (distance <= radius) visit(point, distance);
           });
         }
       }
     }
+  }
+
+  /** Distances from a place to all points at most `radius` away. */
+  getDistancesWithin(x, y, z, radius) {
+    const distances = [];
+    this.visitWithin(x, y, z, radius, (_, distance) => distances.push(distance));
     return distances;
   }
 

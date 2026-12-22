@@ -6,6 +6,7 @@
  */
 import * as THREE from '../vendor/three.js';
 import { drawEmblem } from '../features/empires/emblems.js';
+import { ROUTE_COLOR } from '../features/filters/pipeline/legend.js';
 import { StarLayer } from '../render/layers/starLayer.js';
 import { MapControls } from '../render/interactions/mapControls.js';
 import { disposeObject3D } from '../render/engine/renderUtils.js';
@@ -72,6 +73,8 @@ export class MapView {
     this.legend = [];
     this.emblems = [];
     this.hoveredStar = null;
+    /** Stars at which the route stops. */
+    this.route = [];
     this.renderDirty = true;
     this.workTimer = 0;
     this.size = configureRendererForCanvas(this.renderer, this.canvas);
@@ -175,6 +178,12 @@ export class MapView {
     this.requestRender();
   }
 
+  /** The stars at which a route stops. Their names stand out, and both ends have a ring. */
+  setRoute(stops) {
+    this.route = stops;
+    this.requestRender();
+  }
+
   /** Emblems at places of the scene, as { empire, place, alpha }. Those of written names are drawn above them. */
   setEmblems(emblems) {
     this.emblems = emblems;
@@ -252,6 +261,12 @@ export class MapView {
     if (!middle) return;
     const { x, y, z } = fromEquatorFrame(middle);
     this.view.focus(this.projection.getPlace(new THREE.Vector3(x, y, z)), this.view.getZoom());
+  }
+
+  /** Turns the globe if a star is on its far side. */
+  turnTo(star) {
+    const position = this.getStarPosition(star);
+    if (this.isVisible && this.view.getVisibility(position.x, position.y, position.z) < 0.5) this.view.focus(position, this.view.getZoom());
   }
 
   /* ---- Picking ---- */
@@ -342,7 +357,8 @@ export class MapView {
     }));
     this.camera.userData.depths = this.view.getDepths();
     const selected = this.state.selectedStarData;
-    this.text.setFocus([this.hoveredStar !== selected && this.hoveredStar, selected].filter(Boolean));
+    const others = [this.hoveredStar, ...this.route].filter(star => star && star !== selected);
+    this.text.setFocus([...new Set(others), ...(selected ? [selected] : [])]);
     // Some text comes and goes slowly, so drawing goes on until it is settled.
     if (this.text.update(this.getTextView())) this.requestRender();
     else this.workAhead();
@@ -417,6 +433,7 @@ export class MapView {
     const project = this.view.getProjector(camera, width, height);
     context.textAlign = 'left';
 
+    [this.route[0], this.route.at(-1)].forEach(star => this.drawRing(context, star, project, camera, ROUTE_COLOR, 1.3));
     if (!isExport && this.hoveredStar !== this.state.selectedStarData) {
       this.drawHeight(context, this.hoveredStar, project, HOVERED_COLOR);
       this.drawRing(context, this.hoveredStar, project, camera, HOVERED_COLOR, 1.1);
