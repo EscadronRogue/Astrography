@@ -3,7 +3,7 @@
  *
  * On the globe text lies on the ground and bends with it, on the flat map it lies
  * in its plane, and in the 3D map it faces the viewer but shrinks and fades with
- * distance. Names of bodies there are written on their skin.
+ * distance. Names of areas lie on what they name, see areaText.js.
  */
 import * as THREE from '../../vendor/three.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
@@ -25,6 +25,7 @@ const ALWAYS = 0.01;
 const DEFINES = Object.freeze({
   space: { IN_SPACE: 1 },
   surface: { ON_SURFACE: 1 },
+  flatSurface: { ON_SURFACE: 1, IS_LEVEL: 1 },
   globe: { ON_GLOBE: 1, MAX_BEND: MAX_BEND.toFixed(4) },
   flat: {}
 });
@@ -65,13 +66,15 @@ const VERTEX_SHADER = `
       // Here place and growth are the directions of the letter to the right and up. It is as large as the box says.
       vInk = ink;
       vec3 ground = anchor + place.xyz * text.x + growth * text.y;
-      vec3 toViewer = normalize(cameraPosition - ground);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(ground, 1.0);
-      // Something only hides them where it lies clearly in front of them.
-      vec4 nearer = projectionMatrix * modelViewMatrix * vec4(ground + toViewer * min(tone.z, 0.9 * distance(cameraPosition, ground)), 1.0);
-      gl_Position.z = nearer.z / nearer.w * gl_Position.w;
-      vInk.a *= smoothstep(0.08, 0.36, dot(normalize(cross(place.xyz, growth)), toViewer));
-      vInk.a *= mix(1.0, getStrength(gl_Position.w), 0.6);
+      #ifndef IS_LEVEL
+        // Something only hides them where it lies clearly in front of them.
+        vec3 toViewer = normalize(cameraPosition - ground);
+        vec4 nearer = projectionMatrix * modelViewMatrix * vec4(ground + toViewer * min(tone.z, 0.9 * distance(cameraPosition, ground)), 1.0);
+        gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+        vInk.a *= smoothstep(0.08, 0.36, dot(normalize(cross(place.xyz, growth)), toViewer));
+        vInk.a *= mix(1.0, getStrength(gl_Position.w), 0.6);
+      #endif
     #elif defined(IN_SPACE)
       vec4 clip = projectionMatrix * modelViewMatrix * vec4(anchor, 1.0);
       float radius = max(place.z * starScale * getPerspective(clip.w), MIN_STAR_RADIUS) * pixelRatio;
@@ -179,7 +182,7 @@ export function createTextUniforms({ starScale }) {
 
 export class TextMesh {
   /**
-   * @param {'space'|'surface'|'globe'|'flat'} placement
+   * @param {'space'|'globe'|'flat'|'surface'|'flatSurface'} placement - The last two are for setLetters().
    * @param {Object} options.uniforms - From createTextUniforms().
    */
   constructor(atlas, placement, { uniforms, renderOrder = 3, haloStrength = 0.75 }) {
@@ -280,7 +283,7 @@ export class TextMesh {
     this.buffer.needsUpdate = true;
   }
 
-  /** Replaces the text by single letters that lie anywhere, from SurfaceText.getLetters(). */
+  /** Replaces the text by single letters that lie anywhere, from AreaText.getLetters(). */
   setLetters(letters) {
     this.count = letters.length;
     this.group.visible = this.count > 0;

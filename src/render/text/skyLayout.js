@@ -192,10 +192,6 @@ export class SkyLayout {
       candidates,
       appearsAt,
       text: new Uint8Array(grid.count),
-      /** Names of stars only. */
-      names: new Uint8Array(grid.count),
-      /** The same for text of the background, which nothing else keeps off. */
-      background: new Uint8Array(grid.count),
       discs: this.markDiscs(grid),
       known: this.items.slice(),
       next: 0
@@ -225,11 +221,8 @@ export class SkyLayout {
   }
 
   markText(step, { label, side }) {
-    const marks = label.isBackground ? step.background : step.text;
     this.everyMark(step, label, side, 0, mark => {
-      if (mark < 0) return true;
-      marks[mark] = 1;
-      if (label.star) step.names[mark] = 1;
+      if (mark >= 0) step.text[mark] = 1;
       return true;
     });
   }
@@ -263,7 +256,6 @@ export class SkyLayout {
     const scale = this.getScale(label, step.zoom);
     if (label.size * scale / step.unit < MIN_READABLE_PX) return null;
     if (label.span !== undefined && layout.width * scale > label.span * 0.9) return null;
-    if (label.isBackground) return this.findGround(step, label);
     const own = this.discNumbers.get(label);
     const isFree = (side, discs) => {
       // A name that is not on one line with its star must not seem to belong to another one close by.
@@ -281,23 +273,6 @@ export class SkyLayout {
     const sides = Object.values(SIDES);
     return sides.find(side => isFree(side, step.discs)) ??
       (this.main.has(label) ? sides.find(side => isFree(side, null)) : null) ?? null;
-  }
-
-  /**
-   * Moves text of the background to a place without other text and stars, or at least without names of stars.
-   * If there is none, it waits for a closer look, unless it `mayBeCovered`.
-   */
-  findGround(step, label) {
-    for (const avoided of [[step.text, step.discs], [step.text], [step.names], ...(label.mayBeCovered ? [[]] : [])]) {
-      for (const place of label.places) {
-        Object.assign(label, place, { frame: null });
-        const isFree = this.everyMark(step, label, CENTERED, 0.5, (mark, isInside) => (
-          mark < 0 ? !isInside : !step.background[mark] && avoided.every(marks => !marks?.[mark])
-        ));
-        if (isFree) return CENTERED;
-      }
-    }
-    return null;
   }
 
   /** Moves a label to the first of its places that is free, at best also of stars. */
@@ -386,7 +361,7 @@ export class SkyLayout {
     const point = {};
     const screen = {};
     const hit = this.items.find(({ label, side, appearsAt }) => {
-      if (appearsAt > zoom || (!label.star && !label.place)) return false;
+      if (appearsAt > zoom || !label.star) return false;
       const layout = label.layout;
       const scale = this.getScale(label, zoom);
       if (!project(label.x, label.y, label.z, screen) || !isVisible(label, screen.depth)) return false;

@@ -431,16 +431,9 @@ export class SpaceLayout {
     this.isFresh = false;
   }
 
-  /** Places on screen that text takes, as { x, y, width, height }. */
-  getBoxes() {
-    return [...this.states.values()].filter(({ strength, box }) => strength > 0.5 && box).map(({ box: { left, top, right, bottom } }) => (
-      { x: left, y: top, width: right - left, height: bottom - top }
-    ));
-  }
-
   findLabelAt(x, y) {
     for (const { strength, box, label } of this.states.values()) {
-      if (strength > 0.5 && (label.star || label.place) && box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return label;
+      if (strength > 0.5 && label.star && box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return label;
     }
     return null;
   }

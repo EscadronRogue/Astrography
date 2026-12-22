@@ -7,7 +7,7 @@
  */
 import * as THREE from '../../vendor/three.js';
 import { buildSurface, createDepthEraser, createSolidMesh } from '../../render/layers/volumeMesh.js';
-import { Skin } from '../../render/text/surfacePaths.js';
+import { Skin } from '../../render/text/skin.js';
 import { equatorialToCartesian } from '../../shared/celestialFrame.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
@@ -33,8 +33,6 @@ const BACKGROUND_OPACITY = 0.2;
 const EDGE_SLOPE = 0.12;
 /** Places smaller than this share of the map would vanish if they were smoothed as much as others. */
 export const SMALL_SHARE = 0.012;
-/** Light-years between points at which a place is looked for behind the pointer. */
-const RAY_STEP = 0.4;
 /** Fields of the picture of what one sees around. */
 const SKY_COLUMNS = 144;
 const SKY_ROWS = 72;
@@ -80,9 +78,9 @@ export function getSelectedPlace({ selectedPlace }) {
 }
 
 /** The part that is seen on the skin above a cell. What lies deep inside does not show. */
-const getShownPart = number => getPlacePath(getPlaceMap().places[number - 1]).find(({ type }) => !PLACE_TYPES[type].isCore);
+export const getShownPart = number => getPlacePath(getPlaceMap().places[number - 1]).find(({ type }) => !PLACE_TYPES[type].isCore);
 
-/** The parts of a body at all corners of its skin: their colors, the strongest one, and the borders between them. */
+/** The parts of a body at all corners of its skin: their colors, and the borders between them. */
 function describeSkin(surface, place) {
   const { positions, indices } = surface;
   const { size, numbers, places } = getPlaceMap();
@@ -117,11 +115,7 @@ function describeSkin(surface, place) {
     });
     tints.set(mixed.map(channel => channel / (sum || 1)), corner * 3);
   }
-  const owners = Uint8Array.from({ length: count }, (_, corner) => {
-    const strengths = parts.map((_, part) => weights[corner * parts.length + part]);
-    return parts[strengths.indexOf(Math.max(...strengths))].number;
-  });
-  const skin = new Skin(surface, getPlaceMap(), owners);
+  const skin = new Skin(surface, getPlaceMap());
   const borders = parts.length > 1 ? liftLines(getSkinBorders({ points: skin.points, indices }, weights, parts.length), skin) : [];
   return { tints, skin, borders };
 }
@@ -292,38 +286,6 @@ export function paintPlaces(skyOverlay, filters) {
   const selected = getSelectedPlace(filters);
   const relief = getSkyRelief(getView(filters), selected && getPlaceNumbers(selected));
   skyOverlay.paintImage(SKY_PIXELS, image => paintSky(image, relief, selected !== null, filters.placeOpacity));
-}
-
-/**
- * Creates a function that finds the name of the place at a point of the page, or null for ordinary space.
- * It gets the camera of the map and the point.
- */
-export function createPlaceFinder(projection, filters) {
-  const map = getPlaceMap();
-  const view = getView(filters);
-  if (projection.isSky) {
-    return (camera, clientX, clientY) => {
-      const point = camera.getPointAt(clientX, clientY);
-      if (!point) return null;
-      const { ra, dec } = projection.toDirection(point);
-      return map.places[getPlaceInDirection(view, equatorialToCartesian(ra, dec)) - 1]?.name ?? null;
-    };
-  }
-  const cut = getCut(filters);
-  return (camera, clientX, clientY) => {
-    const { origin, direction } = camera.getRay(clientX, clientY);
-    const point = origin.clone();
-    const step = direction.clone().multiplyScalar(RAY_STEP);
-    const reach = 2 * (origin.length() + map.radius);
-    for (let distance = 0; distance < reach; distance += RAY_STEP, point.add(step)) {
-      const [x, y, z] = [point.x + view.origin.x, point.y + view.origin.y, point.z + view.origin.z];
-      const gap = point.length();
-      if (y > cut || gap < view.from || gap > view.to) continue;
-      const place = map.places[getBodyNumber(map, x, y, z) - 1];
-      if (isShown(place, filters)) return place.name;
-    }
-    return null;
-  };
 }
 
 /** "Boötes Ocean › Struve Strait", or null. */

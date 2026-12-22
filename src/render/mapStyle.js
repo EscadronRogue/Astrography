@@ -116,11 +116,18 @@ export const TEXT_STYLES = Object.freeze({
   plane: Object.freeze({ size: 9.25, alpha: 0.5, halo: 0.4, growth: 0.1 }),
   scale: Object.freeze({ size: 8.75, alpha: 0.55, halo: 0.4, growth: 0.1, color: SCALE_COLOR }),
   /** Names of seas and continents are few and only there on request, so those of stars make room for them. */
-  body: Object.freeze({ size: 14, alpha: 0.95, halo: 0.7, growth: 0.2, font: 'regions', isFirst: true }),
-  place: Object.freeze({ size: 12.5, alpha: 0.85, halo: 0.7, growth: 0.2, font: 'regions', isFirst: true }),
   cloud: Object.freeze({ size: 10, alpha: 0.75, halo: 0.6, growth: 0.15, isFirst: true }),
-  landmark: Object.freeze({ size: 9.5, alpha: 0.85, halo: 0.7, growth: 0.15, isFirst: true }),
   region: Object.freeze({ size: 12, alpha: 0.65, halo: 0.25, growth: 0.25, fade: 0.35, font: 'regions' })
+});
+
+/**
+ * Names of areas, which are written across them: smallest and largest letters in pixels, and how far they may be
+ * spread along the area, as a multiple of the length of the name.
+ */
+export const AREA_STYLES = Object.freeze({
+  body: Object.freeze({ minSize: 12, maxSize: 32, maxSpread: 1.9, font: 'regions', isUpperCase: true }),
+  part: Object.freeze({ minSize: 10, maxSize: 23, maxSpread: 1.55, font: 'regions' }),
+  small: Object.freeze({ minSize: 9, maxSize: 14, maxSpread: 1.25, font: 'regions' })
 });
 
 /** Font size in pixels of a name for a label size setting (0.1 to 15). */

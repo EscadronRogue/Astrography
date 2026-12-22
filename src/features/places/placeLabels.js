@@ -1,118 +1,26 @@
 /**
- * @file The names of the seas and continents. In the 3D map they are written on the bodies, on the sky maps
- * they stand where one mostly sees a place. They are part of the background and keep no other text away.
+ * @file The names of the seas and continents. They run across what one sees of each place, see areaText.js. This
+ * file says how they look, and which place lies under a point of the screen.
  */
-import { TEXT_STYLES } from '../../render/mapStyle.js';
-import { getViewpointPosition } from '../../shared/viewpoint.js';
+import * as THREE from '../../vendor/three.js';
+import { AREA_STYLES } from '../../render/mapStyle.js';
+import { equatorialToCartesian } from '../../shared/celestialFrame.js';
 import { getBodyNumber } from '../../shared/volumeGrid.js';
 import { PLACE_TYPES, getPlaceMap, getPlaceNumbers } from './placeData.js';
-import { SMALL_SHARE, createPointFilter, getBodySkin, getCut, getSelectedPlace, isShown, lookAround, lookAtCut } from './placeLayer.js';
-import { placeNames } from './placeNames.js';
+import { SMALL_SHARE, getBodySkin, getCut, getSelectedPlace, getShownPart, getView, isShown, lookAround } from './placeLayer.js';
+import { getPlaceInDirection } from './placeRelief.js';
 
-const WATER_NAME = '#cfe4fb';
-const LAND_NAME = '#f4ecd2';
+const WATER_NAME = '#d3e6fb';
+const LAND_NAME = '#f6efd8';
+/** Strength of names while another place is selected. */
 const BACKGROUND_TEXT = 0.35;
-/** Light-years of a body in front of a name on a skin at which it counts as hidden. */
-const MAX_COVER = 0.8;
-/** Heights of letters on the bodies in light-years, best first. */
-const LETTER_SIZES = Object.freeze({
-  body: Object.freeze([1.5, 1.3, 1.1, 0.95]),
-  part: Object.freeze([1.15, 1, 0.85, 0.72]),
-  islet: Object.freeze([1, 0.85, 0.72, 0.62]),
-  small: Object.freeze([0.85, 0.75])
-});
-/** Fields of the picture of the sky from the border to the middle, below which a name does not fit into a place. */
-const NARROW_DEPTH = 5;
-/** Strength of names on the bodies. */
-const SKIN_ALPHA = 0.8;
-/** Light-years between the face of a cut and the names on it. */
-const FACE_GAP = 0.1;
-
-/** Light-years between points on the way to the viewer. */
-const RAY_STEP = 0.4;
-
-/** Names where bodies are cut open, with their points in space. */
-function getCutNames(filters) {
-  const { seen, grid, getPoint } = lookAtCut(filters);
-  return placeNames(seen, { ...grid, apart: 4 }).map(({ fields, ...name }) => ({
-    ...name, points: fields.map(index => getPoint(index % grid.columns, Math.floor(index / grid.columns)))
-  }));
-}
-
-/** Names on the sky, with their directions. */
-function getSkyNames(filters) {
-  const picture = lookAround(filters);
-  const { seen, grid, getDirection } = picture;
-  // Near the poles the flat map is stretched, which would make places there look large.
-  picture.names ??= placeNames(seen, { ...grid, apart: 11, margin: 4 }).map(({ fields, depth, ...name }) => {
-    const spots = fields.map(index => [index % grid.columns + 0.5, Math.floor(index / grid.columns) + 0.5]);
-    const [[column, row]] = spots;
-    // Names of narrow places may also stand below or above them.
-    const beside = depth < NARROW_DEPTH ? [1, -1].map(side => [column, row + side * (depth + 1.5)]) : [];
-    return { ...name, directions: [...spots, ...beside].map(spot => getDirection(...spot)) };
-  });
-  return picture.names;
-}
-
-/**
- * Names of bodies in large capitals, of their large parts smaller, and of narrow and inner ones in plain letters.
- * Those with the least room come first (`rank`).
- */
-function getLabelStyle({ type, name, share }) {
-  const { isBody, isCore, isWater, isNarrow } = PLACE_TYPES[type];
-  const color = isWater ? WATER_NAME : LAND_NAME;
-  if (isBody && share > SMALL_SHARE) return { ...TEXT_STYLES.body, rank: 2, color, text: name.toUpperCase() };
-  const isSmall = isCore || isNarrow;
-  return { ...(isSmall ? TEXT_STYLES.landmark : TEXT_STYLES.place), rank: isSmall ? 0 : 1, color, text: name };
-}
-
-/**
- * Light-years of the shown bodies in front of a point of the 3D map, as seen by the viewer, apart from places
- * with a number in `except`.
- */
-function getThickness({ x, y, z }, viewer, filters, except = null) {
-  const map = getPlaceMap();
-  const origin = getViewpointPosition();
-  const cut = getCut(filters);
-  const [right, up, back] = [viewer.x - x, viewer.y - y, viewer.z - z];
-  const reach = Math.sqrt(right * right + up * up + back * back);
-  const count = Math.min(reach, 2 * map.radius) / RAY_STEP;
-  let thickness = 0;
-  for (let index = 1; index < count; index += 1) {
-    const share = index * RAY_STEP / reach;
-    const height = y + up * share + origin.y;
-    if (height > cut) continue;
-    const number = getBodyNumber(map, x + right * share + origin.x, height, z + back * share + origin.z);
-    if (number && !except?.has(number) && isShown(map.places[number - 1], filters)) thickness += RAY_STEP;
-  }
-  return thickness;
-}
-
-const getBackgroundAlpha = (place, selected) => (selected && !getPlaceNumbers(selected).has(place.number) ? BACKGROUND_TEXT : 1);
-
-/** @returns {Object[]} The names of all places that can be seen on this map. */
-export function getPlaceLabels(projection, filters) {
-  const selected = getSelectedPlace(filters);
-  return projection.isSky ? getSkyLabels(projection, filters, selected) : getSpaceLabels(filters, selected);
-}
-
-function getSkyLabels(projection, filters, selected) {
-  return getSkyNames(filters).map(({ place, directions, isRepeated }, index) => {
-    const style = isRepeated ? { ...getLabelStyle(place), ...TEXT_STYLES.landmark, rank: 1, text: place.name } : getLabelStyle(place);
-    const points = directions.map(({ ra, dec }) => projection.toScene(projection.getSkyPoint(ra, dec))).map(({ x, y, z }) => ({ x, y, z }));
-    return {
-      ...style,
-      ...points[0],
-      places: points,
-      centered: true,
-      isBackground: true,
-      mayBeCovered: !PLACE_TYPES[place.type].isNarrow && !(PLACE_TYPES[place.type].isBody && place.share <= SMALL_SHARE),
-      place: place.name,
-      alpha: style.alpha * getBackgroundAlpha(place, selected),
-      key: `place ${place.name}${isRepeated ? ` ${index}` : ''}`
-    };
-  });
-}
+/** Light-years between two points at which a place is looked for: roughly, and where it matters. */
+const STEP = 0.7;
+const EXACT_STEP = 0.2;
+/** Distance of names from the skin below them, in light-years, and from the ground of the globe. */
+const LIFT = 0.18;
+/** Names keep away from the edge of the globe, where they would be seen at a very flat angle. */
+const MIN_FACING = 0.3;
 
 /** Ways to break a name into up to three rows that are about equally long. */
 function getRows(name) {
@@ -127,52 +35,184 @@ function getRows(name) {
   ];
 }
 
-/** In the 3D map names are written on the skin of the bodies, or on the face where they are cut open. */
-function getSpaceLabels(filters, selected) {
+function getStyle({ type, share }) {
+  const { isBody, isCore, isNarrow } = PLACE_TYPES[type];
+  if (isBody) return share > SMALL_SHARE ? AREA_STYLES.body : AREA_STYLES.part;
+  return isCore || isNarrow ? AREA_STYLES.small : AREA_STYLES.part;
+}
+
+/** The part of a body that has no other name, with what lies deep inside of it. */
+const getOpenNumbers = body => new Set(getPlaceMap().places
+  .filter(place => place === body || (place.parent === body.name && PLACE_TYPES[place.type].isCore))
+  .map(({ number }) => number));
+
+/** @returns {Object[]} The names of all shown places for AreaText.setAreas(). */
+export function getPlaceAreas(filters) {
   const map = getPlaceMap();
-  const origin = getViewpointPosition();
-  const getLabel = place => {
-    const style = getLabelStyle(place);
-    const { isBody, isCore, isNarrow } = PLACE_TYPES[place.type];
-    const own = getPlaceNumbers(place);
-    const kind = isBody ? (place.share > SMALL_SHARE ? 'body' : 'islet') : isCore || isNarrow ? 'small' : 'part';
+  const selected = getSelectedPlace(filters);
+  const chosen = selected && getPlaceNumbers(selected);
+  // Small places have only one spot for their name. Larger ones have room to bend around it.
+  const getOrder = ({ number, type, share }) => {
+    const { isBody, isCore, isNarrow } = PLACE_TYPES[type];
+    if (number === selected?.number) return 0;
+    if (isBody) return share > SMALL_SHARE ? 3 : 1;
+    return isCore || isNarrow ? 2 : 4;
+  };
+  return map.places.filter(place => isShown(place, filters)).sort((left, right) => getOrder(left) - getOrder(right) || right.share - left.share).map(place => {
+    const { isBody, isWater } = PLACE_TYPES[place.type];
+    const hasParts = isBody && map.places.some(({ parent }) => parent === place.name);
+    const style = getStyle(place);
+    const text = style.isUpperCase ? place.name.toUpperCase() : place.name;
     return {
       ...style,
-      // Bodies choose first where their name stands.
-      rank: { body: 0, islet: 1, part: 2, small: 3 }[kind],
-      rows: getRows(style.text),
-      sizes: LETTER_SIZES[kind],
-      origin,
-      isOn: ([x, y, z]) => own.has(getBodyNumber(map, x, y - FACE_GAP, z)),
-      isHidden: (point, viewer, isBeside) => getThickness(point, viewer, filters, isBeside ? own : null) > MAX_COVER,
-      alpha: SKIN_ALPHA * getBackgroundAlpha(place, selected),
-      place: place.name,
-      key: `place ${place.name}`
+      key: place.name,
+      numbers: getPlaceNumbers(place),
+      // An ocean is named where it is open, a continent across its parts.
+      openNumbers: hasParts && map.numbers.includes(place.number) ? getOpenNumbers(place) : null,
+      rows: getRows(text),
+      isRepeated: !hasParts,
+      isInside: place === selected,
+      color: isWater ? WATER_NAME : LAND_NAME,
+      alpha: chosen && !chosen.has(place.number) ? BACKGROUND_TEXT : 1
     };
+  });
+}
+
+const _matrix = new THREE.Matrix4();
+
+/**
+ * Creates a function that writes the ray through a point of the screen into `ray` as { x, y, z } where it starts
+ * and { right, up, back } as its direction. It does so for any kind of camera.
+ */
+function createRays(camera, width, height, ray) {
+  camera.updateMatrixWorld();
+  const e = Float64Array.from(_matrix.multiplyMatrices(camera.matrixWorld, _matrix.copy(camera.projectionMatrix).invert()).elements);
+  const unproject = (x, y, z) => {
+    const w = e[3] * x + e[7] * y + e[11] * z + e[15];
+    return [(e[0] * x + e[4] * y + e[8] * z + e[12]) / w, (e[1] * x + e[5] * y + e[9] * z + e[13]) / w, (e[2] * x + e[6] * y + e[10] * z + e[14]) / w];
   };
-  const cutNames = filters.cutPlaces ? getCutNames(filters) : [];
-  const onFace = cutNames.map(({ place, points, isRepeated }, index) => ({
-    ...getLabel(place),
-    flat: points.map(([x, y, z]) => [x, y + FACE_GAP, z]),
-    ...(PLACE_TYPES[place.type].isNarrow ? { flatRows: getRows(place.name)[1] } : {}),
-    ...(isRepeated ? { sizes: LETTER_SIZES.small, key: `place ${place.name} ${index}` } : {})
-  }));
-  const isIn = createPointFilter(filters);
-  const accepts = ([x, y, z]) => isIn([x, y + 0.5, z]);
-  const onSkin = map.places
-    .filter(place => isShown(place, filters) && !cutNames.some(name => name.place === place))
-    // What lies deep inside of a body cannot be seen from outside, unless it is selected.
-    .filter(place => !PLACE_TYPES[place.type].isCore || place === selected)
-    .map(place => ({
-      ...getLabel(place),
-      skin: getBodySkin(place === selected ? place : map.places[place.body - 1]).skin,
-      // An ocean is named where it is open, a continent over its parts.
-      own: place !== selected && map.numbers.includes(place.number) ? new Set([place.number]) : getPlaceNumbers(place),
-      canOverflow: PLACE_TYPES[place.type].isNarrow ?? false,
-      canStandBeside: place === selected || (PLACE_TYPES[place.type].isBody && place.share <= SMALL_SHARE),
-      accepts,
-      // All others are only a shadow around the selected one. Its name comes first and can be read through them.
-      ...(place === selected ? { rank: -1, isInside: true, isHidden: () => false, key: `selected ${place.name}` } : {})
-    }));
-  return [...onFace, ...onSkin];
+  return (left, top) => {
+    const [x, y] = [left / width * 2 - 1, 1 - top / height * 2];
+    const [near, far] = [unproject(x, y, -1), unproject(x, y, 1)];
+    const [right, up, back] = [far[0] - near[0], far[1] - near[1], far[2] - near[2]];
+    const length = Math.sqrt(right * right + up * up + back * back);
+    Object.assign(ray, { x: near[0], y: near[1], z: near[2], right: right / length, up: up / length, back: back / length });
+  };
+}
+
+/** Looks at the 3D map. With an area only that place is seen, through everything in front of it. */
+function createSpaceCast(filters, camera, width, height, area) {
+  const map = getPlaceMap();
+  const { origin, from, to } = getView(filters);
+  const cut = getCut(filters);
+  const ray = {};
+  const setRay = createRays(camera, width, height, ray);
+  const isSeen = map.places.map(place => (area ? area.numbers.has(place.number) : isShown(place, filters)));
+  const isSkinShown = place => PLACE_TYPES[place.type].isBody;
+  /** Number of the place at a distance along the ray, or 0. */
+  const getNumber = distance => {
+    if (distance < from || distance > 1e6) return 0;
+    const [x, y, z] = [ray.x + ray.right * distance, ray.y + ray.up * distance, ray.z + ray.back * distance];
+    const gap = Math.sqrt(x * x + y * y + z * z);
+    if (gap < from || gap > to || y + origin.y > cut) return 0;
+    const number = getBodyNumber(map, x + origin.x, y + origin.y, z + origin.z);
+    return number && isSeen[number - 1] ? number : 0;
+  };
+  return (left, top, out, isExact) => {
+    setRay(left, top);
+    Object.assign(out, { number: 0, layer: 0, distance: 0 });
+    // The part of the ray inside of the map.
+    const [x, y, z] = [ray.x + origin.x, ray.y + origin.y, ray.z + origin.z];
+    const along = -(x * ray.right + y * ray.up + z * ray.back);
+    const reach = map.mapRadius ** 2 - (x * x + y * y + z * z - along * along);
+    if (reach <= 0) return;
+    let start = Math.max(0, along - Math.sqrt(reach));
+    const end = along + Math.sqrt(reach);
+    // From above, one looks onto the face of the cut first.
+    const toCut = ray.up < 0 && y > cut ? (y - cut) / -ray.up + 1e-3 : 0;
+    if (toCut > start) {
+      if (toCut > end) return;
+      const number = getNumber(toCut);
+      if (number) {
+        out.number = number;
+        out.layer = 1;
+        if (isExact) {
+          out.point = [ray.x + ray.right * toCut, ray.y + ray.up * toCut + LIFT / 2, ray.z + ray.back * toCut];
+          out.normal = [0, 1, 0];
+        }
+        return;
+      }
+      start = toCut;
+    }
+    const step = isExact ? EXACT_STEP : STEP;
+    let distance = start + step / 2;
+    let number = 0;
+    while (distance < end && !(number = getNumber(distance))) distance += step;
+    if (!number) return;
+    out.number = area ? number : getShownPart(number).number;
+    out.distance = distance;
+    if (!isExact) return;
+    const hit = [ray.x + ray.right * distance + origin.x, ray.y + ray.up * distance + origin.y, ray.z + ray.back * distance + origin.z];
+    const place = area ? map.places.find(({ name }) => name === area.key) : map.places[map.places[number - 1].body - 1];
+    const { skin } = getBodySkin(area && !isSkinShown(place) ? place : map.places[place.body - 1]);
+    const ground = skin.project(hit, skin.getNormal(hit), 2) ?? { point: hit, normal: [-ray.right, -ray.up, -ray.back] };
+    out.point = ground.point.map((value, axis) => value + ground.normal[axis] * LIFT - [origin.x, origin.y, origin.z][axis]);
+    out.normal = ground.normal;
+  };
+}
+
+/** Looks at a sky map. */
+function createSkyCast(projection, filters, camera, width, height) {
+  const { seen, grid } = lookAround(filters);
+  const view = getView(filters);
+  const ray = {};
+  const setRay = createRays(camera, width, height, ray);
+  const radius = Math.hypot(...Object.values(projection.toScene(projection.getSkyPoint(0, 0))).slice(0, 3));
+  const isFlat = projection.name === 'flat';
+  return (left, top, out, isExact) => {
+    setRay(left, top);
+    Object.assign(out, { number: 0, layer: 0, distance: 0 });
+    let point = { x: ray.x, y: ray.y, z: 0 };
+    let normal = [0, 0, 1];
+    if (isFlat) {
+      // The map repeats itself sideways. One round is enough, or names would lie on top of each other.
+      const { width: total, height: tall } = projection.size;
+      if (Math.abs(ray.x - camera.position.x) > total / 2 || Math.abs(ray.y) > tall / 2) return;
+    } else {
+      const along = -(ray.x * ray.right + ray.y * ray.up + ray.z * ray.back);
+      const reach = radius ** 2 - (ray.x ** 2 + ray.y ** 2 + ray.z ** 2 - along ** 2);
+      if (reach <= 0) return;
+      const distance = along - Math.sqrt(reach);
+      point = { x: ray.x + ray.right * distance, y: ray.y + ray.up * distance, z: ray.z + ray.back * distance };
+      normal = [point.x / radius, point.y / radius, point.z / radius];
+      if (-(normal[0] * ray.right + normal[1] * ray.up + normal[2] * ray.back) < MIN_FACING) return;
+    }
+    const { ra, dec } = projection.toDirection(point);
+    const column = Math.floor(ra / (2 * Math.PI) * grid.columns) % grid.columns;
+    const row = Math.max(0, Math.min(grid.rows - 1, Math.floor((0.5 - dec / Math.PI) * grid.rows)));
+    out.number = seen[row * grid.columns + column];
+    if (!isExact) return;
+    // Close to a border the exact place counts.
+    out.number = getPlaceInDirection(view, equatorialToCartesian(ra, dec)) || out.number;
+    out.point = [point.x, point.y, point.z];
+    out.normal = normal;
+  };
+}
+
+/** Creates the function that AreaText.setAreas() needs to see which place is where. */
+export const createPlaceCast = (projection, filters) => (camera, width, height, area) => (
+  projection.isSky
+    ? createSkyCast(projection, filters, camera, width, height)
+    : createSpaceCast(filters, camera, width, height, area)
+);
+
+/** Creates a function that finds the name of the place at a point of the page, or null for ordinary space. */
+export function createPlaceFinder(projection, filters) {
+  const createCast = createPlaceCast(projection, filters);
+  const out = {};
+  return (view, clientX, clientY) => {
+    const { left, top, width, height } = view.canvas.getBoundingClientRect();
+    createCast(view.camera, width, height)(clientX - left, clientY - top, out, true);
+    return getPlaceMap().places[out.number - 1]?.name ?? null;
+  };
 }

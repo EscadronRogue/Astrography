@@ -11,20 +11,18 @@ import {
   PLACE_TYPES, describePlace, getPlaceMap, getPlaceNumbers, getPlaceOfStar, getPlacePath, getPlacePoint, loadPlaces
 } from '../src/features/places/placeData.js';
 import { cutDashes, getPictureBorders, joinPieces, smoothLine } from '../src/features/places/placeBorders.js';
-import { getPlaceLabels } from '../src/features/places/placeLabels.js';
+import { createPlaceCast, createPlaceFinder, getPlaceAreas } from '../src/features/places/placeLabels.js';
 import {
-  buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, createPlaceFinder, getBodySkin, getPlaceLegend,
-  getPlaceTitle, getView
+  buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getBodySkin, getPlaceLegend, getPlaceTitle, getView
 } from '../src/features/places/placeLayer.js';
-import { findMiddles, findPatches } from '../src/features/places/placeNames.js';
 import { getPlaceInDirection, getReliefColor, getSkyRelief, getSlice, paintSky, paintSlice } from '../src/features/places/placeRelief.js';
 import { createProjector } from '../src/render/engine/screenSpace.js';
 import { buildSurface } from '../src/render/layers/volumeMesh.js';
 import { FLAT } from '../src/render/projections/flat.js';
 import { GLOBE } from '../src/render/projections/globe.js';
 import { SPACE } from '../src/render/projections/space.js';
-import { SkyLayout, createFlatSurface } from '../src/render/text/skyLayout.js';
-import { SurfaceText } from '../src/render/text/surfaceText.js';
+import { findAreaLine, findPatches } from '../src/render/text/areaLines.js';
+import { AreaText } from '../src/render/text/areaText.js';
 import { equatorialToCartesian } from '../src/shared/celestialFrame.js';
 import { DUST_CLOUDS } from '../src/shared/constants.js';
 import { createVolumeGrid, getBody, getBodyNumber, lookThrough } from '../src/shared/volumeGrid.js';
@@ -201,38 +199,51 @@ test('the sky shows one place in every direction, and calls it by its name', () 
     else other += 1;
   }
   assert(same / (same + other) > 0.95, `The picture and the names agree (${(same / (same + other) * 100).toFixed(1)} %)`);
-
-  const seen = getPlaceLabels(FLAT, BOTH);
-  assertArrayEqual(getPlaceLabels(GLOBE, BOTH).map(({ text }) => text), seen.map(({ text }) => text), 'Both sky maps have the same names');
-  assert(places.every(({ name }) => seen.some(({ place }) => place === name)), 'Every place is seen somewhere');
-  seen.forEach(({ place, places: [point], text }) => {
-    const { ra, dec } = FLAT.toDirection(point);
-    const number = getPlaceInDirection(VIEW, equatorialToCartesian(ra, dec));
-    assert(getPlaceNumbers(getPlace(place)).has(number), `${text} stands on ${places[number - 1]?.name}`);
-  });
-  [[LAND, false], [SEA, true]].forEach(([filters, isSea]) => {
-    const names = getPlaceLabels(FLAT, filters);
-    assert(names.length > 5 && names.every(({ place }) => isWater(getPlace(place)) === isSea), 'Only what is shown has a name');
-  });
-  const chosen = getPlaceLabels(FLAT, { ...BOTH, selectedPlace: 'Perseus Sea' });
-  const strongest = Math.max(...chosen.filter(({ place }) => place !== 'Perseus Sea').map(({ alpha }) => alpha));
-  assert(chosen.find(({ place }) => place === 'Perseus Sea').alpha > 2 * strongest, 'All others step back');
 });
 
-test('every patch of a picture gets a name in its middle', () => {
-  const rows = [
-    '1110022',
-    '1110022',
-    '1110000',
-    '0000001'
-  ];
-  const grid = { columns: 7, rows: 4, wraps: false, apart: 1 };
-  const values = [...rows.join('')].map(Number);
-  const { patches, count } = findPatches(values, grid);
-  assertEqual(count, 3, 'Patches');
-  assert(patches[0] !== patches[27] && patches[5] === patches[13], 'Connected or not');
-  assertEqual(findPatches(values.map(value => (value === 2 ? 1 : value)), { ...grid, wraps: true }).count, 2, 'The left side continues at the right');
-  assertEqual(findMiddles(index => values[index] === 1, grid)[0].index, 8, 'The middle of the large one');
+const GRID = Object.freeze({ columns: 110, rows: 74, fieldSize: 10 });
+/** The fields of a shape, given by whether a point belongs to it. */
+const draw = isIn => Array.from({ length: GRID.columns * GRID.rows }, (_, field) => field)
+  .filter(field => isIn(field % GRID.columns, Math.floor(field / GRID.columns)));
+const TEXT = Object.freeze({ widths: [9, 5.5], rows: [1, 2], minSize: 9, maxSize: 30, maxSpread: 1.9 });
+
+test('names run across the middle of an area, along its shape', () => {
+  const shapes = {
+    lying: [(x, y) => ((x - 55) / 40) ** 2 + ((y - 37) / 12) ** 2 < 1, 0],
+    tilted: [(x, y) => (((x - 55) * 0.8 - (y - 37) * 0.6) / 40) ** 2 + (((x - 55) * 0.6 + (y - 37) * 0.8) / 10) ** 2 < 1, -36.9],
+    round: [(x, y) => Math.hypot(x - 55, y - 37) < 20, 0],
+    upright: [(x, y) => ((x - 55) / 6) ** 2 + ((y - 37) / 30) ** 2 < 1, -90]
+  };
+  Object.entries(shapes).forEach(([name, [isIn, direction]]) => {
+    const [patch] = findPatches(draw(isIn), GRID);
+    const { points, size, length } = findAreaLine(patch, GRID, TEXT);
+    const [first, middle, last] = [points[0], points[points.length >> 1], points.at(-1)];
+    assertClose(middle[0], 555, 15, `${name}: in the middle`);
+    assertClose(middle[1], 375, 15, `${name}: in the middle`);
+    assertClose(Math.atan2(last[1] - first[1], last[0] - first[0]) / Math.PI * 180, direction, 4, `${name}: along the shape`);
+    assert(size > 20 && length > 250, `${name}: it fills the shape (${size}, ${length})`);
+    points.forEach(([x, y]) => assert(isIn(Math.floor(x / 10), Math.floor(y / 10)), `${name}: it does not leave it`));
+  });
+
+  // A bow bends its name.
+  const isBow = (x, y) => { const radius = Math.hypot(x - 55, y - 75); return radius > 42 && radius < 56 && y < 60; };
+  const { points } = findAreaLine(findPatches(draw(isBow), GRID)[0], GRID, TEXT);
+  const [first, middle, last] = [points[0], points[points.length >> 1], points.at(-1)];
+  assert((first[1] + last[1]) / 2 - middle[1] > 25, 'It rises to the middle');
+  points.forEach(([x, y]) => assert(isBow(Math.floor(x / 10), Math.floor(y / 10)), 'And stays inside'));
+
+  const [small] = findPatches(draw((x, y) => Math.abs(x - 55) < 4 && Math.abs(y - 37) < 6), GRID);
+  assertEqual(findAreaLine(small, GRID, TEXT).choice, 1, 'Two rows where there is no room for a long one');
+  const [tiny] = findPatches(draw((x, y) => Math.abs(x - 55) < 2 && Math.abs(y - 37) < 2), GRID);
+  assertEqual(findAreaLine(tiny, GRID, TEXT), null, 'Nothing where it would not fit');
+});
+
+test('connected fields are one patch', () => {
+  const grid = { columns: 7, rows: 4 };
+  const values = [...'1110011' + '1110011' + '1110000' + '0000001'].map(Number);
+  const fields = values.flatMap((value, field) => (value ? [field] : []));
+  assertArrayEqual(findPatches(fields, grid).map(({ length }) => length), [9, 4, 1], 'Largest first');
+  assertEqual(findPatches(fields, grid, (from, to) => Math.abs(from - to) > 1).length, 6, 'Only those that are joined');
 });
 
 test('the relief has the colors of an atlas', () => {
@@ -312,8 +323,56 @@ test('the 3D map shows solid land and seas, together or alone', () => {
   assertEqual(getPlaceTitle(null), null, 'No place');
 });
 
-test('the pointer finds places in the 3D map', () => {
-  const camera = { getRay: () => ({ origin: new THREE.Vector3(0, 0, 60), direction: new THREE.Vector3(0, 0, -1) }) };
+/** Cameras that look at a map like those of the app. */
+const CAMERAS = {
+  space: () => new THREE.PerspectiveCamera(50, 1.5, 0.1, 500),
+  globe: () => new THREE.PerspectiveCamera(50, 1.5, 0.1, 1000),
+  flat: () => new THREE.OrthographicCamera(-100, 100, 100 / 1.5, -100 / 1.5, -100, 100)
+};
+const START = { space: [12, 17, 48], globe: [80, 60, 230], flat: [0, 0, 10] };
+const [WIDTH, HEIGHT] = [960, 640];
+
+/** The names of places on a map, as they are seen from some position. */
+function createAreaView(projection, filters) {
+  const text = new AreaText(({ text: name, size }) => ({
+    width: name.length * size * 0.6,
+    height: size,
+    getQuads: () => [...name].map((_, index) => ({ x: index * size * 0.6, y: -size / 2, width: size * 0.6, height: size, cell: [0, 0, 1, 1], alpha: 1 }))
+  }));
+  const change = shown => text.setAreas(getPlaceAreas(shown), createPlaceCast(projection, shown));
+  change(filters);
+  const camera = CAMERAS[projection.name]();
+  const isFlat = projection.name === 'flat';
+  let now = 0;
+  const view = {};
+  const look = (position = START[projection.name], { zoom = 1, step = 1000 } = {}) => {
+    camera.position.set(...position);
+    if (isFlat) Object.assign(camera, { zoom });
+    else camera.lookAt(0, 0, 0);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    now += step;
+    Object.assign(view, {
+      now, width: WIDTH, height: HEIGHT, camera, viewer: camera.position, isFlat, round: isFlat ? 200 : 0, reserved: [],
+      viewKey: [...position, zoom].join(), project: createProjector(camera, WIDTH, HEIGHT)
+    });
+    return text.update(view);
+  };
+  const getNames = () => text.names.filter(({ isWanted }) => isWanted).map(({ area }) => area.key);
+  return { text, view, camera, look, change, getNames };
+}
+
+/** Which place one sees at a point of the screen. */
+function getSeen(projection, filters, camera, x, y) {
+  const out = {};
+  createPlaceCast(projection, filters)(camera, WIDTH, HEIGHT)(x, y, out, true);
+  return places[out.number - 1] ?? null;
+}
+
+test('the pointer finds places', () => {
+  const { camera, look } = createAreaView(SPACE, BOTH);
+  look([0, 0, 60]);
+  const canvas = { getBoundingClientRect: () => ({ left: 100, top: 50, width: WIDTH, height: HEIGHT }) };
   const expected = filters => {
     for (let z = 20; z > -20; z -= 0.1) {
       const place = getPlaceAt([0, 0, z]);
@@ -322,142 +381,151 @@ test('the pointer finds places in the 3D map', () => {
     return null;
   };
   [LAND, SEA, BOTH].forEach(filters => {
-    const found = createPlaceFinder(SPACE, filters)(camera, 0, 0);
+    const found = createPlaceFinder(SPACE, filters)({ canvas, camera }, 100 + WIDTH / 2, 50 + HEIGHT / 2);
     assertEqual(getPlacePath(getPlace(found)).at(-1), getPlacePath(expected(filters)).at(-1), 'The nearest place');
   });
-  const above = { getRay: () => ({ origin: new THREE.Vector3(0, 60, 0), direction: new THREE.Vector3(1, 0, 0) }) };
-  assertEqual(createPlaceFinder(SPACE, LAND)(above, 0, 0), null, 'Nothing beside the bodies');
+  assertEqual(createPlaceFinder(SPACE, LAND)({ canvas, camera }, 101, 51), null, 'Nothing beside the bodies');
+
+  const sky = createAreaView(FLAT, BOTH);
+  sky.look();
+  const { x, y } = FLAT.toScene(FLAT.getSkyPoint(10.2 / 12 * Math.PI, 50 / 180 * Math.PI));
+  const point = {};
+  sky.view.project(x, y, 0, point);
+  assertEqual(createPlaceFinder(FLAT, BOTH)({ canvas, camera: sky.camera }, 100 + point.x, 50 + point.y), 'Groombridge 1618 Island', 'On the sky');
 });
 
-/** The names in the 3D map as they are seen from a direction. */
-function createSpaceView(filters, size = 600) {
-  const text = new SurfaceText(({ text: name, size: height }) => ({
-    width: name.length * height * 0.6,
-    height,
-    getQuads: () => [...name].map((_, index) => ({ x: index * height * 0.6, y: -height / 2, width: height * 0.6, height, cell: [0, 0, 1, 1], alpha: 1 }))
-  }));
-  const source = { opacity: 1 };
-  const getLabels = shown => getPlaceLabels(SPACE, shown).map(label => ({ ...label, source }));
-  const labels = getLabels(filters);
-  text.setLabels(labels);
-  const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
-  let now = 0;
-  const look = (x, y, z, budget = Infinity) => {
-    camera.position.set(x, y, z);
-    camera.lookAt(0, 0, 0);
-    camera.updateMatrixWorld();
-    now += 1000;
-    const state = text.update({
-      now, zoom: 1, width: size, height: size, mapSize: size, viewer: camera.position, camera, viewKey: [x, y, z].join(),
-      project: createProjector(camera, size, size), reserved: [], discs: [], getRadius: () => 1, budget
+test('every name lies on its place, in the middle of what one sees of it', () => {
+  [SPACE, GLOBE, FLAT].forEach(projection => {
+    const { text, view, camera, look, getNames } = createAreaView(projection, BOTH);
+    look();
+    assert(getNames().length >= 5, `Names on the ${projection.name} map: ${getNames()}`);
+    assert(getNames().includes('Sirius Continent') && getNames().includes('Boötes Ocean'), `The large ones on the ${projection.name} map`);
+    text.names.forEach(name => {
+      const own = getPlaceNumbers(getPlace(name.area.key));
+      const points = text.getScreenPoints(name, view, name.path.length);
+      const inside = points.filter(({ x, y }) => own.has(getSeen(projection, BOTH, camera, x, y)?.number)).length;
+      assert(inside / name.path.length > 0.8, `${name.area.key} stands on itself (${inside} of ${name.path.length}, ${projection.name})`);
+      name.path.forEach(({ right, up, normal }) => {
+        [right, up, normal].forEach(direction => assertClose(Math.hypot(...direction), 1, 1e-3, 'Length'));
+        assertClose(right[0] * normal[0] + right[1] * normal[1] + right[2] * normal[2], 0, 1e-3, 'It lies on the surface');
+      });
+      const [first, last] = [points[0], points.at(-1)];
+      assert(last.x > first.x - 5 || Math.abs(last.y - first.y) > 3 * Math.abs(last.x - first.x), `${name.area.key} is not upside down`);
     });
-    if (budget) text.finish();
-    return state;
-  };
-  return { text, labels, look, change: shown => text.setLabels(getLabels(shown)), getNames: () => text.shown.map(({ label }) => label.place) };
-}
 
-test('names in the 3D map are written on the skin of their place', () => {
-  const { text, look, getNames } = createSpaceView(LAND);
-  look(12, 17, 48);
-  assert(['Sirius Continent', 'Sirius Highlands', '61 Cygni Island'].every(name => getNames().includes(name)), `Names from the front: ${getNames()}`);
-  const viewer = new THREE.Vector3(12, 17, 48);
-  text.shown.filter(({ spot }) => spot.rows).forEach(({ label, spot }) => {
-    const own = getPlaceNumbers(getPlace(label.place));
-    const points = spot.rows.flat();
-    const inside = points.filter(({ point, normal }) => own.has(getBodyNumber(getPlaceMap(), ...point.map((value, axis) => value - normal[axis])))).length;
-    assert(inside / points.length > 0.8, `${label.place} stands on itself (${inside} of ${points.length})`);
-    points.forEach(({ right, up, normal }) => {
-      [right, up, normal].forEach(direction => assertClose(Math.hypot(...direction), 1, 1e-3, 'Length'));
-      assertClose(right[0] * normal[0] + right[1] * normal[1] + right[2] * normal[2], 0, 1e-3, 'It lies in the skin');
+    // As much is free on both sides of the middle of a name, across its direction.
+    const large = text.names.filter(({ shownSize }) => shownSize > 18);
+    const shifts = large.map(name => {
+      const own = getPlaceNumbers(getPlace(name.area.key));
+      const points = text.getScreenPoints(name, view, name.path.length);
+      const [before, middle, after] = [-1, 0, 1].map(step => points[(points.length >> 1) + step]);
+      const length = Math.hypot(after.x - before.x, after.y - before.y);
+      const across = [-(after.y - before.y) / length, (after.x - before.x) / length];
+      const [left, right] = [-1, 1].map(side => {
+        let room = 0;
+        while (room < 300 && own.has(getSeen(projection, BOTH, camera, middle.x + across[0] * room * side, middle.y + across[1] * room * side)?.number)) room += 4;
+        return room;
+      });
+      return Math.abs(left - right) / (left + right);
     });
-    assert(Math.min(...spot.rows.map(row => row.length)) > 2, 'It bends with it');
+    const mean = shifts.reduce((sum, shift) => sum + shift, 0) / shifts.length;
+    assert(mean < 0.45, `Names are in the middle on the ${projection.name} map (${mean.toFixed(2)})`);
   });
-  // The whole name can be read: no letter looks away.
-  text.getLetters().forEach(({ point, right, up }) => {
-    const normal = new THREE.Vector3(...right).cross(new THREE.Vector3(...up));
-    const away = viewer.clone().sub(new THREE.Vector3(...point)).normalize();
-    assert(normal.dot(away) > 0, 'A letter on the far side');
-  });
-  const boxes = text.shown.map(({ label, spot }) => text.getBoxes(label, spot));
-  boxes.forEach((own, index) => boxes.slice(index + 1).flat().forEach(other => own.forEach(box => {
-    const gap = Math.max(other.x - box.x - box.width, box.x - other.x - other.width, other.y - box.y - box.height, box.y - other.y - other.height);
-    assert(gap > -4, 'Names do not overlap');
-  })));
 });
 
-test('names in the 3D map turn with the bodies, and come to rest', () => {
-  const { text, look, getNames } = createSpaceView(SEA);
-  look(0, 17, 48);
-  const getSpot = name => text.shown.find(({ label }) => label.place === name)?.spot.id;
-  const before = getSpot('Boötes Ocean') ?? getSpot('Puppis Sea');
-  const name = getSpot('Boötes Ocean') ? 'Boötes Ocean' : 'Puppis Sea';
-  look(2, 17, 47.9);
-  assertEqual(getSpot(name), before, 'A small turn moves no name to another place');
-  const all = new Set();
-  for (let angle = 0; angle < 2 * Math.PI; angle += Math.PI / 6) {
-    look(51 * Math.sin(angle), 17, 48 * Math.cos(angle));
-    assert(getNames().length >= 3, `Some names can be read from everywhere (${getNames()})`);
-    assertEqual(new Set(getNames()).size, getNames().length, 'Each only once');
-    getNames().forEach(place => all.add(place));
-    const names = getNames().join();
-    // Three frames after the last movement every name has had its turn.
-    for (let frame = 0; frame < 3; frame += 1) look(51 * Math.sin(angle), 17, 48 * Math.cos(angle));
-    const { isBusy, hasChanged } = look(51 * Math.sin(angle), 17, 48 * Math.cos(angle));
-    assert(!isBusy && !hasChanged && getNames().join() === names, 'Nothing changes while nothing moves');
-  }
-  const surfaces = places.filter(place => isWater(place) && !PLACE_TYPES[place.type].isCore);
-  assert(surfaces.filter(({ name: place }) => all.has(place)).length >= surfaces.length - 1, `Almost all of them show up on the way around (${[...all]})`);
-});
-
-test('settings can change while names are still looking for their spots', () => {
-  const positions = [[12, 17, 48], [40, 17, -28], [-45, 5, -20]];
-  let besideCount = 0;
-  // Cuts through each of the small islands, whose names stand beside them otherwise.
-  const cuts = ['Gliese 752 Island', 'Groombridge 1618 Island', 'Gliese 440 Island'].map(name => (
-    { ...BOTH, cutPlaces: true, placeHeight: getPlace(name).height }
-  ));
-  const all = [BOTH, ...cuts, { ...BOTH, selectedPlace: 'Struve Strait' }, SEA];
-  positions.forEach(position => all.forEach(before => all.forEach(after => {
-    const { text, look, change } = createSpaceView(before);
-    look(...position);
-    besideCount += text.shown.filter(({ spot }) => spot.isBeside).length;
-    change(after);
-    // Nothing is found out yet about the new labels.
-    for (let frame = 0; frame < 3; frame += 1) {
-      look(...position, 0);
-      text.getLetters().forEach(({ point }) => assert(point.every(Number.isFinite), 'A letter is lost'));
+test('names stay while the map moves, and come to rest', () => {
+  const describe = ({ names }) => names.filter(({ isWanted }) => isWanted).map(({ area, path }) => `${area.key} ${path[0].point.map(value => value.toFixed(3))}`);
+  [
+    [SPACE, step => [51 * Math.sin(step / 90), 17, 48 * Math.cos(step / 90)], 60],
+    [GLOBE, step => [240 * Math.sin(step / 90), 60, 240 * Math.cos(step / 90)], 60],
+    // Past the edge, where the map repeats itself.
+    [FLAT, step => [((step * 1.5 + 100) % 200) - 100, 0, 10], 134]
+  ].forEach(([projection, getPosition, steps]) => {
+    const { text, look, getNames } = createAreaView(projection, BOTH);
+    look(getPosition(0));
+    let before = describe(text);
+    let [sum, changes] = [0, 0];
+    for (let step = 1; step <= steps; step += 1) {
+      look(getPosition(step), { step: 100 });
+      const now = describe(text);
+      changes += now.filter(name => !before.includes(name)).length;
+      sum += now.length;
+      before = now;
     }
-    look(...position);
-    text.shown.forEach(({ label }) => assert(text.labels.includes(label), 'Only names that are shown now are left'));
-  })));
-  assert(besideCount > 0, 'Some names stood beside their island');
+    assert(changes < 0.12 * sum, `Names keep their places on the ${projection.name} map: ${changes} changes of ${sum}`);
+    assert(getNames().length >= 3, 'There are names everywhere');
+    for (let frame = 0; frame < 5; frame += 1) look(getPosition(steps));
+    const rest = describe(text).join();
+    const { isBusy, hasChanged } = look(getPosition(steps));
+    assert(!isBusy && !hasChanged && describe(text).join() === rest, 'Nothing changes while nothing moves');
+  });
+});
+
+test('places in several patches keep all of their names', () => {
+  // On the flat map the Tau Ceti Highlands are seen in more than one place.
+  const { text, look } = createAreaView(FLAT, BOTH);
+  look([20, 0, 10]);
+  const get = () => text.names.filter(({ area, isWanted }) => isWanted && area.key === 'Tau Ceti Highlands').map(({ path }) => path[0].point.join());
+  const before = get();
+  assert(before.length > 1, `${before.length} names`);
+  look([21, 0, 10]);
+  look([22, 0, 10]);
+  before.forEach(name => assert(get().includes(name), 'None of them is written anew'));
+});
+
+test('names stay when the flat map passes its edge', () => {
+  const { text, look } = createAreaView(FLAT, BOTH);
+  const get = () => text.names.filter(({ isWanted }) => isWanted).map(({ area, path }) => `${area.key} ${path[0].point.join()}`);
+  look([99.5, 0, 10]);
+  look([99.6, 0, 10]);
+  const before = get();
+  // The map starts over on its other side, a little farther on.
+  look([-99.9, 0, 10]);
+  const kept = before.filter(name => get().includes(name)).length;
+  assert(before.length > 5 && kept >= before.length - 1, `${kept} of ${before.length} names stay`);
+});
+
+test('settings can change while names fade', () => {
+  const all = [BOTH, { ...BOTH, cutPlaces: true, placeHeight: 3 }, { ...BOTH, selectedPlace: 'Struve Strait' }, SEA, { ...BOTH, showLand: false, showSeas: false }];
+  all.forEach(before => all.forEach(after => {
+    const { text, view, look, change } = createAreaView(SPACE, before);
+    look();
+    look(START.space, { step: 100 });
+    change(after);
+    for (let frame = 0; frame < 4; frame += 1) {
+      look(START.space, { step: 60 });
+      text.getLetters().forEach(({ point, box }) => assert([...point, ...box].every(Number.isFinite), 'A letter is lost'));
+    }
+    text.finish(view);
+    text.names.forEach(({ area, alpha }) => assert(text.areas.includes(area) && alpha === 1, 'Only names that are shown now are left'));
+  }));
 });
 
 test('a selected place always has its name', () => {
   places.forEach(({ name }) => {
-    const { look, getNames } = createSpaceView({ ...BOTH, selectedPlace: name });
     [[12, 17, 48], [-45, 5, -20]].forEach(position => {
-      look(...position);
+      const { look, getNames } = createAreaView(SPACE, { ...BOTH, selectedPlace: name });
+      look(position);
       assert(getNames().includes(name), `${name} from ${position}`);
     });
   });
+  const others = getPlaceAreas({ ...BOTH, selectedPlace: 'Perseus Sea' });
+  assert(others.every(({ key, alpha }) => (key === 'Perseus Sea' ? alpha === 1 : alpha < 0.5)), 'All others step back');
 });
 
 test('where bodies are cut open, names lie on the face', () => {
   const cutOpen = { ...LAND, cutPlaces: true };
-  const { labels, text, look, getNames } = createSpaceView(cutOpen);
-  assert(labels.some(({ place, flat }) => place === 'Mount Orion' && flat), 'One sees the mountains');
-  labels.filter(({ flat }) => flat).forEach(({ flat, place }) => flat.forEach(([x, y, z]) => {
-    assertClose(y, 0, 0.2, 'On the face');
-    assert(getPlaceNumbers(getPlace(place)).has(getBodyNumber(getPlaceMap(), x, 0, z)), `${place} is there`);
-  }));
-  look(12, 40, 48);
+  const { text, look, getNames } = createAreaView(SPACE, cutOpen);
+  look([12, 40, 48]);
   assert(getNames().includes('Sirius Continent') && getNames().includes('Mount Orion'), `Names from above: ${getNames()}`);
-  text.getLetters().forEach(({ point }) => assert(point[1] < 0.5, 'Nothing is written on what was cut away'));
-
-  assert(!getPlaceLabels(SPACE, LAND).some(({ place }) => PLACE_TYPES[getPlace(place).type].isCore), 'From outside there are no mountains');
-  assert(getPlaceLabels(SPACE, { ...LAND, selectedPlace: 'Mount Orion' }).some(({ place }) => place === 'Mount Orion'), 'Unless one is selected');
+  text.getLetters().forEach(({ point }) => assert(point[1] < 0.6, 'Nothing is written on what was cut away'));
+  text.names.filter(({ area }) => area.key === 'Mount Orion').forEach(({ path }) => path.forEach(({ point, normal }) => {
+    assertClose(point[1], 0, 0.2, 'On the face');
+    assertClose(normal[1], 1, 0.01, 'And level');
+  }));
+  const whole = createAreaView(SPACE, LAND);
+  whole.look([12, 40, 48]);
+  assert(!whole.getNames().some(name => PLACE_TYPES[getPlace(name).type].isCore), 'From outside there are no mountains');
 });
 
 test('borders between parts are dashed lines on the skin', () => {
@@ -492,38 +560,6 @@ test('borders between parts are dashed lines on the skin', () => {
   assert(count(BOTH) > count(SEA) && count(SEA) > count(LAND) && count(LAND) > 0, 'Of all that is shown');
   assert(count({ ...LAND, cutPlaces: true }) > 0, 'Also where bodies are cut open');
   [GLOBE, FLAT].forEach(projection => assert(buildPlaceSkyBorders(projection, BOTH).geometry.instanceCount > 100, `On the ${projection.name}`));
-});
-
-test('seas and continents never keep other text away', () => {
-  const layoutText = ({ text, size }) => ({ width: text.length * size * 0.55, height: size });
-  const random = createRandom(99);
-  const names = Array.from({ length: 160 }, (_, index) => {
-    const point = FLAT.toScene(FLAT.getSkyPoint(random() * 2 * Math.PI, Math.asin(random() * 1.8 - 0.9)));
-    return { x: point.x, y: point.y, z: 0, text: `Star number ${index}`, size: 9, radius: 1, star: { index } };
-  });
-  const place = groups => {
-    const layout = new SkyLayout(createFlatSurface(200, 100), layoutText);
-    layout.reset({ groups, discs: names, unit: 0.2, minZoom: 1, getRadius: () => 4 });
-    layout.extendTo(3);
-    return layout.items;
-  };
-  const describe = items => items.map(({ label, side, appearsAt }) => `${label.text} ${side} ${appearsAt.toFixed(3)}`);
-  const alone = place([names.slice(0, 12), names.slice(12)]);
-  const background = getPlaceLabels(FLAT, BOTH);
-  const together = place([names.slice(0, 12), names.slice(12), background]);
-  assertArrayEqual(describe(together.filter(({ label }) => label.star)), describe(alone), 'Names of stars are the same');
-  const shown = together.filter(({ label }) => label.isBackground);
-  assert(shown.length > 0.85 * background.length, `Places have names nevertheless (${shown.length} of ${background.length})`);
-  shown.forEach(({ label }) => {
-    const { ra, dec } = FLAT.toDirection(label);
-    const own = getPlaceNumbers(getPlace(label.place));
-    // Names stand on their place, or right next to it when it is narrow.
-    const isClose = [0, 6, -6, 11, -11].some(shift => (
-      own.has(getPlaceInDirection(VIEW, equatorialToCartesian(ra, dec + shift / 180 * Math.PI)))
-    ));
-    assert(isClose, `${label.text} is not where it belongs`);
-  });
-  assert(getPlaceLabels(SPACE, BOTH).every(({ skin, flat }) => skin || flat), 'In the 3D map they are written on the bodies');
 });
 
 test('gas clouds lie where the light of the stars says', () => {

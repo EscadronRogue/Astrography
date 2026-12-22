@@ -23,10 +23,10 @@ import { createCellGrid } from '../../overlays/cellGrid.js';
 import { createCellLayer, paintCells } from '../../overlays/cellLayer.js';
 import { getBudgetedOverlayGridSettings, getRuntimeOverlayMaxCells } from '../../overlays/gridBudget.js';
 import { getPlaceMap } from '../../places/placeData.js';
-import { getPlaceLabels } from '../../places/placeLabels.js';
+import { createPlaceCast, createPlaceFinder, getPlaceAreas } from '../../places/placeLabels.js';
 import {
-  buildCutFace, buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, createPlaceFinder, getPlaceLegend,
-  getPlaceTitle, getSelectedPlace, paintPlaces
+  buildCutFace, buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getPlaceLegend, getPlaceTitle,
+  getSelectedPlace, paintPlaces
 } from '../../places/placeLayer.js';
 import {
   PLANES,
@@ -204,7 +204,7 @@ function drawPlaces(map, filters) {
   }
   map.placeFinder = isOn ? createPlaceFinder(projection, filters) : null;
   map.showPlaceTitle(isOn ? getPlaceTitle(selected?.name) : null);
-  map.setLabels('places', isOn && filters.showPlaceNames ? getPlaceLabels(projection, filters) : []);
+  map.setAreas(isOn && filters.showPlaceNames ? getPlaceAreas(filters) : [], createPlaceCast(projection, filters));
 }
 
 function drawCells(map, overlays) {

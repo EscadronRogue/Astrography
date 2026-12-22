@@ -77,6 +77,8 @@ function drawScale(context, camera, width, height, legend) {
 
 export const FLAT = Object.freeze({
   name: 'flat',
+  /** Of the whole map in scene units. */
+  size: Object.freeze({ width: EQUIRECT_WIDTH, height: EQUIRECT_HEIGHT }),
   isSky: true,
   /** Areas near the poles look much wider than they are. */
   isStretched: true,

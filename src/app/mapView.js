@@ -144,6 +144,12 @@ export class MapView {
     this.requestRender();
   }
 
+  /** Names of areas, see AreaText.setAreas(). */
+  setAreas(areas, createCast) {
+    this.text.setAreas(areas, createCast);
+    this.requestRender();
+  }
+
   setLabelOpacity(source, opacity) {
     this.text.setOpacity(source, opacity);
     this.requestRender();
@@ -240,9 +246,7 @@ export class MapView {
 
   /** Name of the sea or continent at a point of the page, or null. */
   pickPlace(clientX, clientY) {
-    const label = this.pickLabel(clientX, clientY)?.place;
-    if (label || !this.placeFinder) return label ?? null;
-    return this.placeFinder(this.view, clientX, clientY);
+    return this.placeFinder?.(this.view, clientX, clientY) ?? null;
   }
 
   /** Says in the corner of the map which place the pointer is on. */
@@ -327,7 +331,10 @@ export class MapView {
       project,
       isInView: ({ x, y, z }) => this.view.getVisibility(x, y, z) > 0.5 && project(x, y, z, point) &&
         Math.abs(point.x / width - 0.5) < NEAR_VIEW && Math.abs(point.y / height - 0.5) < NEAR_VIEW,
-      viewKey: [...this.camera.matrixWorld.elements, width, height].join(),
+      viewKey: [...this.camera.matrixWorld.elements, ...this.camera.projectionMatrix.elements, width, height].join(),
+      isFlat: this.projection.name === 'flat',
+      /** Width after which a map repeats itself, if it does. */
+      round: this.projection.size?.width ?? 0,
       now: performance.now(),
       firstStar: this.state.selectedStarData,
       reserved: this.getReservedBoxes(),

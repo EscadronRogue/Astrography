@@ -3,31 +3,26 @@
  */
 import * as THREE from '../../vendor/three.js';
 import { getCrowdShare } from '../mapStyle.js';
+import { AreaText } from './areaText.js';
 import { getGlyphAtlas } from './glyphAtlas.js';
 import { SIDES } from './labelGeometry.js';
 import { SkyLayout, ZOOM_STEP } from './skyLayout.js';
 import { SpaceLayout } from './spaceLayout.js';
-import { SurfaceText } from './surfaceText.js';
 import { FADE_IN, TextMesh, createTextUniforms } from './textMesh.js';
 
 /** Kinds of text. Those listed first get their place first. */
-const SOURCES = Object.freeze(['main-stars', 'clouds', 'directions', 'constellations', 'scale', 'stars', 'connections', 'places']);
+const SOURCES = Object.freeze(['main-stars', 'clouds', 'directions', 'constellations', 'scale', 'stars', 'connections']);
 
 /** Milliseconds per frame for giving text its place: after a change, and while the map is looked at. */
 const CHANGE_BUDGET = 40;
 const FRAME_BUDGET = 6;
 
 const getKey = ({ label }) => label.key ?? label.text;
-/** Whether a label is one of SurfaceText. */
-const isOnSurface = label => Boolean(label.skin || label.flat);
 
 /**
  * Labels are { x, y, z, text, size, color } with optional
  * - `note`: more text behind it, smaller and fainter
  * - `key`: what tells it apart from the others, if the text does not
- * - `place`: the sea or continent it names
- * - `isBackground`: lies below all other text and keeps nothing away, with
- *   `mayBeCovered` if it is shown even where there is no free place
  * - `star`, `stars` and `radius`: the star it names, all stars it stands for, and their size from the settings
  * - what TEXT_STYLES in mapStyle.js contains
  * - `centered`: sits on its point instead of beside it, `raise` pixels higher
@@ -38,13 +33,21 @@ const isOnSurface = label => Boolean(label.skin || label.flat);
  * - `maxScale`: most scene units per pixel, for names that have to fit into an area
  */
 class MapText {
-  constructor(placement, starUniforms) {
+  /**
+   * @param {string} placement - See TextMesh.
+   * @param {number} options.areaOrder - When names of areas are drawn: before stars and all other text.
+   */
+  constructor(placement, starUniforms, { areaOrder }) {
     this.atlas = getGlyphAtlas();
     this.uniforms = createTextUniforms(starUniforms);
     this.mesh = new TextMesh(this.atlas, placement, { uniforms: this.uniforms, renderOrder: 6, haloStrength: 0.7 });
     this.focusMesh = new TextMesh(this.atlas, placement, { uniforms: this.uniforms, renderOrder: 7, haloStrength: 0.95 });
     this.group = new THREE.Group();
-    this.group.add(this.mesh.group, this.focusMesh.group);
+    this.areas = new AreaText(label => this.atlas.layoutText(label));
+    this.areaMesh = new TextMesh(this.atlas, placement === 'flat' ? 'flatSurface' : 'surface', {
+      uniforms: this.uniforms, renderOrder: areaOrder, haloStrength: 0.3
+    });
+    this.group.add(this.areaMesh.group, this.mesh.group, this.focusMesh.group);
     this.sources = new Map(SOURCES.map(name => [name, { labels: [], opacity: 1 }]));
     this.labelsByStar = new Map();
     this.discs = [];
@@ -57,6 +60,25 @@ class MapText {
     if (!labels.length && !source.labels.length) return;
     source.labels = labels;
     this.isStale = true;
+  }
+
+  /** Names of areas, see AreaText.setAreas(). They are a background that keeps no other text away. */
+  setAreas(areas, createCast) {
+    this.areas.setAreas(areas, createCast);
+  }
+
+  /** Returns whether it has to be called again soon. */
+  updateAreas(view) {
+    const { hasChanged, isBusy } = this.areas.update(view);
+    if (hasChanged) this.areaMesh.setLetters(this.areas.getLetters());
+    this.view = view;
+    return isBusy;
+  }
+
+  finishAreas() {
+    if (!this.view) return;
+    this.areas.finish(this.view);
+    this.areaMesh.setLetters(this.areas.getLetters());
   }
 
   /** Stars as { x, y, z, star, radius }, with their size from the settings as radius. */
@@ -118,6 +140,7 @@ class MapText {
   }
 
   dispose() {
+    this.areaMesh.dispose();
     this.mesh.dispose();
     this.focusMesh.dispose();
   }
@@ -126,10 +149,8 @@ class MapText {
 /** Text of the globe and the flat map. */
 export class SkyText extends MapText {
   constructor(placement, surface, starUniforms) {
-    super(placement, starUniforms);
+    super(placement, starUniforms, { areaOrder: 3.5 });
     this.layout = new SkyLayout(surface, label => this.atlas.layoutText(label));
-    this.backgroundMesh = new TextMesh(this.atlas, placement, { uniforms: this.uniforms, renderOrder: 3.5, haloStrength: 0.45 });
-    this.group.add(this.backgroundMesh.group);
     this.view = null;
     this.drawnCount = 0;
     this.fadesUntil = 0;
@@ -147,7 +168,7 @@ export class SkyText extends MapText {
   update(view) {
     const { now } = view;
     const isNew = this.isStale || view.unit !== this.view?.unit || view.minZoom !== this.view?.minZoom;
-    this.view = view;
+    const areAreasBusy = this.updateAreas(view);
     this.uniforms.crowd.value = getCrowdShare(this.discs.length);
     this.uniforms.unit.value = view.unit / view.zoom;
     this.uniforms.zoom.value = view.zoom;
@@ -165,25 +186,7 @@ export class SkyText extends MapText {
     this.layout.extendTo(view.zoom, performance.now() + (isNew ? CHANGE_BUDGET : FRAME_BUDGET));
     this.drawPlaced(now);
     if (this.isFocusStale) this.drawFocus();
-    return !this.layout.isReady(view.zoom) || now < this.fadesUntil;
-  }
-
-  /** Text of the background is drawn below stars and all other text. */
-  getLayers(items) {
-    return [
-      [this.backgroundMesh, items.filter(({ label }) => label.isBackground)],
-      [this.mesh, items.filter(({ label }) => !label.isBackground)]
-    ];
-  }
-
-  draw(items) {
-    this.isDrawn = true;
-    this.getLayers(items).forEach(([mesh, own]) => mesh.setItems(this.getDrawnItems(own)));
-  }
-
-  dispose() {
-    super.dispose();
-    this.backgroundMesh.dispose();
+    return areAreasBusy || !this.layout.isReady(view.zoom) || now < this.fadesUntil;
   }
 
   /** Seconds, small enough for the graphics card. */
@@ -204,9 +207,7 @@ export class SkyText extends MapText {
       item.bornAt = this.getTime(now);
       this.fadesUntil = now + FADE_IN * 1000;
     }
-    if (this.isDrawn && first > 0) {
-      this.getLayers(items.slice(first)).forEach(([mesh, own]) => mesh.addItems(this.getDrawnItems(own)));
-    }
+    if (this.isDrawn && first > 0) this.mesh.addItems(this.getDrawnItems(items.slice(first)));
     else this.draw(items);
     this.drawnCount = items.length;
     this.isReplacing = false;
@@ -230,6 +231,7 @@ export class SkyText extends MapText {
   finish() {
     this.layout.extendTo(this.view.zoom);
     this.drawPlaced(this.view.now);
+    this.finishAreas();
     this.uniforms.time.value += FADE_IN;
   }
 
@@ -238,7 +240,7 @@ export class SkyText extends MapText {
     return place?.side ?? this.layout.getSideInside(label, this.view.zoom);
   }
 
-  /** The name of a star or a place at a point of the view. */
+  /** The name of a star at a point of the view. */
   findLabelAt(x, y, view) {
     return this.layout.findLabelAt(x, y, { ...view, zoom: this.view.zoom });
   }
@@ -247,12 +249,8 @@ export class SkyText extends MapText {
 /** Text of the 3D map. */
 export class SpaceText extends MapText {
   constructor(starUniforms) {
-    super('space', starUniforms);
+    super('space', starUniforms, { areaOrder: -1.2 });
     this.layout = new SpaceLayout(label => this.atlas.layoutText(label));
-    /** Names on the skin of bodies, below all other text. */
-    this.surface = new SurfaceText(label => this.atlas.layoutText(label));
-    this.surfaceMesh = new TextMesh(this.atlas, 'surface', { uniforms: this.uniforms, renderOrder: -1.2, haloStrength: 0.28 });
-    this.group.add(this.surfaceMesh.group);
   }
 
   /** Takes the view of SpaceLayout.update(). Returns whether it has to be called again soon. */
@@ -262,9 +260,7 @@ export class SpaceText extends MapText {
     if (this.isStale) {
       this.isStale = false;
       this.isFocusStale = true;
-      const groups = this.collectGroups();
-      this.surface.setLabels(groups.flat().filter(isOnSurface));
-      this.layout.setGroups(groups.map(labels => labels.filter(label => !isOnSurface(label))));
+      this.layout.setGroups(this.collectGroups());
     }
     const hasMoved = view.viewKey !== this.lastViewKey;
     this.lastViewKey = view.viewKey;
@@ -274,14 +270,13 @@ export class SpaceText extends MapText {
       discs: this.discs,
       firstLabel: this.labelsByStar.get(view.firstStar)
     });
-    const names = this.surface.update({ ...view, discs: this.discs, texts: this.layout.getBoxes() });
-    if (names.hasChanged || !this.isDrawn) this.surfaceMesh.setLetters(this.surface.getLetters());
+    const areAreasBusy = this.updateAreas(view);
     if (hasChanged || !this.isDrawn) {
       this.draw(this.layout.items);
       this.isFocusStale = true;
     }
     if (this.isFocusStale) this.drawFocus();
-    return isBusy || names.isBusy;
+    return isBusy || areAreasBusy;
   }
 
   getFocusSide(label) {
@@ -291,17 +286,11 @@ export class SpaceText extends MapText {
   /** Ends all fades, for a picture of the map. */
   finish() {
     this.layout.finish();
-    this.surface.finish();
+    this.finishAreas();
     this.draw(this.layout.items);
-    this.surfaceMesh.setLetters(this.surface.getLetters());
   }
 
   findLabelAt(x, y) {
     return this.layout.findLabelAt(x, y);
-  }
-
-  dispose() {
-    super.dispose();
-    this.surfaceMesh.dispose();
   }
 }
