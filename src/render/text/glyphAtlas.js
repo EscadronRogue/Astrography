@@ -6,23 +6,25 @@
 import * as THREE from '../../vendor/three.js';
 
 export const LABEL_FONT = '"Inter", system-ui, sans-serif';
-export const CONSTELLATION_FONT = '"Cormorant Garamond", "Times New Roman", serif';
+const REGION_FONT = '"Cormorant Garamond", "Times New Roman", serif';
 
-/** Fonts for text on the maps. `spacing` is extra room between letters, in font sizes. */
+/** Fonts for text on the maps, thin because bright letters on a dark ground look bolder than they are. `spacing` is extra room between letters, in font sizes. */
 export const MAP_FONTS = Object.freeze({
-  names: { css: `500 40px ${LABEL_FONT}`, spacing: 0.012 },
-  regions: { css: `600 40px ${CONSTELLATION_FONT}`, spacing: 0.09 }
+  names: { css: `400 40px ${LABEL_FONT}`, spacing: 0.02 },
+  regions: { css: `400 40px ${REGION_FONT}`, spacing: 0.16 }
 });
 
 /** Font size in the atlas, and how far around a letter distances are stored, in pixels. */
 const FONT_PX = 40;
 const REACH = 8;
 const ATLAS_SIZE = 1024;
+/** How much a stored distance changes over the full width of the atlas. */
+export const DISTANCE_PER_ATLAS = ATLAS_SIZE / (2 * REACH);
 const LINE_HEIGHT = 56;
 const BASELINE = 40;
 /** The distance after a name is smaller and fainter than the name. */
 const NOTE_SCALE = 0.86;
-const NOTE_ALPHA = 0.6;
+const NOTE_ALPHA = 0.66;
 const NOTE_GAP = 0.4;
 /** Middle of the capital letters above the baseline, and the height of a line, in font sizes. */
 const MIDDLE = 0.36;
@@ -96,10 +98,7 @@ export class GlyphAtlas {
     this.glyphs = new Map();
     this.kerning = new Map();
     this.layouts = new Map();
-    // The first cell is solid: lines and other plain shapes are cut from it. Letters keep off it.
-    this.next = { x: 16, y: 0 };
-    for (let y = 0; y < 8; y += 1) this.data.fill(255, y * ATLAS_SIZE, y * ATLAS_SIZE + 8);
-    this.solid = [3 / ATLAS_SIZE, 3 / ATLAS_SIZE, 5 / ATLAS_SIZE, 5 / ATLAS_SIZE];
+    this.next = { x: 0, y: 0 };
   }
 
   getGlyph(font, character) {

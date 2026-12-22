@@ -14,7 +14,10 @@ import {
 } from '../src/shared/celestialFrame.js';
 import { degToRad, getGreatCirclePoints, radToSphere } from '../src/shared/geometryUtils.js';
 import { raDecToUV, splitWrappedUvSegment } from '../src/shared/uvUtils.js';
-import { getSkyArc, pushSkyPath } from '../src/render/layers/skyPaths.js';
+import { FLAT } from '../src/render/projections/flat.js';
+import { GLOBE } from '../src/render/projections/globe.js';
+import { addPath, getPathLength, getPathMiddle } from '../src/render/projections/paths.js';
+import { SPACE } from '../src/render/projections/space.js';
 import { SegmentBuffer } from '../src/render/layers/lineLayer.js';
 import { eclipticToEquatorial, galacticToEquatorial } from '../src/features/planes/planeDefinitions.js';
 import { getRingDistances } from '../src/features/planes/planeLayer.js';
@@ -73,8 +76,36 @@ test('lines on the flat map are cut at its edges', () => {
   const segments = new SegmentBuffer(64);
   let longest = 0;
   segments.push = (start, end) => { longest = Math.max(longest, Math.abs(start.x - end.x)); };
-  pushSkyPath(segments, getSkyArc(radToSphere(6.1, 0.2, 100), radToSphere(0.2, -0.3, 100)), 'Equirectangular', {});
+  const [starA, starB] = [radToSphere(6.1, 0.2, 100), radToSphere(0.2, -0.3, 100)].map(spherePosition => ({ spherePosition }));
+  addPath(segments, FLAT, FLAT.getLine(starA, starB), { color: { r: 1, g: 1, b: 1 } });
   assert(longest < 20, `No line runs across the whole map (longest piece: ${longest})`);
+});
+
+test('every projection draws the same lines its own way', () => {
+  const stars = loadCatalogue();
+  const [starA, starB] = ['Sirius A', 'Procyon A'].map(name => findStar(stars, name));
+  const white = { r: 1, g: 1, b: 1 };
+  const black = { r: 0, g: 0, b: 0 };
+  [SPACE, GLOBE, FLAT].forEach(projection => {
+    const points = projection.getLine(starA, starB);
+    const segments = new SegmentBuffer(64);
+    addPath(segments, projection, points, { color: white, colorEnd: black });
+    const drawn = [];
+    segments.forEach((start, end, style) => drawn.push({ start, end, style }));
+    const isAt = (point, star) => {
+      const { x, y, z } = projection.getStarPosition(star);
+      assertClose(Math.hypot(point.x - x, point.y - y, point.z - z), 0, 1e-3, `Ends at its stars (${projection.name})`);
+    };
+    isAt(drawn[0].start, starA);
+    isAt(drawn.at(-1).end, starB);
+    assertArrayEqual([drawn[0].style.color.r, drawn.at(-1).style.colorEnd.r], [1, 0], 'From one color to the other');
+
+    const middle = getPathMiddle(projection, points);
+    const [a, b] = [starA, starB].map(star => projection.getStarPosition(star));
+    const [toA, toB] = [a, b].map(({ x, y, z }) => Math.hypot(middle.x - x, middle.y - y, middle.z - z));
+    assert(Math.abs(toA - toB) < 0.15 * toA, `The text about it is in its middle (${projection.name})`);
+    assertClose(getPathLength(projection, points), toA + toB, 0.1 * (toA + toB), 'And its length is known');
+  });
 });
 
 test('arcs take the shortest way', () => {

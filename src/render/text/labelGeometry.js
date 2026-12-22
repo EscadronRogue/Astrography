@@ -19,6 +19,12 @@ export const CENTERED = Object.freeze([0, 0]);
 
 /** Pixels between a star's edge and its name. */
 export const NAME_GAP = 3.5;
+/** Free space around a text, in pixels. */
+export const PADDING = Object.freeze({ x: 12, y: 5 });
+/** Names above or below their star need more of it than those on one line with it, or they seem to belong to another star. */
+export const APART = 1.8;
+/** Up to this many stars there is enough room to keep names off other stars. */
+export const UNCROWDED_STAR_COUNT = 1500;
 /** Parallels near the poles are small circles. Text follows them only up to this bend. */
 export const MAX_BEND = 1.4;
 
@@ -74,19 +80,6 @@ export function getFlatPoint({ x, y, turn = 0 }, right, up, out = {}) {
   out.y = y + right * sin + up * cos;
   out.z = 0;
   return out;
-}
-
-/**
- * From 1 for a map with room to 2.5 for one full of stars. Crowded maps leave more
- * space around names, and those marked `isMinor` wait for a closer look.
- */
-export function getCrowding(starCount) {
-  return Math.max(1, Math.min(2.5, (starCount / 500) ** 0.35));
-}
-
-/** The zoom from which names marked `isMinor` are shown. */
-export function getMinorZoom(crowding) {
-  return crowding > 1.25 ? crowding : 0;
 }
 
 /** An angle at which text along a line is not upside down. */

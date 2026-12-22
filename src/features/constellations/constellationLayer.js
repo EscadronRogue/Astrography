@@ -2,7 +2,8 @@
  * @file Constellation boundaries, names and fills for the sky maps.
  */
 import { SegmentBuffer, createLineLayer } from '../../render/layers/lineLayer.js';
-import { getSkyPosition, pushSkyPath } from '../../render/layers/skyPaths.js';
+import { TEXT_STYLES } from '../../render/mapStyle.js';
+import { addPath } from '../../render/projections/paths.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { GLOBE_RADIUS } from '../../shared/constants.js';
 import { radToSphere } from '../../shared/geometryUtils.js';
@@ -17,20 +18,19 @@ import {
 } from './constellationStyle.js';
 
 const FILL_ALPHA = 0.16;
-/** Pixels, for the largest constellations. Small ones get smaller names. */
-const NAME_SIZE = 14.5;
+/** Small constellations get smaller names than the largest ones. */
 const LARGEST_FONT = 300;
 const DEGREE = Math.PI / 180;
 const MAX_DEC = 86 * DEGREE;
 /** Degrees by which a name moves east and north when its best place is taken by a star or its name. */
 const NAME_MOVES = Object.freeze([[0, 0], [0, 2.5], [0, -2.5], [3, 0], [-3, 0], [3, 3], [-3, 3], [3, -3], [-3, -3], [0, 5], [0, -5], [0, 7.5], [0, -7.5]]);
 
-export function buildConstellationBoundaries(mapType, { opacity, width }) {
+export function buildConstellationBoundaries(projection, { opacity, width }) {
   const boundaries = getConstellationBoundaries();
   const segments = new SegmentBuffer(boundaries.length);
   const style = { color: hexToUnitRgb(CONSTELLATION_LINE_COLOR), width };
   boundaries.forEach(({ ra1, dec1, ra2, dec2 }) => {
-    pushSkyPath(segments, [radToSphere(ra1, dec1, GLOBE_RADIUS), radToSphere(ra2, dec2, GLOBE_RADIUS)], mapType, style);
+    addPath(segments, projection, [radToSphere(ra1, dec1, GLOBE_RADIUS), radToSphere(ra2, dec2, GLOBE_RADIUS)], style);
   });
   return createLineLayer(segments, { opacity, renderOrder: 1 });
 }
@@ -39,22 +39,20 @@ export function buildConstellationBoundaries(mapType, { opacity, width }) {
  * Names on the ground of a sky map. On the globe they never outgrow the constellation
  * they were measured for; the flat map stretches constellations, so there they all have one size.
  */
-export function getConstellationNames(mapType) {
+export function getConstellationNames(projection) {
   return getConstellationLabelAnchors().map(({ ra, dec, name, fontSize }) => {
-    const size = NAME_SIZE * fontSize / LARGEST_FONT;
+    const size = TEXT_STYLES.region.size * Math.sqrt(fontSize / LARGEST_FONT);
     return {
-      places: NAME_MOVES.map(([east, north]) => getSkyPosition(
+      ...TEXT_STYLES.region,
+      places: NAME_MOVES.map(([east, north]) => projection.toScene(projection.getSkyPoint(
         ra + east * DEGREE / Math.cos(dec),
-        Math.max(-MAX_DEC, Math.min(MAX_DEC, dec + north * DEGREE)),
-        mapType
-      )),
+        Math.max(-MAX_DEC, Math.min(MAX_DEC, dec + north * DEGREE))
+      ))),
       centered: true,
       text: name,
       size,
-      font: 'regions',
       color: CONSTELLATION_LABEL_COLOR,
-      growth: 0.45,
-      maxScale: mapType === 'Globe' ? measureConstellationLabelWorldSize(name, fontSize).height / 1.35 / size : undefined
+      maxScale: projection.isStretched ? undefined : measureConstellationLabelWorldSize(name, fontSize).height / 1.35 / size
     };
   });
 }

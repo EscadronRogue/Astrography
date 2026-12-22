@@ -2,6 +2,8 @@
  * @file Draws grid cells as soft spots, in space or on the sky.
  */
 import * as THREE from '../../vendor/three.js';
+import { createScreenUniforms, trackScreenUniforms } from '../../render/engine/screenSpace.js';
+import { VIEW_SHADER } from '../../render/mapStyle.js';
 
 /** Radius of a spot in cell sizes. Neighbouring spots overlap into one cloud. */
 const SPOT_SIZE = 1.1;
@@ -11,6 +13,7 @@ const MAX_ANGULAR_RADIUS = Math.PI / 6;
 const SKY_ALPHA = 0.3;
 
 const VERTEX_SHADER = `
+  ${VIEW_SHADER}
   attribute vec3 cellPosition;
   attribute vec4 cellColor;
   uniform float radius;
@@ -23,6 +26,7 @@ const VERTEX_SHADER = `
     vec4 center = modelViewMatrix * vec4(cellPosition, 1.0);
     center.xy += position.xy * radius;
     gl_Position = projectionMatrix * center;
+    vColor.a *= getStrength(gl_Position.w);
   }
 `;
 
@@ -56,15 +60,13 @@ export function createCellLayer(cells, gridSize, opacity = 1) {
   geometry.setAttribute('cellPosition', new THREE.InstancedBufferAttribute(positions, 3));
   geometry.setAttribute('cellColor', new THREE.InstancedBufferAttribute(colors, 4));
 
-  const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
-    uniforms: { radius: { value: gridSize * SPOT_SIZE }, opacity: { value: opacity } },
+  const mesh = trackScreenUniforms(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    uniforms: { ...createScreenUniforms(), radius: { value: gridSize * SPOT_SIZE }, opacity: { value: opacity } },
     vertexShader: VERTEX_SHADER,
     fragmentShader: FRAGMENT_SHADER,
     transparent: true,
     depthWrite: false
-  }));
-  mesh.frustumCulled = false;
-  mesh.raycast = () => {};
+  })));
   mesh.renderOrder = 0;
   return mesh;
 }

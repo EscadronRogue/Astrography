@@ -4,13 +4,12 @@
 import { state } from './appStateFactory.js';
 import { setupExportBindings } from './exportBindings.js';
 import { hideProgress, setProgress, showStartError } from './loadingProgress.js';
-import { MapManager } from './mapManager.js';
+import { MapView } from './mapView.js';
 import { loadPresets, savePresets } from './presets.js';
 import { setupMapToggles } from './projectionVisibility.js';
 import { createRenderRequester } from './renderFrame.js';
 import { revealStar } from './revealStar.js';
 import { projectStars } from './starPreprocessor.js';
-import { UVMapManager } from './uvMapManager.js';
 import { updateViewpointControls } from './viewpointControls.js';
 import { loadStarData } from '../data/loaders/loadStarData.js';
 import { loadConstellationData } from '../features/constellations/constellationDataService.js';
@@ -18,7 +17,10 @@ import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipelin
 import { formatDistance } from '../features/filters/logic/starVisibility.js';
 import { initStarInteractions, selectStar, setupSelectionControls } from '../render/interactions/starInteractions.js';
 import { setTooltipActions } from '../render/interactions/tooltips.js';
-import { CONSTELLATION_FONT, LABEL_FONT } from '../render/text/glyphAtlas.js';
+import { FLAT } from '../render/projections/flat.js';
+import { GLOBE } from '../render/projections/globe.js';
+import { SPACE } from '../render/projections/space.js';
+import { MAP_FONTS } from '../render/text/glyphAtlas.js';
 import { logError } from '../shared/logger.js';
 import { endPerformanceMeasure, startPerformanceMeasure } from '../shared/performanceMetrics.js';
 import { scheduleAfterPaint, setRenderRequester } from '../shared/renderScheduler.js';
@@ -39,7 +41,7 @@ const yieldToUI = () => new Promise(resolve => { scheduleAfterPaint(resolve); })
 
 /** Text on the maps is drawn, not styled, so its fonts have to be there first. */
 async function loadMapFonts() {
-  const fonts = [`500 12px ${LABEL_FONT}`, `600 12px ${CONSTELLATION_FONT}`].map(font => document.fonts.load(font));
+  const fonts = Object.values(MAP_FONTS).map(({ css }) => document.fonts.load(css));
   await Promise.race([
     Promise.allSettled(fonts),
     new Promise(resolve => { setTimeout(resolve, FONT_TIMEOUT_MS); })
@@ -102,7 +104,7 @@ function createContext(form, maps, sidebar, requestRender) {
       updateViewpointControls(star);
       selectStar(ctx, null);
       // The old view looked at something that is somewhere else now.
-      Object.values(maps).forEach(map => map.resetView());
+      Object.values(maps).forEach(map => map.view.reset());
       await ctx.applyFilters();
     }
   };
@@ -158,9 +160,9 @@ export async function bootstrapApp() {
 
     setProgress(0.8, 'Drawing the maps…');
     await yieldToUI();
-    const trueCoordinatesMap = new MapManager({ canvasId: 'map3D', mapType: 'TrueCoordinates', state });
-    const globeMap = new MapManager({ canvasId: 'sphereMap', mapType: 'Globe', state });
-    const uvMap = new UVMapManager({ canvasId: 'uvMap', mapType: 'Equirectangular', state });
+    const trueCoordinatesMap = new MapView({ canvasId: 'map3D', projection: SPACE, state });
+    const uvMap = new MapView({ canvasId: 'uvMap', projection: FLAT, state });
+    const globeMap = new MapView({ canvasId: 'sphereMap', projection: GLOBE, state });
     const maps = { trueCoordinatesMap, globeMap, uvMap };
     const mapList = [trueCoordinatesMap, uvMap, globeMap];
     const requestRender = createRenderRequester(mapList);

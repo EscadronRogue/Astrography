@@ -8,7 +8,7 @@ import { createLineLayer, SegmentBuffer } from '../../../render/layers/lineLayer
 import { SkyOverlay } from '../../../render/layers/skyOverlay.js';
 import { PointIndex } from '../../../shared/pointIndex.js';
 import { getViewpointPosition, getViewpointStarId, isDefaultViewpoint } from '../../../shared/viewpoint.js';
-import { getCloudCells, pushCloudLines } from '../../clouds/cloudOverlay.js';
+import { addCloudLines, getCloudCells } from '../../clouds/cloudOverlay.js';
 import { buildConnectionLayer, getConnectionSignature } from '../../connections/connectionLayer.js';
 import {
   buildConstellationBoundaries,
@@ -17,6 +17,7 @@ import {
 } from '../../constellations/constellationLayer.js';
 import { getDensityCells } from '../../density/densityOverlay.js';
 import { getIsolatedCells } from '../../isolation/isolationOverlay.js';
+import { getStarNames } from '../../labels/starLabels.js';
 import { createCellGrid } from '../../overlays/cellGrid.js';
 import { createCellLayer, paintCells } from '../../overlays/cellLayer.js';
 import { getBudgetedOverlayGridSettings, getRuntimeOverlayMaxCells } from '../../overlays/gridBudget.js';
@@ -27,14 +28,12 @@ import {
   buildSkyGrid,
   getDistanceRingLabels,
   getGalacticDirectionLabels,
-  getGlobeGridLabels,
-  getShownPlanes
+  getShownPlanes,
+  getSkyGridLabels
 } from '../../planes/planeLayer.js';
 import { getDisplayDistance } from '../logic/displayMetrics.js';
 import { getLegend } from './legend.js';
 
-const TRUE_MAP = 'TrueCoordinates';
-const GLOBE = 'Globe';
 const CLOUD_GRID_SIZE = 2;
 /** Usual distance between neighbouring stars, which makes a good bucket size for searches. */
 const TYPICAL_STAR_SPACING = 5;
@@ -122,42 +121,40 @@ function getCloudStarsInRange(cloud, filters) {
 }
 
 function drawPlanes(map, filters, atSun) {
-  const { mapType } = map;
+  const { projection } = map;
   const radius = filters.maxDistance;
   const shown = getShownPlanes(filters, atSun);
   Object.keys(PLANES).forEach(plane => {
     const isVisible = shown.includes(plane);
-    map.setLayer(plane, isVisible && `${filters.planeOpacity}:${mapType === TRUE_MAP ? radius : ''}`, () => (
-      isVisible ? buildPlane(plane, mapType, { opacity: filters.planeOpacity, radius }) : null
+    map.setLayer(plane, isVisible && `${filters.planeOpacity}:${projection.isSky ? '' : radius}`, () => (
+      isVisible ? buildPlane(plane, projection, { opacity: filters.planeOpacity, radius }) : null
     ));
   });
-  return shown.includes('galactic') ? getGalacticDirectionLabels(mapType, radius) : [];
+  map.setLabels('directions', shown.includes('galactic') ? getGalacticDirectionLabels(projection, radius) : []);
 }
 
-/** Distance rings in space, hours and degrees on the sky. */
+/** Hours and degrees on the sky, distance rings in space. */
 function drawScale(map, { showGrid, maxDistance }) {
-  const isTrueMap = map.mapType === TRUE_MAP;
-  map.setLayer('grid', showGrid && (isTrueMap ? maxDistance : true), () => {
+  const { projection } = map;
+  map.setLayer('grid', showGrid && (projection.isSky || maxDistance), () => {
     if (!showGrid) return null;
-    return isTrueMap ? buildDistanceRings(maxDistance) : buildSkyGrid(map.mapType);
+    return projection.isSky ? buildSkyGrid(projection) : buildDistanceRings(projection, maxDistance);
   });
-  if (!showGrid) return [];
-  if (isTrueMap) return getDistanceRingLabels(maxDistance);
-  // The flat map writes its hours and degrees along the edges by itself.
-  return map.mapType === GLOBE ? getGlobeGridLabels() : [];
+  // The flat map writes its hours and degrees along the edges.
+  if (!showGrid || projection.drawScale) map.setLabels('scale', []);
+  else map.setLabels('scale', projection.isSky ? getSkyGridLabels(projection) : getDistanceRingLabels(projection, maxDistance));
 }
 
 function drawConstellations(map, filters, atSun) {
-  const { mapType } = map;
-  if (mapType === TRUE_MAP) return [];
-  const showBoundaries = atSun && filters.showConstellationBoundaries;
-  const showNames = atSun && filters.showConstellationNames;
-  const { constellationLineOpacity: opacity, constellationLineWidth: width, constellationNameOpacity } = filters;
+  const { projection } = map;
+  const canShow = projection.isSky && atSun;
+  const showBoundaries = canShow && filters.showConstellationBoundaries;
+  const { constellationLineOpacity: opacity, constellationLineWidth: width } = filters;
   map.setLayer('boundaries', showBoundaries && `${opacity}:${width}`, () => (
-    showBoundaries ? buildConstellationBoundaries(mapType, { opacity, width }) : null
+    showBoundaries ? buildConstellationBoundaries(projection, { opacity, width }) : null
   ));
-  map.setLabelOpacity('constellations', constellationNameOpacity);
-  return showNames ? getConstellationNames(mapType) : [];
+  map.setLabelOpacity('constellations', filters.constellationNameOpacity);
+  map.setLabels('constellations', canShow && filters.showConstellationNames ? getConstellationNames(projection) : []);
 }
 
 function drawConnections(map, connections, filters) {
@@ -165,7 +162,7 @@ function drawConnections(map, connections, filters) {
   const signature = `${getConnectionSignature(connections, { ...style, viewpoint: getViewpointStarId() })}`;
   let labels = null;
   map.setLayer('connections', `${signature}:${filters.connectionSoftness}`, () => {
-    const layer = buildConnectionLayer(connections, map.mapType, style);
+    const layer = buildConnectionLayer(connections, map.projection, style);
     labels = layer.labels;
     return createLineLayer(layer.segments, { hardness: 1 - filters.connectionSoftness, renderOrder: 3 });
   });
@@ -189,8 +186,7 @@ function drawClouds(map, clouds, filters) {
     if (!isShown) return null;
     const segments = new SegmentBuffer();
     clouds.forEach(cloud => {
-      const stars = getCloudStarsInRange(cloud, filters).filter(star => map.getStarPosition(star));
-      pushCloudLines(segments, cloud, stars, map.mapType);
+      addCloudLines(segments, map.projection, cloud, getCloudStarsInRange(cloud, filters));
     });
     return createLineLayer(segments, { renderOrder: 2 });
   });
@@ -208,7 +204,7 @@ function drawCells(map, overlays) {
   });
 }
 
-/** Density, isolation, clouds and constellation colors, painted once for the flat map and the globe. */
+/** Density, isolation, clouds and constellation colors, painted once for all sky maps. */
 function updateSkyOverlay(overlays, showFills) {
   skyOverlay ??= new SkyOverlay();
   const signature = JSON.stringify([showFills, overlays.map(({ name, signature: own, opacity }) => [name, own, opacity])]);
@@ -221,7 +217,7 @@ function updateSkyOverlay(overlays, showFills) {
 
 /** @returns {{ overlays: Array, cloudCounts: Object }} The counts say how many stars of each cloud are in range. */
 export function drawMaps(ctx, { filters, clouds, stars, connections, skyStars, skyConnections }) {
-  const { trueCoordinatesMap, globeMap, uvMap } = ctx.getMaps();
+  const maps = Object.values(ctx.getMaps());
   const allStars = ctx.state.cachedStars;
   const atSun = isDefaultViewpoint();
   const overlays = getOverlays({ filters, clouds, allStars });
@@ -230,25 +226,24 @@ export function drawMaps(ctx, { filters, clouds, stars, connections, skyStars, s
     clouds: clouds.filter(cloud => isCloudDrawn(cloud, filters, overlays)),
     planes: getShownPlanes(filters, atSun)
   }) : [];
+  const names = getStarNames(stars);
 
-  if (globeMap.isVisible || uvMap.isVisible) {
-    const overlay = updateSkyOverlay(overlays, atSun && filters.showConstellationOverlay);
-    [globeMap, uvMap].forEach(map => map.setSkyOverlay(overlay));
-  }
-  globeMap.setSurfaceOpaque(filters.globeOpaqueSurface);
-  trueCoordinatesMap.setContentRadius(filters.maxDistance);
-
-  [trueCoordinatesMap, globeMap, uvMap].filter(map => map.isVisible).forEach(map => {
-    const isTrueMap = map.mapType === TRUE_MAP;
-    map.setLabels('constellations', drawConstellations(map, filters, atSun));
-    map.setLabels('directions', drawPlanes(map, filters, atSun));
-    map.setLabels('scale', drawScale(map, filters));
+  maps.forEach(map => {
+    map.view.setContentRadius(filters.maxDistance);
+    if (map.projection.name === 'globe') map.setSurfaceOpaque(filters.globeOpaqueSurface);
+  });
+  maps.filter(map => map.isVisible).forEach(map => {
+    const { isSky } = map.projection;
+    drawConstellations(map, filters, atSun);
+    drawPlanes(map, filters, atSun);
+    drawScale(map, filters);
     map.setStarOpacity(filters.starOpacity);
     map.setStarNameOpacity(filters.starNameOpacity);
-    map.setStars(isTrueMap ? stars : skyStars);
-    drawConnections(map, isTrueMap ? connections : skyConnections, filters);
+    map.setStars(isSky ? skyStars : stars, names);
+    drawConnections(map, isSky ? skyConnections : connections, filters);
     drawClouds(map, clouds, filters);
-    if (isTrueMap) drawCells(map, overlays);
+    if (isSky) map.setSkyOverlay(updateSkyOverlay(overlays, atSun && filters.showConstellationOverlay));
+    else drawCells(map, overlays);
     map.setLegend(legend);
   });
 

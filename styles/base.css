@@ -14,8 +14,8 @@
 }
 @font-face {
   font-family: "Cormorant Garamond";
-  src: url("fonts/cormorant-garamond-latin-600-normal.woff2") format("woff2");
-  font-weight: 600;
+  src: url("fonts/cormorant-garamond-latin-400-normal.woff2") format("woff2");
+  font-weight: 400;
   font-display: swap;
 }
 

@@ -6,8 +6,9 @@
  * steps. Text that has a place at one step keeps it at all later ones, where
  * there is more room, so zooming in only ever adds text.
  */
+import { getCrowding, getMinorZoom } from '../mapStyle.js';
 import {
-  CENTERED, NAME_GAP, SIDES, getCrowding, getFlatPoint, getGlobeFrame, getGlobePoint, getMinorZoom, getTextOrigin
+  APART, CENTERED, NAME_GAP, PADDING, SIDES, UNCROWDED_STAR_COUNT, getFlatPoint, getGlobeFrame, getGlobePoint, getTextOrigin
 } from './labelGeometry.js';
 
 export const ZOOM_STEP = 1.25;
@@ -15,12 +16,8 @@ export const ZOOM_STEP = 1.25;
 const FADE_START = 0.97;
 /** Pixels. The marks are a little finer than half a line of text. */
 const MARK_SIZE = 4;
-const PADDING_X = 9;
-const PADDING_Y = 3.5;
 /** Smaller than this, text cannot be read. */
-const MIN_READABLE_PX = 7;
-/** Up to this many stars there is enough room to keep names off other stars. */
-const UNCROWDED_STAR_COUNT = 1500;
+const MIN_READABLE_PX = 6.5;
 /**
  * Zooming in moves text that is not on one line with its star closer to it. It must not
  * run into anything on the way, so these smaller versions of its place have to be free too.
@@ -106,7 +103,7 @@ export class SkyLayout {
    * @param {Object[]} discs - Stars as { x, y, z, radius }, which names should not cover.
    * @param {number} unit - Scene units per pixel at zoom 1.
    * @param {number} minZoom - The smallest zoom of the map.
-   * @param {Function} getRadius - (radius, zoom, unit) → drawn radius of a star in scene units.
+   * @param {Function} getRadius - (size, zoom) → drawn radius of a star in pixels.
    */
   reset({ groups, discs, unit, minZoom, getRadius }) {
     Object.assign(this, { discs, unit, getRadius });
@@ -204,7 +201,7 @@ export class SkyLayout {
     const point = {};
     this.discs.forEach((disc, index) => {
       this.discNumbers.set(disc, index + 1);
-      const radius = this.getRadius(disc.radius, grid.zoom, grid.unit);
+      const radius = this.getRadius(disc.radius, grid.zoom) * grid.unit;
       const frame = this.surface.getFrame(disc);
       const steps = Math.ceil(radius / size);
       for (let row = -steps; row <= steps; row += 1) {
@@ -227,13 +224,15 @@ export class SkyLayout {
     if (label.span !== undefined && layout.width * scale > label.span * 0.9) return null;
     const own = this.discNumbers.get(label);
     const isFree = (side, discs) => {
-      const isMarkFree = (mark, isInside) => (isInside
-        ? mark >= 0 && !step.text[mark] && (!discs?.[mark] || discs[mark] === own)
-        : mark < 0 || !step.text[mark]);
+      // A name that is not on one line with its star must not seem to belong to another one close by.
+      const isApart = Boolean(side[1] && label.star);
+      const isMarkFree = (mark, isInside) => (mark < 0
+        ? !isInside
+        : !step.text[mark] && (!(isInside || isApart) || !discs?.[mark] || discs[mark] === own));
       // Most places are taken, and a few marks along the text are enough to find that out.
       return this.everyMark(step, label, side, 0, isMarkFree, 1, true) &&
         (side[1] || label.raise ? SHRINKING : FULL_SIZE)
-          .every(shrink => this.everyMark(step, label, side, 1, isMarkFree, shrink));
+          .every(shrink => this.everyMark(step, label, side, isApart ? APART : 1, isMarkFree, shrink));
     };
     if (label.places) return this.findPlace(label, discs => isFree(CENTERED, discs), step.discs);
     if (label.centered) return isFree(CENTERED, null) ? CENTERED : null;
@@ -270,7 +269,7 @@ export class SkyLayout {
     const layout = (label.layout ??= this.layoutText(label));
     const frame = (label.frame ??= this.surface.getFrame(label));
     const scale = this.getScale(label, zoom);
-    const radius = label.star ? this.getRadius(label.radius ?? 0, zoom, unit) : 0;
+    const radius = label.star ? this.getRadius(label.radius, zoom) * unit : 0;
     const origin = getTextOrigin(label, layout, side);
     const left = origin.x * scale + side[0] * radius;
     const right = left + layout.width * scale;
@@ -285,8 +284,8 @@ export class SkyLayout {
     }
 
     const halfHeight = layout.height * scale / 2;
-    const paddingX = padding * this.crowding * PADDING_X * unit;
-    const paddingY = padding * this.crowding * PADDING_Y * unit;
+    const paddingX = padding * this.crowding * PADDING.x * unit;
+    const paddingY = padding * this.crowding * PADDING.y * unit;
     // Next to its star a name needs no free space.
     const from = left - (side[0] > 0 ? 0 : paddingX);
     const to = right + (side[0] < 0 ? 0 : paddingX);
@@ -334,7 +333,7 @@ export class SkyLayout {
       if (!project(label.x, label.y, label.z, screen) || !isVisible(label, screen.depth)) return false;
       const reach = (layout.width + NAME_GAP) * scale / unit * 2 + 40;
       if (Math.abs(screen.x - x) > reach || Math.abs(screen.y - y) > reach) return false;
-      const radius = this.getRadius(label.radius ?? 0, zoom, unit);
+      const radius = this.getRadius(label.radius, zoom) * unit;
       const origin = getTextOrigin(label, layout, side);
       const steps = Math.ceil(layout.width / layout.height * 2);
       for (let step = 0; step <= steps; step += 1) {

@@ -46,9 +46,9 @@ export function setupMapTools(maps) {
   maps.forEach((map, index) => {
     const viewport = viewports[index];
     const actions = {
-      'zoom-in': () => map.zoomBy(ZOOM_STEP),
-      'zoom-out': () => map.zoomBy(1 / ZOOM_STEP),
-      reset: () => map.resetView(),
+      'zoom-in': () => map.view.zoomBy(ZOOM_STEP),
+      'zoom-out': () => map.view.zoomBy(1 / ZOOM_STEP),
+      reset: () => map.view.reset(),
       fullscreen: () => toggleFullscreen(viewport).then(syncButtons)
     };
     viewport.querySelectorAll('[data-map-action]').forEach(button => {

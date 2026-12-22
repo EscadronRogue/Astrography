@@ -57,7 +57,7 @@ export async function revealStar(ctx, maps, star) {
       notify(`Showing ${star.Common_name_of_the_star}`, `${text[0].toUpperCase()}${text.slice(1)}.`, { durationMs: 8000 });
     }
   }
-  maps.filter(map => map.isVisible).forEach(map => map.focusStar(star));
+  maps.filter(map => map.isVisible).forEach(map => map.view.focus(map.getStarPosition(star)));
   const map = getMainMap(maps);
   if (!map) return;
   const point = getStarPagePoint(map, star);

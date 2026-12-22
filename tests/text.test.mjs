@@ -6,8 +6,12 @@ import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions
 import { DEFAULT_FILTERS, loadCatalogue } from './support.mjs';
 import { applyFilters } from '../src/features/filters/pipeline/index.js';
 import { loadStellarClassData } from '../src/features/filters/logic/stellarClassData.js';
-import { getSharedName, getStarLabels } from '../src/features/labels/starLabels.js';
-import { TwoDControls } from '../src/render/interactions/cameraControls.js';
+import { getSharedName, getStarNames } from '../src/features/labels/starLabels.js';
+import { getDistanceRingLabels, getGalacticDirectionLabels } from '../src/features/planes/planeLayer.js';
+import { TEXT_STYLES, getCrowdShare, getPerspective, getStarRadius, getStarScale, getTextColor, getTextPerspective } from '../src/render/mapStyle.js';
+import { FLAT } from '../src/render/projections/flat.js';
+import { GLOBE } from '../src/render/projections/globe.js';
+import { SPACE } from '../src/render/projections/space.js';
 import { SIDES, getGlobeFrame, getGlobePoint, getTextOrigin, getUprightTurn } from '../src/render/text/labelGeometry.js';
 import { getDistanceField } from '../src/render/text/glyphAtlas.js';
 import { SkyLayout, ZOOM_STEP, createFlatSurface, createGlobeSurface } from '../src/render/text/skyLayout.js';
@@ -105,14 +109,56 @@ test('the flat map goes on past its left and right edges', () => {
   };
   assertArrayEqual(place([label(99, 'Across the edge')]), [SIDES.right], 'A name may run over the edge');
   assert(place([label(99, 'Across the edge'), label(-97, 'Right behind')])[1] !== SIDES.left, 'And others keep clear of it there');
+});
 
-  const camera = { position: { x: 0, y: 0, set() {} }, zoom: 1, left: -100, right: 100, top: 60, bottom: -60, updateProjectionMatrix() {} };
-  const canvas = { clientHeight: 600, style: {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, hasAttribute: () => true };
-  const controls = new TwoDControls(camera, canvas, { bounds: { width: 200, height: 100 }, minZoom: 1, requestRender() {} });
-  controls.panBy(-600, 0);
-  assertClose(camera.position.x, 80, 1e-9, 'Moving 120 units to the left comes back from the right');
-  controls.setView(0, 90, 4);
-  assertClose(camera.position.y, 37, 1e-9, 'Up and down it ends');
+test('all maps move and zoom alike', () => {
+  const canvas = { clientWidth: 1000, clientHeight: 600, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1000, height: 600 }) };
+  [SPACE, GLOBE, FLAT].forEach(({ name, createCamera, isSky }) => {
+    const view = createCamera({ canvas, onChange() {} });
+    assertClose(view.getZoom(), 1, 1e-9, `${name}: starts with the whole map`);
+    assertClose(view.getMapSize(), name === 'flat' ? 500 : 452, 25, `${name}: of about the same size`);
+    view.zoomBy(2);
+    assertClose(view.getZoom(), 2, 1e-9, `${name}: twice as close`);
+    if (!isSky) return;
+
+    // What is under the pointer stays there.
+    const getScreen = ({ x, y, z }) => {
+      const point = {};
+      view.getProjector(view.camera, 1000, 600)(x, y, z, point);
+      return point;
+    };
+    const star = name === 'flat' ? { x: 10, y: 8, z: 0 } : GLOBE.getSkyPoint(1.75, 0.45);
+    const before = getScreen(star);
+    view.moveBy(60, -25);
+    const moved = getScreen(star);
+    assertClose(moved.x - before.x, 60, name === 'flat' ? 1e-6 : 9, `${name}: follows the pointer sideways`);
+    assertClose(moved.y - before.y, -25, name === 'flat' ? 1e-6 : 5, `${name}: and up`);
+    view.zoomAt(1.5, moved.x, moved.y);
+    const zoomed = getScreen(star);
+    assertClose(Math.hypot(zoomed.x - moved.x, zoomed.y - moved.y), 0, 1.5, `${name}: zooms at the pointer`);
+    view.zoomBy(1000);
+    assertClose(view.getZoom(), 24, 1e-6, `${name}: same closest look`);
+    view.reset();
+    assertClose(view.getZoom(), 1, 1e-9, `${name}: and back`);
+  });
+
+  const view = FLAT.createCamera({ canvas, onChange() {} });
+  view.moveBy(600, 0);
+  assertClose(view.camera.position.x, 80, 1e-6, 'Moving 120 units to the left comes back from the right');
+  view.setView(0, 90, 4);
+  assertClose(view.camera.position.y, 37, 1e-6, 'Up and down the flat map ends');
+});
+
+test('a name never seems to belong to another star', () => {
+  const star = (x, y, text) => ({ x, y, z: 0, text, size: 12, radius: 1, star: {} });
+  // Stars on both sides leave only the places above and below, and one of them is close to a third star.
+  const named = star(0, 0, 'A longer name');
+  const others = [star(14, 0, ''), star(-14, 0, ''), star(2, -5.2, '')];
+  const layout = new SkyLayout(createFlatSurface(200, 100), layoutText);
+  layout.reset({ groups: [[], [named]], discs: [named, ...others], unit: 0.2, minZoom: 1, getRadius: radius => radius });
+  layout.extendTo(1);
+  assertEqual(layout.items.length, 1, 'There is a place for it');
+  assert(layout.items[0].side[1] > 0, 'Away from the third star');
 });
 
 test('text on the globe lies on its surface and follows the parallel', () => {
@@ -136,7 +182,7 @@ test('stars of a system that look like one share their name', () => {
   assertEqual(getSharedName(['Alpha Centauri A', 'Proxima Centauri']), null, 'Different names');
   assertEqual(getSharedName(['Vega', 'Vega']), null, 'No letters');
   const { stars } = applyFilters(catalogue, DEFAULT_FILTERS);
-  const labels = getStarLabels(stars, star => star.truePosition, 0.15);
+  const labels = getStarNames(stars);
   const sirius = labels.find(({ text }) => text === 'Sirius AB');
   assertEqual(sirius.stars.length, 2, 'Sirius A and B');
   assertEqual(sirius.note, '8.7 LY', 'Its distance is told apart from its name');
@@ -145,17 +191,19 @@ test('stars of a system that look like one share their name', () => {
   assertEqual(new Set(labels.map(({ key }) => key)).size, labels.length, 'No key is used twice');
 });
 
+/** Star sizes are pixels here, whatever the zoom. */
+const getRadius = (size, zoom, perspective = 1) => Math.max(1.5, size * perspective);
+
 /** Looks at the stars of the 3D map from one side after another. */
 function createTurningView() {
   const distance = 60;
   return (angle, now, hasMoved, discs = []) => ({
-    width: 900, height: 600, now, hasMoved, discs, zoom: 1, focus: distance,
+    width: 900, height: 600, now, hasMoved, discs, zoom: 1, reference: distance, getRadius,
     project(x, y, z, out) {
       const depth = distance - (z * Math.cos(angle) + x * Math.sin(angle));
       const scale = 520 / depth;
       return Object.assign(out, { x: 450 + (x * Math.cos(angle) - z * Math.sin(angle)) * scale, y: 300 - y * scale, depth, scale });
-    },
-    getRadius: (radius, scale) => Math.max(radius * scale, 1.5)
+    }
   });
 }
 
@@ -163,7 +211,7 @@ test('names in the 3D map stay calm while it turns', () => {
   const random = createRandom(21);
   const labels = Array.from({ length: 150 }, (_, index) => ({
     x: random() * 40 - 20, y: random() * 40 - 20, z: random() * 40 - 20,
-    text: `Star ${index}`, note: '12.3 LY', size: 12, radius: 0.3, star: {}, stars: []
+    text: `Star ${index}`, note: '12.3 LY', size: 12, radius: 3, star: {}, stars: []
   }));
   const layout = new SpaceLayout(layoutText);
   layout.setGroups([labels.slice(0, 10), labels.slice(10)]);
@@ -207,15 +255,40 @@ test('the 3D map shows only text that helps', () => {
   const line = { x: 0, y: 0, z: 0, size: 10, centered: true };
   assertArrayEqual(show([{ ...line, text: '4.2 LY', span: 1 }, { ...line, y: 5, text: '9.1 LY', span: 8 }]), ['9.1 LY'], 'Not the length of short lines');
 
-  const star = (text, changes) => ({ x: 0, y: 0, z: 0, text, size: 12, radius: 0.3, star: {}, stars: [], ...changes });
-  const giant = { x: 450, y: 300, depth: 40, radius: 60 };
+  const star = (text, changes) => ({ x: 0, y: 0, z: 0, text, size: 12, radius: 3, star: {}, stars: [], ...changes });
+  const giant = { x: 0, y: 0, z: 20, radius: 40 };
   assertArrayEqual(show([star('Behind')], {}, [giant]), [], 'Not the name of a star behind another');
   assertArrayEqual(show([star('In front', { z: 30 })], {}, []), ['In front'], 'But of one in front');
   const selected = star('Selected');
   const crowd = Array.from({ length: 40 }, (_, index) => star(`Other ${index}`, { x: 0.01 * index }));
   assert(show([...crowd, selected], { firstLabel: selected }).includes('Selected'), 'The selected star always has its name');
-  const crowded = Array.from({ length: 4000 }, () => ({ x: -50, y: -50, depth: 60, radius: 1 }));
+  const crowded = Array.from({ length: 4000 }, () => ({ x: -90, y: -90, z: 0, radius: 1 }));
   assertArrayEqual(show([star('2MASS J1', { isMinor: true })], {}, crowded), [], 'Catalogue numbers wait for a closer look where stars are crowded');
+});
+
+test('one set of rules decides how things look on all maps', () => {
+  assertEqual(getPerspective(40, 40), 1, 'Stars have their own size in the middle of the map');
+  assert(getPerspective(40, 25) > 1 && getPerspective(40, 60) < 1 && getPerspective(40, 0.1) < 5, 'Larger near the viewer, but never huge');
+  assert(getTextPerspective(40, 25) < getPerspective(40, 25) && getTextPerspective(40, 60) > getPerspective(40, 60), 'Text changes less');
+  assertArrayEqual([getCrowdShare(100), getCrowdShare(1e6)], [0, 1], 'More contrast where stars are crowded');
+
+  const map = { zoom: 1, starCount: 100, mapSize: 560 };
+  const getSize = changes => getStarRadius(6, getStarScale({ ...map, ...changes }));
+  assert(getSize({ zoom: 4 }) === 2 * getSize({}), 'Stars grow slower than the map');
+  assert(getSize({ starCount: 9000 }) < getSize({}) && getSize({ mapSize: 180 }) < getSize({}), 'Smaller where there is little room');
+
+  assertEqual(getTextColor('#ffc074'), '#ffc074', 'Names have the color of their star');
+  const dark = getTextColor('#6a4fc9');
+  assert(dark !== '#6a4fc9' && parseInt(dark.slice(5), 16) > parseInt(dark.slice(1, 3), 16), 'Dark ones are lightened, but keep their hue');
+  const names = getStarNames(applyFilters(catalogue, DEFAULT_FILTERS).stars);
+  names.forEach(({ star, color }) => assertEqual(color, getTextColor(star.displayColor), 'So every name'));
+
+  const { star, minorStar, connection, plane, scale } = TEXT_STYLES;
+  assert(star.alpha > minorStar.alpha && [connection, plane, scale].every(({ alpha }) => alpha < minorStar.alpha), 'Everything else stays behind names');
+  [SPACE, GLOBE, FLAT].forEach(projection => getGalacticDirectionLabels(projection, 20).forEach(label => {
+    assertArrayEqual([label.size, label.alpha], [plane.size, plane.alpha], `Planes are written alike (${projection.name})`);
+  }));
+  assertEqual(getDistanceRingLabels(SPACE, 20)[0].size, scale.size, 'And so are scales');
 });
 
 test('letters are stored as distances from their edge', () => {

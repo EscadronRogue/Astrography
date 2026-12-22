@@ -3,7 +3,7 @@
  */
 import { lerp } from '../../shared/colorParsing.js';
 import { PointIndex } from '../../shared/pointIndex.js';
-import { getSkyArc, pushSkyPath } from '../../render/layers/skyPaths.js';
+import { addPath } from '../../render/projections/paths.js';
 
 /** Every star is linked to this many of its nearest neighbours in the same cloud. */
 const NEIGHBOUR_COUNT = 4;
@@ -29,12 +29,9 @@ export function getCloudPairs(stars) {
   return Array.from(pairs.values());
 }
 
-export function pushCloudLines(segments, cloud, stars, mapType) {
+export function addCloudLines(segments, projection, cloud, stars) {
   const style = { color: cloud.rgb, width: LINE_WIDTH, alpha: LINE_ALPHA };
-  getCloudPairs(stars).forEach(([starA, starB]) => {
-    if (mapType === 'TrueCoordinates') segments.push(starA.truePosition, starB.truePosition, style);
-    else pushSkyPath(segments, getSkyArc(starA.spherePosition, starB.spherePosition), mapType, style);
-  });
+  getCloudPairs(stars).forEach(([starA, starB]) => addPath(segments, projection, projection.getLine(starA, starB), style));
 }
 
 /** Grid cells within `radius` light-years of a cloud's stars, paler and fainter farther away. */

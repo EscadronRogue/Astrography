@@ -1,21 +1,28 @@
 /**
- * @file Screen-space helpers shared by the star, line and label layers.
+ * @file What stars, lines, text and overlays know about the screen and the camera that draws them.
  */
 import * as THREE from '../../vendor/three.js';
 
-/** Uniforms every screen-space material needs. Values are refreshed right before each draw. */
+/** The uniforms of VIEW_SHADER (see mapStyle.js). Values are refreshed right before each draw. */
 export function createScreenUniforms() {
   return {
     viewport: { value: new THREE.Vector2(1, 1) },
-    pixelRatio: { value: 1 }
+    pixelRatio: { value: 1 },
+    reference: { value: 1 },
+    fadeRange: { value: new THREE.Vector2(1, 2) }
   };
 }
 
 /** Keeps the screen uniforms of a mesh in step with whichever renderer draws it (screen or export). */
 export function trackScreenUniforms(mesh) {
   mesh.onBeforeRender = (renderer, scene, camera, geometry, material) => {
-    renderer.getDrawingBufferSize(material.uniforms.viewport.value);
-    material.uniforms.pixelRatio.value = renderer.getPixelRatio();
+    const { viewport, pixelRatio, reference, fadeRange } = material.uniforms;
+    // Set by the map, and copied along with the camera when a picture is exported.
+    const { depths } = camera.userData;
+    renderer.getDrawingBufferSize(viewport.value);
+    pixelRatio.value = renderer.getPixelRatio();
+    reference.value = depths.reference;
+    fadeRange.value.set(depths.near, depths.far);
     // ShaderMaterial uniforms are uploaded once per material and frame unless told otherwise.
     material.uniformsNeedUpdate = true;
   };

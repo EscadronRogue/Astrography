@@ -1,7 +1,7 @@
 import { getGlyphAtlas } from '../../render/text/glyphAtlas.js';
 
 export const CONSTELLATION_LINE_COLOR = '#5e98ff';
-export const CONSTELLATION_LABEL_COLOR = '#8fa9d6';
+export const CONSTELLATION_LABEL_COLOR = '#7f93b8';
 
 /** Globe units per font unit: a name with font size 300 is about 3 units tall. */
 const WORLD_UNITS_PER_FONT_UNIT = 0.01;

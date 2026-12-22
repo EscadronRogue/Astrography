@@ -1,27 +1,24 @@
 /**
  * @file Draws stars as round discs with a soft glow.
  *
- * Discs keep their size in space, but never shrink below a readable size on
- * screen. The core writes depth, so a near star covers what lies behind it.
+ * Their size on screen follows mapStyle.js. The core writes depth, so a near star
+ * covers what lies behind it.
  */
 import * as THREE from '../../vendor/three.js';
 import { clamp01, writeUnitRgb } from '../../shared/colorParsing.js';
 import { createScreenUniforms, trackScreenUniforms } from '../engine/screenSpace.js';
+import { MIN_STAR_RADIUS_PX, VIEW_SHADER, getPerspective, getStarRadius } from '../mapStyle.js';
 
-/** Scene units per step of the star size setting. */
-export const STAR_SIZE_SCALE = 0.2;
-export const MIN_STAR_RADIUS_PX = 1.3;
 const GLOW_REACH = 3.2;
 
 const VERTEX_SHADER = `
+  ${VIEW_SHADER}
   attribute vec3 starPosition;
   attribute vec3 starColor;
   attribute vec2 starStyle;
-  uniform vec2 viewport;
-  uniform float pixelRatio;
   uniform float reach;
-  uniform float sizeFactor;
-  uniform float minRadius;
+  uniform float starScale;
+  uniform float lift;
   varying vec2 vOffset;
   varying vec3 vColor;
   varying float vOpacity;
@@ -29,15 +26,18 @@ const VERTEX_SHADER = `
 
   void main() {
     vec4 clip = projectionMatrix * modelViewMatrix * vec4(starPosition, 1.0);
-    float radius = starStyle.x * sizeFactor * projectionMatrix[1][1] * viewport.y * 0.5 / clip.w;
-    radius = max(radius, minRadius * pixelRatio);
+    float radius = max(starStyle.x * starScale * getPerspective(clip.w), ${MIN_STAR_RADIUS_PX.toFixed(3)}) * pixelRatio;
     vPixel = 1.0 / radius;
     // One extra pixel leaves room for the smoothed edge.
     float drawn = reach + vPixel;
     vOffset = position.xy * drawn;
     vColor = starColor;
-    vOpacity = starStyle.y;
+    vOpacity = starStyle.y * getStrength(clip.w);
     clip.xy += position.xy * drawn * radius * 2.0 / viewport * clip.w;
+    // The ground of the globe curves toward the viewer and would cut into large discs.
+    float unitsPerPixel = clip.w / (projectionMatrix[1][1] * viewport.y * 0.5);
+    vec4 lifted = projectionMatrix * (modelViewMatrix * vec4(starPosition, 1.0) + vec4(0.0, 0.0, lift * pixelRatio * unitsPerPixel, 0.0));
+    clip.z = lifted.z / lifted.w * clip.w;
     gl_Position = clip;
   }
 `;
@@ -77,10 +77,11 @@ const GLOW_SHADER = `
 `;
 
 export class StarLayer {
-  constructor({ sizeFactor = 1 } = {}) {
+  /** @param {number} options.lift - By how many pixels stars are raised above the ground. */
+  constructor({ lift = 0 } = {}) {
     this.group = new THREE.Group();
     this.stars = [];
-    this.uniforms = { opacity: { value: 1 }, sizeFactor: { value: sizeFactor }, minRadius: { value: MIN_STAR_RADIUS_PX } };
+    this.uniforms = { opacity: { value: 1 }, starScale: { value: 1 }, lift: { value: lift } };
     this.materials = [
       this.createMaterial(GLOW_SHADER, GLOW_REACH, { blending: THREE.AdditiveBlending, depthWrite: false }),
       this.createMaterial(CORE_SHADER, 1, { depthWrite: true })
@@ -109,7 +110,7 @@ export class StarLayer {
       const { x, y, z } = getPosition(star);
       positions.set([x, y, z], index * 3);
       writeUnitRgb(colors, index * 3, star.displayColor, '#ffffff');
-      styles[index * 2] = (star.displaySize ?? 1) * STAR_SIZE_SCALE;
+      styles[index * 2] = star.displaySize ?? 1;
       styles[index * 2 + 1] = clamp01(star.displayOpacity ?? 1);
     });
 
@@ -133,14 +134,14 @@ export class StarLayer {
     this.uniforms.opacity.value = clamp01(opacity);
   }
 
-  setSizeFactor(sizeFactor) {
-    this.uniforms.sizeFactor.value = sizeFactor;
+  /** @param {number} scale - From getStarScale(). */
+  setScale(scale) {
+    this.uniforms.starScale.value = scale;
   }
 
-  /** On-screen radius in CSS pixels at a given number of pixels per scene unit. */
-  getRadiusOnScreen(star, pixelsPerUnit) {
-    const radius = (star.displaySize ?? 1) * STAR_SIZE_SCALE * this.uniforms.sizeFactor.value * pixelsPerUnit;
-    return Math.max(radius, MIN_STAR_RADIUS_PX);
+  /** Radius in CSS pixels at a depth. */
+  getRadiusOnScreen(star, depth, { reference }) {
+    return getStarRadius(star.displaySize ?? 1, this.uniforms.starScale.value, getPerspective(reference, depth));
   }
 
   clear() {

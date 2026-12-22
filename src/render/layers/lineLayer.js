@@ -6,6 +6,7 @@
  */
 import * as THREE from '../../vendor/three.js';
 import { createScreenUniforms, trackScreenUniforms } from '../engine/screenSpace.js';
+import { VIEW_SHADER } from '../mapStyle.js';
 
 const FLOATS_PER_SEGMENT = 14;
 
@@ -54,13 +55,12 @@ export class SegmentBuffer {
 }
 
 const VERTEX_SHADER = `
+  ${VIEW_SHADER}
   attribute vec3 lineStart;
   attribute vec3 lineEnd;
   attribute vec3 colorStart;
   attribute vec3 colorEnd;
   attribute vec2 lineStyle;
-  uniform vec2 viewport;
-  uniform float pixelRatio;
   varying vec3 vColor;
   varying float vAlpha;
   varying float vAcross;
@@ -95,6 +95,7 @@ const VERTEX_SHADER = `
 
     vec4 clip = mix(clipStart, clipEnd, position.x);
     clip.xy += across * vAcross * 2.0 / viewport * clip.w;
+    vAlpha *= getStrength(clip.w);
     gl_Position = clip;
   }
 `;

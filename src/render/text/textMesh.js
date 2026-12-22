@@ -8,11 +8,15 @@
 import * as THREE from '../../vendor/three.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { createScreenUniforms, trackScreenUniforms } from '../engine/screenSpace.js';
+import { DISTANCE_PER_ATLAS } from './glyphAtlas.js';
+import { MIN_STAR_RADIUS_PX, VIEW_SHADER } from '../mapStyle.js';
 import { CENTERED, MAX_BEND, getTextOrigin } from './labelGeometry.js';
 
-const FLOATS_PER_GLYPH = 22;
+const FLOATS_PER_GLYPH = 25;
 const HALO_COLOR = new THREE.Color(0x090d19);
 const NO_LIMIT = 1e6;
+/** A zoom that no map gets below. */
+const ALWAYS = 0.01;
 
 const DEFINES = Object.freeze({
   space: { IN_SPACE: 1 },
@@ -21,40 +25,46 @@ const DEFINES = Object.freeze({
 });
 
 const VERTEX_SHADER = `
+  ${VIEW_SHADER}
   attribute vec3 anchor;
   attribute vec4 box;
   attribute vec4 cell;
   attribute vec4 ink;
   attribute vec4 place;
   attribute vec3 growth;
-  uniform vec2 viewport;
-  uniform float pixelRatio;
+  // Strength of the halo, how fast the text fades while the viewer zooms in, and 1 for text that never fades.
+  attribute vec3 tone;
   uniform float unit;
   uniform float zoom;
-  uniform float focus;
-  uniform float depthRange;
-  uniform float sizeFactor;
-  uniform float minRadius;
+  uniform float crowd;
+  uniform float starScale;
   varying vec2 vCell;
   varying vec4 vInk;
+  varying float vHalo;
 
   void main() {
+    // Among many stars faint text would get lost.
+    vHalo = mix(tone.x, 1.0, crowd);
     vCell = mix(cell.xy, cell.zw, position.xy);
     vInk = ink;
     vec2 text = box.xy + position.xy * box.zw;
     float turn = place.w > 9.0 ? 0.0 : place.w;
 
+    // Text that needs a closer look appears faintly and grows stronger from there on. The names of large areas do the opposite.
+    float presence = mix(mix(0.8, 1.0, crowd), 1.0, smoothstep(1.0, 2.2, zoom / max(growth.y, 1.0))) * pow(max(zoom, 1.0), -tone.y);
+    vInk.a *= smoothstep(growth.y * 0.97, growth.y, zoom) * max(tone.z, presence);
+
     #ifdef IN_SPACE
       vec4 clip = projectionMatrix * modelViewMatrix * vec4(anchor, 1.0);
-      float perUnit = projectionMatrix[1][1] * viewport.y * 0.5 / clip.w;
-      float radius = max(place.z * sizeFactor * perUnit, minRadius * pixelRatio);
-      float scale = pixelRatio * pow(zoom, growth.x) * clamp(sqrt(focus / clip.w), 0.85, 1.15);
-      vInk.a *= clamp(1.0 - 0.5 * (clip.w - focus) / depthRange, 0.35, 1.0);
-      clip.xy += (text * scale + place.xy * radius) * 2.0 / viewport * clip.w;
+      float radius = max(place.z * starScale * getPerspective(clip.w), MIN_STAR_RADIUS) * pixelRatio;
+      float scale = pixelRatio * pow(zoom, growth.x) * getTextPerspective(clip.w);
+      vec2 offset = text * scale + place.xy * radius;
+      vInk.a *= max(tone.z, getStrength(clip.w));
+      clip.xy += offset * 2.0 / viewport * clip.w;
       gl_Position = clip;
     #else
       float scale = min(unit * pow(zoom, growth.x), growth.z);
-      float radius = max(place.z * sizeFactor, minRadius * unit);
+      float radius = max(place.z * starScale, MIN_STAR_RADIUS) * unit;
       #ifdef ON_GLOBE
         vec3 normal = normalize(anchor);
         float planar = max(1e-6, length(normal.xz));
@@ -70,7 +80,6 @@ const VERTEX_SHADER = `
       #endif
       vec2 offset = text * scale + place.xy * radius;
       offset = vec2(offset.x * cos(turn) - offset.y * sin(turn), offset.x * sin(turn) + offset.y * cos(turn));
-      vInk.a *= smoothstep(growth.y * 0.97, growth.y, zoom);
 
       #ifdef ON_GLOBE
         float globe = length(anchor);
@@ -86,6 +95,7 @@ const VERTEX_SHADER = `
         // Seen at a flat angle, text near the edge of the globe would only be a smear.
         vInk.a *= smoothstep(0.26, 0.5, dot(direction, normalize(cameraPosition - ground)));
         gl_Position = projectionMatrix * modelViewMatrix * vec4(ground, 1.0);
+        vInk.a *= max(tone.z, getStrength(gl_Position.w));
       #else
         gl_Position = projectionMatrix * modelViewMatrix * vec4(anchor.xy + offset, 0.0, 1.0);
       #endif
@@ -99,12 +109,14 @@ const HALO_SHADER = `
   uniform sampler2D atlas;
   uniform vec3 haloColor;
   uniform float haloStrength;
+  uniform float crowd;
   varying vec2 vCell;
   varying vec4 vInk;
+  varying float vHalo;
 
   void main() {
     float value = texture2D(atlas, vCell).r;
-    float alpha = vInk.a * haloStrength * smoothstep(0.12, 0.44, value);
+    float alpha = vInk.a * mix(haloStrength, 0.95, crowd) * vHalo * smoothstep(mix(0.16, 0.02, crowd), mix(0.46, 0.36, crowd), value);
     if (alpha < 0.01) discard;
     gl_FragColor = vec4(haloColor, alpha);
   }
@@ -116,26 +128,32 @@ const INK_SHADER = `
   varying vec4 vInk;
 
   void main() {
-    float value = texture2D(atlas, vCell).r;
-    float blur = clamp(fwidth(value) * 0.75, 0.004, 0.3);
-    float alpha = vInk.a * smoothstep(0.49 - blur, 0.49 + blur, value);
+    // Letters can be smaller than in the atlas and seen at an angle, so each pixel is looked at in four places.
+    // Its size in the atlas gives the softness of the edge. Neighbouring values would not: they are equal on both sides of a thin stroke.
+    vec2 right = dFdx(vCell);
+    vec2 up = dFdy(vCell);
+    float blur = clamp((length(right) + length(up)) * DISTANCE_PER_ATLAS * 0.25, 0.004, 0.3);
+    vec4 values = vec4(
+      texture2D(atlas, vCell + right * 0.125 + up * 0.375).r,
+      texture2D(atlas, vCell - right * 0.125 - up * 0.375).r,
+      texture2D(atlas, vCell + right * 0.375 - up * 0.125).r,
+      texture2D(atlas, vCell - right * 0.375 + up * 0.125).r
+    );
+    float alpha = vInk.a * dot(smoothstep(vec4(0.49 - blur), vec4(0.49 + blur), values), vec4(0.25));
     if (alpha < 0.01) discard;
     gl_FragColor = vec4(vInk.rgb, alpha);
   }
 `;
 
-/** Values every text mesh of one map shares. Sizes on the sky maps are in scene units. */
-export function createTextUniforms({ sizeFactor, minRadius }) {
+/** Values every text mesh of one map shares. */
+export function createTextUniforms({ starScale }) {
   return {
-    /** Scene units per CSS pixel, where the map is closest to the viewer. */
+    /** Scene units per CSS pixel, where the ground is closest to the viewer. */
     unit: { value: 1 },
-    /** 1 when the whole map is in view. */
     zoom: { value: 1 },
-    /** Distance of the camera from the middle of the 3D map, and the radius of its contents. */
-    focus: { value: 1 },
-    depthRange: { value: 1 },
-    sizeFactor,
-    minRadius
+    /** From 0 for a map with room to 1 for one full of stars. */
+    crowd: { value: 0 },
+    starScale
   };
 }
 
@@ -150,7 +168,7 @@ export class TextMesh {
     this.count = 0;
     this.capacity = 0;
     this.materials = [HALO_SHADER, INK_SHADER].map(fragmentShader => new THREE.ShaderMaterial({
-      defines: DEFINES[placement],
+      defines: { ...DEFINES[placement], DISTANCE_PER_ATLAS: DISTANCE_PER_ATLAS.toFixed(4), MIN_STAR_RADIUS: MIN_STAR_RADIUS_PX.toFixed(4) },
       uniforms: {
         ...createScreenUniforms(),
         ...uniforms,
@@ -180,7 +198,7 @@ export class TextMesh {
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
     this.buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(this.capacity * FLOATS_PER_GLYPH), FLOATS_PER_GLYPH);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
-    [['anchor', 3, 0], ['box', 4, 3], ['cell', 4, 7], ['ink', 4, 11], ['place', 4, 15], ['growth', 3, 19]]
+    [['anchor', 3, 0], ['box', 4, 3], ['cell', 4, 7], ['ink', 4, 11], ['place', 4, 15], ['growth', 3, 19], ['tone', 3, 22]]
       .forEach(([name, size, offset]) => {
         geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, size, offset));
       });
@@ -193,36 +211,35 @@ export class TextMesh {
   }
 
   /**
-   * Replaces the text. Each item is { label, side, alpha, appearsAt, tick }: `side`
-   * is one of SIDES, `appearsAt` the zoom from which a name on a sky map is shown,
-   * and `tick` the length of a line that joins the name to its star.
+   * Replaces the text. Each item is { label, side, alpha, appearsAt, isFirm }: `side` is one
+   * of SIDES, `appearsAt` the zoom from which it is shown, and firm text does not fade with
+   * the zoom or the distance.
    */
   setItems(items) {
     const layouts = items.map(({ label }) => (label.layout ??= this.atlas.layoutText(label)));
-    this.count = layouts.reduce((sum, layout, index) => sum + layout.getQuads().length + (items[index].tick ? 1 : 0), 0);
+    this.count = layouts.reduce((sum, layout) => sum + layout.getQuads().length, 0);
     this.group.visible = this.count > 0;
     if (!this.count) return;
     this.reserve(this.count);
 
     const { array } = this.buffer;
     let offset = 0;
-    items.forEach(({ label, side = CENTERED, alpha = 1, appearsAt = 0, tick = 0, color = label.color }, index) => {
+    items.forEach(({ label, side = CENTERED, alpha = 1, appearsAt = ALWAYS, isFirm = false }, index) => {
       const layout = layouts[index];
-      const origin = getTextOrigin(label, layout, side, tick ? tick + 3 : undefined);
-      const { r, g, b } = hexToUnitRgb(color, '#ffffff');
-      const push = (x, y, width, height, cell, ink) => {
+      const origin = getTextOrigin(label, layout, side);
+      const { r, g, b } = hexToUnitRgb(label.color, '#ffffff');
+      layout.getQuads().forEach(quad => {
         array.set([
           label.x, label.y, label.z,
-          x, y, width, height,
-          cell[0], cell[1], cell[2], cell[3],
-          r, g, b, ink,
+          origin.x + quad.x, origin.y + quad.y, quad.width, quad.height,
+          quad.cell[0], quad.cell[1], quad.cell[2], quad.cell[3],
+          r, g, b, alpha * quad.alpha,
           side[0], side[1], label.radius ?? 0, label.turn ?? 10,
-          label.growth ?? 0, appearsAt, label.maxScale ?? NO_LIMIT
+          label.growth ?? 0, appearsAt, label.maxScale ?? NO_LIMIT,
+          label.halo ?? 1, label.fade ?? 0, isFirm ? 1 : 0
         ], offset);
         offset += FLOATS_PER_GLYPH;
-      };
-      layout.getQuads().forEach(quad => push(origin.x + quad.x, origin.y + quad.y, quad.width, quad.height, quad.cell, alpha * quad.alpha));
-      if (tick) push(side[0] > 0 ? 1.5 : -1.5 - tick, -0.45, tick, 0.9, this.atlas.solid, alpha * 0.75);
+      });
     });
     this.geometry.instanceCount = this.count;
     this.buffer.needsUpdate = true;

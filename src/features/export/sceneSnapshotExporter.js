@@ -19,7 +19,7 @@ export function renderSnapshot(map) {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('The picture is too large for this device.');
 
-  map.updateText();
+  map.prepare();
   map.text.finish();
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
   try {

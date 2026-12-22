@@ -3,18 +3,15 @@
  */
 import * as THREE from '../../vendor/three.js';
 import { SegmentBuffer, createLineLayer } from '../../render/layers/lineLayer.js';
-import { getSkyPosition, getTextTurn, pushSkyPath, sampleSkyCurve } from '../../render/layers/skyPaths.js';
+import { SCALE_COLOR, TEXT_STYLES, getTextColor } from '../../render/mapStyle.js';
+import { addPath, getPathMiddle, getSkyCurve } from '../../render/projections/paths.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
-import { equatorialToCartesian } from '../../shared/celestialFrame.js';
 import { eclipticToEquatorial, galacticToEquatorial } from './planeDefinitions.js';
 
 const DISC_FILL = 0.22;
 const RING_STEPS = 180;
-const GRID_COLOR = '#7f8fb3';
-const SCALE_LABEL_COLOR = '#7d89a6';
-const SCALE_LABEL_SIZE = 10;
 /** Lifts text off the line it belongs to, in pixels. */
-const ABOVE_LINE = 8;
+const ABOVE_LINE = 7;
 
 /** The planes, in one color each on every map. */
 export const PLANES = Object.freeze({
@@ -40,16 +37,10 @@ const GALACTIC_DIRECTIONS = [
   { longitude: 270, text: 'Against galactic rotation' }
 ];
 
-function getCircle(plane, radius) {
-  return sampleSkyCurve(PLANES[plane].toEquatorial, RING_STEPS).map(({ x, y, z }) => (
-    new THREE.Vector3(x, y, z).setLength(radius)
-  ));
-}
-
 function buildDisc(points, color, opacity) {
   const positions = [];
   for (let index = 1; index < points.length; index += 1) {
-    positions.push(0, 0, 0, ...points[index - 1].toArray(), ...points[index].toArray());
+    positions.push(0, 0, 0, ...[points[index - 1], points[index]].flatMap(({ x, y, z }) => [x, y, z]));
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -64,32 +55,32 @@ function buildDisc(points, color, opacity) {
   return disc;
 }
 
-/** A see-through disc with a rim in the 3D map, a line around the sky on the others. */
-export function buildPlane(plane, mapType, { opacity, radius }) {
-  const { color } = PLANES[plane];
+/** A line around the sky. In space it is the rim of a see-through disc. */
+export function buildPlane(plane, projection, { opacity, radius }) {
+  const { color, toEquatorial } = PLANES[plane];
+  const points = getSkyCurve(projection, toEquatorial, radius, RING_STEPS);
   const segments = new SegmentBuffer(RING_STEPS * 2);
-  const style = { color: hexToUnitRgb(color), width: 1.75 };
-  if (mapType !== 'TrueCoordinates') {
-    pushSkyPath(segments, sampleSkyCurve(PLANES[plane].toEquatorial, RING_STEPS), mapType, style);
-    return createLineLayer(segments, { opacity, renderOrder: 2 });
-  }
-  const rim = getCircle(plane, radius);
-  segments.pushPolyline(rim, style);
+  addPath(segments, projection, points, { color: hexToUnitRgb(color), width: 1.75 });
   const group = new THREE.Group();
-  group.add(buildDisc(rim, color, opacity), createLineLayer(segments, { opacity }));
+  group.add(createLineLayer(segments, { opacity, renderOrder: 2 }));
+  if (!projection.isSky) group.add(buildDisc(points, color, opacity));
   return group;
 }
 
-export function getGalacticDirectionLabels(mapType, radius) {
+export function getGalacticDirectionLabels(projection, radius) {
   return GALACTIC_DIRECTIONS.map(({ longitude, text }) => {
-    const [before, { ra, dec }, after] = [-1, 0, 1].map(step => galacticToEquatorial((longitude + step) * Math.PI / 180, 0));
-    const style = { centered: true, text, size: 11, color: PLANES.galactic.color, alpha: 0.75, growth: 0.15 };
-    if (mapType === 'TrueCoordinates') {
-      const { x, y, z } = new THREE.Vector3().copy(getSkyPosition(ra, dec, 'Globe')).setLength(radius * 1.05);
-      return { ...style, x, y, z };
-    }
-    const [start, end] = [before, after].map(direction => equatorialToCartesian(direction.ra, direction.dec, 1));
-    return { ...style, ...getSkyPosition(ra, dec, mapType), turn: getTextTurn(start, end, mapType), raise: ABOVE_LINE };
+    const points = [-1, 0, 1].map(step => {
+      const { ra, dec } = galacticToEquatorial((longitude + step) * Math.PI / 180, 0);
+      return projection.getSkyPoint(ra, dec, radius * 1.05);
+    });
+    return {
+      ...TEXT_STYLES.plane,
+      ...getPathMiddle(projection, points),
+      centered: true,
+      raise: projection.isSky ? ABOVE_LINE : 0,
+      text,
+      color: getTextColor(PLANES.galactic.color)
+    };
   });
 }
 
@@ -103,11 +94,11 @@ export function getRingDistances(maxDistance) {
 }
 
 /** Distance rings around the viewpoint in the plane of the celestial equator. */
-export function buildDistanceRings(maxDistance) {
+export function buildDistanceRings(projection, maxDistance) {
   const segments = new SegmentBuffer(RING_STEPS * 6);
   getRingDistances(maxDistance).forEach(distance => {
-    segments.pushPolyline(getCircle('equator', distance), {
-      color: hexToUnitRgb(GRID_COLOR),
+    addPath(segments, projection, getSkyCurve(projection, PLANES.equator.toEquatorial, distance, RING_STEPS), {
+      color: hexToUnitRgb(SCALE_COLOR),
       width: 1,
       alpha: distance === maxDistance ? 0.4 : 0.22
     });
@@ -115,48 +106,47 @@ export function buildDistanceRings(maxDistance) {
   return createLineLayer(segments, { renderOrder: 0 });
 }
 
-export function getDistanceRingLabels(maxDistance) {
+export function getDistanceRingLabels(projection, maxDistance) {
   return getRingDistances(maxDistance).map(distance => ({
-    ...equatorialToCartesian(Math.PI / 2, 0, distance),
+    ...TEXT_STYLES.scale,
+    ...projection.toScene(projection.getSkyPoint(Math.PI / 2, 0, distance)),
     centered: true,
     text: `${Number(distance.toFixed(1))} LY`,
-    raise: ABOVE_LINE,
-    size: SCALE_LABEL_SIZE,
-    color: SCALE_LABEL_COLOR,
-    alpha: 0.85
+    raise: ABOVE_LINE
   }));
 }
 
 const GRID_STEP = 15;
 
 /** Lines every 15° of right ascension (one hour) and declination. */
-export function buildSkyGrid(mapType) {
+export function buildSkyGrid(projection) {
   const segments = new SegmentBuffer(4096);
   const toRadians = Math.PI / 180;
-  const color = hexToUnitRgb(GRID_COLOR);
+  const color = hexToUnitRgb(SCALE_COLOR);
   const pushCurve = (getDirection, from, to, alpha) => {
     const points = [];
     for (let angle = from; angle <= to; angle += 3) {
       const { ra, dec } = getDirection(angle);
-      points.push(getSkyPosition(ra * toRadians, dec * toRadians, mapType));
+      points.push(projection.getSkyPoint(ra * toRadians, dec * toRadians));
     }
-    segments.pushPolyline(points, { color, width: 1, alpha });
+    addPath(segments, projection, points, { color, width: 1, alpha });
   };
-  // Drawn to just before the end, which on the flat map would jump back to the other edge.
-  const wrap = angle => Math.min(angle, 360 - 1e-7);
   for (let ra = 0; ra < 360; ra += GRID_STEP) pushCurve(dec => ({ ra, dec }), -90, 90, ra === 0 ? 0.3 : 0.13);
-  for (let dec = -90 + GRID_STEP; dec < 90; dec += GRID_STEP) pushCurve(ra => ({ ra: wrap(ra), dec }), 0, 360, dec === 0 ? 0.3 : 0.13);
+  for (let dec = -90 + GRID_STEP; dec < 90; dec += GRID_STEP) pushCurve(ra => ({ ra, dec }), 0, 360, dec === 0 ? 0.3 : 0.13);
   return createLineLayer(segments, { renderOrder: 0 });
 }
 
-/** Hours along the equator and degrees along the 0h line, for the globe. */
-export function getGlobeGridLabels() {
-  const labels = [];
-  const add = (ra, dec, text) => labels.push({
-    ...getSkyPosition(ra * Math.PI / 180, dec * Math.PI / 180, 'Globe'),
-    centered: true, text, size: SCALE_LABEL_SIZE, raise: ABOVE_LINE, color: SCALE_LABEL_COLOR, alpha: 0.8, growth: 0.15
+/** Hours along the equator and degrees along the 0h line, written on the ground. */
+export function getSkyGridLabels(projection) {
+  const getLabel = (ra, dec, text) => ({
+    ...TEXT_STYLES.scale,
+    ...projection.toScene(projection.getSkyPoint(ra * Math.PI / 180, dec * Math.PI / 180)),
+    centered: true,
+    raise: ABOVE_LINE,
+    text
   });
-  for (let hour = 0; hour < 24; hour += 3) add(hour * 15, 0, `${hour}h`);
-  [-60, -30, 30, 60].forEach(dec => add(0, dec, `${dec > 0 ? '+' : '−'}${Math.abs(dec)}°`));
-  return labels;
+  return [
+    ...Array.from({ length: 8 }, (_, index) => getLabel(index * 45, 0, `${index * 3}h`)),
+    ...[-60, -30, 30, 60].map(dec => getLabel(0, dec, `${dec > 0 ? '+' : '−'}${Math.abs(dec)}°`))
+  ];
 }
