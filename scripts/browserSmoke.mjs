@@ -2,6 +2,7 @@
  * @file Uses the page in real browsers: draws the maps, changes settings, finds a star, exports.
  *
  * ASTROGRAPHY_BROWSERS  Browsers to use, separated by commas (default: chromium). A missing browser is an error.
+ * ASTROGRAPHY_HEADED    Set to 1 to open windows. Firefox has no 3D graphics without one on many machines.
  * ASTROGRAPHY_URL       Test a published page instead of the files of this folder.
  */
 import { createServer } from 'node:http';
@@ -256,7 +257,10 @@ const server = process.env.ASTROGRAPHY_URL ? { url: process.env.ASTROGRAPHY_URL,
 try {
   for (const browserName of browserNames) {
     assert(playwright[browserName]?.launch, `Unknown browser: ${browserName}`);
-    const browser = await playwright[browserName].launch();
+    const browser = await playwright[browserName].launch({
+      headless: process.env.ASTROGRAPHY_HEADED !== '1',
+      ...(browserName === 'firefox' && { firefoxUserPrefs: { 'webgl.force-enabled': true } })
+    });
     try {
       for (const target of Object.keys(TESTS)) await runTarget(browser, browserName, target, server.url);
     } finally {

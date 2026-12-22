@@ -33,7 +33,7 @@ test('a missing WebGL support is reported', () => {
     assertWebGLAvailable({ createElement: () => ({ getContext: () => null }) });
     addFailure('WebGL support helper should throw when no WebGL context is available');
   } catch (error) {
-    assert(error.message.includes('WebGL is unavailable'), 'WebGL unavailable error should be actionable');
+    assert(error.message.includes('WebGL') && error.message.includes('hardware acceleration'), 'WebGL unavailable error should be actionable');
   }
   const webglEvents = [];
   const fakeWebGlCanvas = {

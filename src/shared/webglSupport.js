@@ -25,7 +25,10 @@ export function isWebGLAvailable(documentRef = globalThis.document) {
 
 export function assertWebGLAvailable(documentRef = globalThis.document) {
   if (!isWebGLAvailable(documentRef)) {
-    throw new Error('WebGL is unavailable in this browser or graphics environment.');
+    throw new Error(
+      'the maps need 3D graphics (WebGL), which this browser does not offer. '
+      + 'Switch on hardware acceleration in its settings, or try another browser.'
+    );
   }
 }
 

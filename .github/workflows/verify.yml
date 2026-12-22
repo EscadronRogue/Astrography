@@ -38,9 +38,11 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps ${{ matrix.browser }}
-      - run: npm run test:browser
+      # Firefox needs a screen for 3D graphics, even a virtual one.
+      - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} npm run test:browser
         env:
           ASTROGRAPHY_BROWSERS: ${{ matrix.browser }}
+          ASTROGRAPHY_HEADED: ${{ matrix.browser == 'firefox' && '1' || '0' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
