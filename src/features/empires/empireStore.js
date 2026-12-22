@@ -18,6 +18,8 @@ const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 let empires = [];
 let activeId = null;
 const listeners = new Set();
+/** Empires of a map from elsewhere are not saved over the own ones. */
+let isSavingOn = true;
 
 const isText = value => typeof value === 'string' && value.length > 0;
 
@@ -49,7 +51,7 @@ export function loadEmpires() {
 function change(next) {
   empires = next;
   if (!empires.some(({ id }) => id === activeId)) activeId = empires.at(-1)?.id ?? null;
-  const isSaved = writeStorageItem(EMPIRES_KEY, JSON.stringify({ version: VERSION, empires }), {
+  const isSaved = !isSavingOn || writeStorageItem(EMPIRES_KEY, JSON.stringify({ version: VERSION, empires }), {
     onError: error => logWarn('Could not save the empires:', error)
   });
   listeners.forEach(listener => listener({ isSaved }));
@@ -84,6 +86,8 @@ export function createEmpire(changes = {}) {
 }
 
 export const updateEmpire = (id, changes) => change(empires.map(empire => (empire.id === id ? cleanEmpires([{ ...empire, ...changes }])[0] : empire)));
+export const setEmpireSaving = isOn => { isSavingOn = isOn; };
+
 /** Brings back an earlier state, or takes over empires from elsewhere. */
 export const replaceEmpires = list => change(cleanEmpires(list));
 export const removeEmpire = id => change(empires.filter(empire => empire.id !== id));

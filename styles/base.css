@@ -164,12 +164,18 @@ header h1 {
 }
 
 .history {
+  position: relative;
   display: flex;
   flex: none;
   gap: 2px;
 }
 
-.history button {
+.history .menu {
+  top: 44px;
+  right: 0;
+}
+
+.history > button {
   display: grid;
   place-items: center;
   width: 34px;
@@ -180,12 +186,12 @@ header h1 {
   color: var(--fg-muted);
 }
 
-.history button:hover:not(:disabled) {
+.history > button:hover:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent-strong);
 }
 
-.history button:disabled {
+.history > button:disabled {
   opacity: 0.3;
 }
 
@@ -424,7 +430,7 @@ label .term {
 
   /* A preset is chosen above the maps there, so undo is needed more than redo. */
   header h1,
-  .history button:last-child {
+  .history .redo {
     display: none;
   }
 

@@ -6,6 +6,7 @@ import { createTool } from './icons.js';
 export function setupHistoryButtons(history) {
   const undo = createTool('Undo', 'undo', history.undo);
   const redo = createTool('Redo', 'redo', history.redo);
+  redo.classList.add('redo');
   document.getElementById('history').append(undo, redo);
   history.onChange(() => {
     undo.disabled = !history.canUndo();

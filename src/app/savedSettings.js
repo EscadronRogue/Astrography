@@ -36,7 +36,12 @@ export function migrateSettings(savedForm, schemaVersion = 1) {
   return form;
 }
 
+/** Settings of a map from elsewhere are not saved over the own ones. */
+let isSavingOn = true;
+export const setSettingsSaving = isOn => { isSavingOn = isOn; };
+
 export function saveSettings(form) {
+  if (!isSavingOn) return;
   if (!document.getElementById(REMEMBER_ID).checked) {
     removeStorageItem(SETTINGS_KEY, { onError: error => logWarn('Could not delete the saved settings:', error) });
     return;

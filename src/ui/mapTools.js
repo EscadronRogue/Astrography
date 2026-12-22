@@ -1,7 +1,7 @@
 /**
  * @file The buttons on each map: zoom, whole map, fullscreen and save.
  */
-import { createTool } from './icons.js';
+import { createMenu, createTool } from './icons.js';
 import { createElement } from './sidebar/controls.js';
 
 const ZOOM_STEP = 1.35;
@@ -37,27 +37,6 @@ async function toggleFullscreen(viewport) {
   }
 }
 
-/** The menu of the save button, with one line for each kind of file. Returns its button and the menu. */
-function createSaveMenu(files) {
-  const menu = createElement('div', { className: 'menu', hidden: true }, ...files);
-  const setOpen = isOpen => {
-    menu.hidden = !isOpen;
-    button.setAttribute('aria-expanded', String(isOpen));
-  };
-  const button = createTool('Save', 'save', () => setOpen(menu.hidden));
-  button.setAttribute('aria-expanded', 'false');
-  document.addEventListener('pointerdown', event => {
-    if (!menu.contains(event.target) && !button.contains(event.target)) setOpen(false);
-  });
-  menu.addEventListener('keydown', event => {
-    if (event.key !== 'Escape') return;
-    event.stopPropagation();
-    setOpen(false);
-    button.focus();
-  });
-  return [button, menu];
-}
-
 /** @param {Object[]} maps - Each one with the `files` that it can be saved as, buttons from exportBindings.js. */
 export function setupMapTools(maps) {
   const fullscreenButtons = new Map();
@@ -71,7 +50,7 @@ export function setupMapTools(maps) {
     const viewport = map.canvas.closest('.map-viewport');
     const fullscreen = createTool('Fullscreen', 'fullscreen', () => toggleFullscreen(viewport).then(syncButtons));
     fullscreenButtons.set(viewport, fullscreen);
-    const [save, menu] = createSaveMenu(files);
+    const [save, menu] = createMenu('Save', 'save', files);
     map.tools = createElement('div', { className: 'map-tools' },
       createTool('Zoom In', '+', () => map.view.zoomBy(ZOOM_STEP)),
       createTool('Zoom Out', '−', () => map.view.zoomBy(1 / ZOOM_STEP)),

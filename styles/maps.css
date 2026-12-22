@@ -180,17 +180,17 @@
   font-size: 12px;
 }
 
-/* ---- Viewpoint ---- */
+/* ---- Lines above the maps ---- */
 
-#viewpoint-banner {
+/* Says what is special about the maps at the moment. */
+.banner {
   position: sticky;
   top: -12px;
   z-index: 10;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px 16px;
+  gap: 6px 8px;
   max-width: 1400px;
   margin: 0 auto 18px;
   padding: 8px 8px 8px 14px;
@@ -198,6 +198,10 @@
   border-radius: var(--radius);
   background: #1d1a1a;
   color: var(--accent-strong);
+}
+
+.banner span {
+  margin-right: auto;
 }
 
 /* ---- The card of a star or place ---- */

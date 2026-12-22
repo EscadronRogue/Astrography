@@ -14,6 +14,7 @@ const { createEmpire, getEmpires, removeEmpire, updateEmpire } = await import('.
 const { hiddenStars } = await import('../src/features/filters/logic/starVisibility.js');
 const { PRESETS, applyPreset } = await import('../src/features/filters/state/presets.js');
 const { PANELS } = await import('../src/features/filters/state/settings.js');
+const { createSharedMap, describeMap, fromLink, joinEmpires, readMap, toLink } = await import('../src/app/sharedMap.js');
 
 /** All inputs of the sidebar that come from the list of settings, as far as the code needs them. */
 function createForm() {
@@ -31,6 +32,7 @@ function createForm() {
   add('dust-cloud-leo', 'dust-clouds', 'checkbox', false);
   const form = {
     reset: () => inputs.forEach(input => { input[input.type === 'range' ? 'value' : 'checked'] = input.default; }),
+    dispatchEvent: () => {},
     querySelector: selector => inputs.find(({ id }) => `#${id}` === selector) ?? null,
     querySelectorAll: selector => {
       const wanted = selector.match(/\[id="([^"]+)"\]/)?.[1];
@@ -38,6 +40,10 @@ function createForm() {
     },
     get: id => inputs.find(input => input.id === id)
   };
+  inputs.forEach(input => {
+    if (input.type === 'range') input.defaultValue = input.default;
+    else input.defaultChecked = input.default;
+  });
   form.reset();
   return form;
 }
@@ -118,4 +124,64 @@ test('every change can be undone and done again', () => {
   history.undo();
   assert(form.get('show-legend').checked && form.get('enable-save-presets').checked, 'Whether settings are remembered is no step');
   hiddenStars.clear();
+});
+
+const EMPIRE = { id: 'a', name: 'Lyra & Söhne', color: '#4576a6', emblem: { constellation: 'Lyr', style: 'both' }, systems: ['Vega'] };
+
+test('a map fits into a short link and comes out as it was', async () => {
+  const form = createForm();
+  form.get('show-territories').checked = true;
+  form.get('max-distance-slider').value = '35';
+  hiddenStars.add('Vega');
+  const map = { ...describeMap(form, 'Sirius A|1|2'), empires: [EMPIRE, { ...EMPIRE, id: 'b', systems: [], emblem: { picture: `data:image/png;base64,${'A'.repeat(50000)}` } }] };
+  hiddenStars.clear();
+  assertArrayEqual(Object.keys(map.settings).sort(), ['max-distance-slider', 'show-territories'], 'Only what differs from the defaults');
+  const link = await toLink(map);
+  assert(link.length < 700 && /^#map=[\w-]+$/.test(link), `${link.length} characters`);
+  const back = await fromLink(link);
+  assertArrayEqual([back.settings['max-distance-slider'], back.viewpoint, back.hiddenStars.join(), back.empires[0].name], ['35', 'Sirius A|1|2', 'Vega', 'Lyra & Söhne'], 'Everything is there');
+  assert(back.empires[1].emblem.constellation && !back.empires[1].emblem.picture, 'Pictures are too long for a link');
+  assert(readMap(JSON.stringify(map)).empires[1].emblem.picture, 'But not for a file');
+});
+
+test('foreign or damaged maps do no harm', async () => {
+  for (const text of ['', '{', '[]', 'null', '{"kind":"other"}', '{"kind":"astrography-map","version":99,"settings":{}}']) assertEqual(readMap(text), null, text);
+  for (const hash of ['', '#other', '#map=', '#map=%%%', '#map=AAAA', '#map=eJwr']) assertEqual(await fromLink(hash), null, hash);
+  const map = readMap(JSON.stringify({
+    kind: 'astrography-map', version: 1, settings: { a: { evil: 1 }, 'max-distance-slider': '9' }, hiddenStars: 'x', viewpoint: 5,
+    empires: [{ id: 'a', name: '<b>x</b>', color: 'url(x)', emblem: { picture: 'https://example.com/a.png' }, systems: ['Sol', 7] }]
+  }));
+  assertArrayEqual([Object.keys(map.settings).join(), map.hiddenStars.length, map.viewpoint, map.empires[0].systems.join()], ['max-distance-slider', 0, null, 'Sol'], 'Only what makes sense');
+  assert(/^#/.test(map.empires[0].color) && !map.empires[0].emblem.picture, 'No addresses of other sites');
+  // A small link that would unpack to far more than any map.
+  const stream = new Blob([`{"kind":"astrography-map","x":"${' '.repeat(9_000_000)}"}`]).stream().pipeThrough(new CompressionStream('deflate-raw'));
+  const bytes = Buffer.from(await new Response(stream).arrayBuffer());
+  assertEqual(await fromLink(`#map=${bytes.toString('base64url')}`), null, 'Too long');
+});
+
+test('a map from elsewhere is not saved over the own one', async () => {
+  const form = createForm();
+  getEmpires().forEach(({ id }) => removeEmpire(id));
+  createEmpire({ id: 'mine', name: 'Mine', systems: ['Sirius', 'Sol'] });
+  const readSaved = () => JSON.parse(stored.get('astrography-empires')).empires.map(({ name, systems }) => `${name}:${systems.join('+')}`).join();
+  const shown = [];
+  const shared = createSharedMap(form, { onShow: async ({ viewpoint }) => { shown.push(viewpoint); }, onOpen: () => {} });
+  form.get('enable-save-presets').checked = true;
+  form.get('max-distance-slider').value = '12';
+  const other = { settings: { 'max-distance-slider': '30' }, hiddenStars: [], hiddenNames: [], viewpoint: 'Vega', empires: [{ ...EMPIRE, id: 'mine', systems: ['Sol', 'Vega'] }] };
+
+  await shared.open(other, null);
+  assertArrayEqual([form.get('max-distance-slider').value, getEmpires()[0].name, readSaved()], ['30', EMPIRE.name, 'Mine:Sirius+Sol'], 'It is shown, and nothing is lost');
+  updateEmpire('mine', { name: 'Changed' });
+  assertEqual(readSaved(), 'Mine:Sirius+Sol', 'Also after a change');
+  assert(form.get('enable-save-presets').checked, 'Settings are still remembered');
+  await shared.close();
+  assertArrayEqual([form.get('max-distance-slider').value, getEmpires().length, getEmpires()[0].name, readSaved()], ['12', 1, 'Mine', 'Mine:Sirius+Sol'], 'Back to the own one');
+
+  await shared.open(other, null);
+  await shared.keep('Vega');
+  assertEqual(readSaved(), `Mine:Sirius+Sol,${EMPIRE.name}:Vega`, 'Both together, and no star is there twice');
+  assertArrayEqual(shown, ['Vega', null, 'Vega', 'Vega'], 'With the star it is seen from');
+  assertEqual(joinEmpires([], other.empires).length, 1, 'Also without own empires');
+  getEmpires().forEach(({ id }) => removeEmpire(id));
 });

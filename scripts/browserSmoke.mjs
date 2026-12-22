@@ -46,6 +46,7 @@ function createUser(page, label) {
   };
   const user = {
     page,
+    label,
     get,
     async open(url) {
       await page.goto(url);
@@ -280,6 +281,32 @@ const TESTS = {
         await user.checkMaps();
         await user.settle(() => user.get('viewpoint-banner-reset').click());
         assert(!await user.get('viewpoint-banner').isVisible(), 'Still at the other star');
+      },
+      async 'opens a map from a file without losing the own one'(user) {
+        const { page } = user;
+        const readNames = () => page.evaluate(() => (JSON.parse(localStorage.getItem('astrography-empires')) ?? { empires: [] }).empires.map(({ name }) => name).join());
+        const share = async item => {
+          await user.get('history').getByRole('button', { name: 'Share' }).click();
+          await user.get('history').getByRole('button', { name: item }).click();
+        };
+        await user.openPanel('panel-empires');
+        await user.settle(() => user.get('new-empire').click());
+        await user.settle(() => page.getByRole('textbox', { name: 'Name', exact: true }).fill('Theirs'));
+        await user.settle(() => user.setNumber('max-distance-number', 15));
+        const [download] = await Promise.all([page.waitForEvent('download'), share('Save File')]);
+        const path = join(artifacts, `${user.label}-map.json`);
+        await download.saveAs(path);
+
+        await user.settle(() => page.getByRole('textbox', { name: 'Name', exact: true }).fill('Mine'));
+        await user.settle(() => user.setNumber('max-distance-number', 20));
+        await user.settle(() => page.locator('#history input[type="file"]').setInputFiles(path));
+        await user.get('shared-banner').waitFor();
+        assert(await user.getValue('max-distance-number') === '15' && await page.locator('#empire-list').innerText().then(text => text.includes('Theirs')), 'The map is not open');
+        assert(await readNames() === 'Mine', 'The own empire is lost');
+        await user.settle(() => page.getByRole('button', { name: 'Back to Mine' }).click());
+        await page.waitForTimeout(500);
+        assert(await user.getValue('max-distance-number') === '20' && !await user.get('shared-banner').isVisible() && await readNames() === 'Mine', 'The own map is not back');
+        await user.settle(() => page.getByRole('button', { name: 'Delete Empire' }).click());
       },
       async 'remembers and resets the settings'(user) {
         const { page } = user;

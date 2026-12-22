@@ -10,6 +10,7 @@ import { setupMapToggles } from './projectionVisibility.js';
 import { createRenderRequester } from './renderFrame.js';
 import { revealStar } from './revealStar.js';
 import { loadSettings, saveSettings } from './savedSettings.js';
+import { createSharedMap } from './sharedMap.js';
 import { projectStars } from './starPreprocessor.js';
 import { updateViewpointControls } from './viewpointControls.js';
 import { loadStarData } from '../data/loaders/loadStarData.js';
@@ -27,13 +28,14 @@ import { MAP_FONTS } from '../render/text/glyphAtlas.js';
 import { logError } from '../shared/logger.js';
 import { endPerformanceMeasure, startPerformanceMeasure } from '../shared/performanceMetrics.js';
 import { scheduleAfterPaint, setRenderRequester } from '../shared/renderScheduler.js';
-import { getStarSystemName } from '../shared/starUtils.js';
+import { getStarId, getStarSystemName } from '../shared/starUtils.js';
 import { notify, notifyError } from '../shared/userNotifications.js';
-import { getViewpointPosition, setViewpointStar } from '../shared/viewpoint.js';
+import { getViewpointPosition, getViewpointStarId, setViewpointStar } from '../shared/viewpoint.js';
 import { setupMapTools } from '../ui/mapTools.js';
 import { buildPlaceList, buildSidebar } from '../ui/sidebar/buildSidebar.js';
 import { setupHistoryButtons } from '../ui/historyButtons.js';
 import { setupPresets } from '../ui/presetPanel.js';
+import { setupShareMenu, setupSharedBanner } from '../ui/shareMenu.js';
 import { setupEmpirePanel } from '../ui/sidebar/empirePanel.js';
 import { setupStarSearch } from '../ui/starSearch.js';
 import { setupTips } from '../ui/tips.js';
@@ -213,6 +215,22 @@ async function selectPlace(ctx, maps, place, clickedMap) {
     .forEach(map => map.view.focus(map.projection.getPlace(position), 1));
 }
 
+/** Maps from links and files are shown without being saved, until the user decides. */
+async function setupSharing(form, { stars, ctx, history, announceChange }) {
+  const sharedMap = createSharedMap(form, {
+    async onShow({ viewpoint }) {
+      announceChange();
+      const star = viewpoint ? stars.find(other => getStarId(other) === viewpoint) ?? null : null;
+      if (star !== state.viewpointStar) await ctx.changeViewpoint(star);
+      else await ctx.applyFilters();
+      history.restart();
+    },
+    onOpen: isOpen => showBanner(isOpen)
+  });
+  const showBanner = setupSharedBanner({ keep: () => sharedMap.keep(getViewpointStarId()), close: sharedMap.close });
+  await setupShareMenu(form, { sharedMap, getViewpoint: getViewpointStarId });
+}
+
 export async function bootstrapApp() {
   const timer = startPerformanceMeasure('app.bootstrap');
   try {
@@ -260,12 +278,12 @@ export async function bootstrapApp() {
 
     loadSettings(form);
     sidebar.sync();
-    const history = createHistory(form, {
-      onRestore() {
-        form.querySelectorAll('input[name="map-projection"]').forEach(input => input.dispatchEvent(new Event('change', { bubbles: true })));
-        form.dispatchEvent(new Event('change', { bubbles: true }));
-      }
-    });
+    /** After the form was set from elsewhere. */
+    const announceChange = () => {
+      form.querySelectorAll('input[name="map-projection"]').forEach(input => input.dispatchEvent(new Event('change', { bubbles: true })));
+      form.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    const history = createHistory(form, { onRestore: announceChange });
     const ctx = createContext(form, maps, sidebar, requestRender, history);
     setupMapToggles(maps, ctx.scheduleFilters);
     form.addEventListener('change', () => {
@@ -288,6 +306,7 @@ export async function bootstrapApp() {
     setupInteractions(ctx, mapList);
     setupMapTools(createMapFiles({ state, maps, yieldToUI }));
     setupTips();
+    await setupSharing(form, { stars, ctx, history, announceChange });
     setProgress(1, 'Ready');
     setTimeout(hideProgress, 500);
     endPerformanceMeasure(timer, { stars: stars.length, failed: false });
