@@ -22,7 +22,9 @@ import { createCellGrid } from '../../overlays/cellGrid.js';
 import { createCellLayer, paintCells } from '../../overlays/cellLayer.js';
 import { getBudgetedOverlayGridSettings, getRuntimeOverlayMaxCells } from '../../overlays/gridBudget.js';
 import { getPlaceMap } from '../../places/placeData.js';
-import { buildLandmarks, buildPlaceVolumes, getPlaceLabels, paintPlaces } from '../../places/placeLayer.js';
+import {
+  BACKGROUND, buildPlaceVolumes, buildSelectedPlace, getPlaceLabels, getSelectedPlace, paintPlaces
+} from '../../places/placeLayer.js';
 import {
   PLANES,
   buildDistanceRings,
@@ -171,16 +173,20 @@ function drawClouds(map, cloudMap, clouds, filters) {
 
 function drawPlaces(map, filters) {
   const { projection } = map;
-  const isShown = filters.showPlaces && getPlaceMap() !== null;
-  const { minDistance, maxDistance } = filters;
-  const signature = `${minDistance}:${maxDistance}:${getViewpointStarId()}`;
-  const hasVolumes = isShown && !projection.isSky;
-  map.setLayer('places', hasVolumes && `seen from ${getViewpointStarId()}`, () => (hasVolumes ? buildPlaceVolumes() : null));
-  map.setLayerOpacity('places', filters.placeOpacity);
-  map.setLayerRange('places', minDistance, maxDistance);
-  const hasLandmarks = isShown && filters.showPlaceNames && filters.showLandmarks;
-  map.setLayer('landmarks', hasLandmarks && signature, () => (hasLandmarks ? buildLandmarks(projection, filters) : null));
-  map.setLabels('places', isShown && filters.showPlaceNames ? getPlaceLabels(projection, filters) : []);
+  const isOn = filters.showPlaces && getPlaceMap() !== null;
+  const { minDistance, maxDistance, showWater, showLand, showPlaceParts, placeOpacity } = filters;
+  const selected = isOn ? getSelectedPlace(filters) : null;
+  const hasVolumes = isOn && !projection.isSky;
+  const viewpoint = getViewpointStarId();
+  map.setLayer('places', hasVolumes && `${showWater}:${showLand}:${showPlaceParts}:${viewpoint}`, () => (
+    hasVolumes ? buildPlaceVolumes(filters) : null
+  ));
+  map.setLayerOpacity('places', placeOpacity * (selected ? BACKGROUND : 1));
+  const hasSelection = hasVolumes && selected !== null;
+  map.setLayer('selected-place', hasSelection && `${selected.name}:${viewpoint}`, () => (hasSelection ? buildSelectedPlace(selected) : null));
+  map.setLayerOpacity('selected-place', Math.min(1, placeOpacity * 1.3));
+  ['places', 'selected-place'].forEach(name => map.setLayerRange(name, minDistance, maxDistance));
+  map.setLabels('places', isOn && filters.showPlaceNames ? getPlaceLabels(projection, filters) : []);
 }
 
 function drawCells(map, overlays) {
@@ -202,7 +208,9 @@ function updateSkyOverlay({ overlays, showFills, cloudMap, clouds, filters }) {
   const range = [minDistance, maxDistance, getViewpointStarId()];
   const signature = JSON.stringify([
     showFills,
-    showPlaces && [...range, placeOpacity],
+    showPlaces && [
+      ...range, placeOpacity, filters.showWater, filters.showLand, filters.showPlaceParts, getSelectedPlace(filters)?.name
+    ],
     clouds.length > 0 && [...range, cloudOpacity, clouds.map(({ name }) => name)],
     overlays.map(({ name, signature: own, opacity }) => [name, own, opacity])
   ]);

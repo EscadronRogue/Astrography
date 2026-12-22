@@ -115,10 +115,11 @@ export const TEXT_STYLES = Object.freeze({
   connection: Object.freeze({ size: 8.5, alpha: 0.6, halo: 0.6, growth: 0.15 }),
   plane: Object.freeze({ size: 9.25, alpha: 0.5, halo: 0.4, growth: 0.1 }),
   scale: Object.freeze({ size: 8.75, alpha: 0.55, halo: 0.4, growth: 0.1, color: SCALE_COLOR }),
-  /** Few, large and only there on request, so names of stars make room for them. */
-  place: Object.freeze({ size: 13.5, alpha: 0.85, halo: 0.6, growth: 0.2, font: 'regions', isFirst: true }),
+  /** Names of seas and continents are few and only there on request, so those of stars make room for them. */
+  body: Object.freeze({ size: 14, alpha: 0.95, halo: 0.7, growth: 0.2, font: 'regions', isFirst: true }),
+  place: Object.freeze({ size: 12.5, alpha: 0.85, halo: 0.7, growth: 0.2, font: 'regions', isFirst: true }),
   cloud: Object.freeze({ size: 10, alpha: 0.75, halo: 0.6, growth: 0.15, isFirst: true }),
-  landmark: Object.freeze({ size: 9, alpha: 0.68, halo: 0.5, growth: 0.15 }),
+  landmark: Object.freeze({ size: 9.5, alpha: 0.85, halo: 0.7, growth: 0.15, isFirst: true }),
   region: Object.freeze({ size: 12, alpha: 0.65, halo: 0.25, growth: 0.25, fade: 0.35, font: 'regions' })
 });
 

@@ -23,7 +23,7 @@ export async function buildAndApplyFilters(ctx) {
   latestRun += 1;
   const run = latestRun;
 
-  const filters = readFilterState(getFilterForm(ctx));
+  const filters = { ...readFilterState(getFilterForm(ctx)), selectedPlace: state.selectedPlace };
   const cloudMap = filters.selectedDustClouds.length ? await loadCloudMap(state.cachedStars, reportCloudError) : null;
   if (run !== latestRun) return false;
 

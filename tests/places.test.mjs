@@ -8,9 +8,9 @@ import { LOCAL_CLOUD } from '../src/features/clouds/cloudModel.js';
 import { buildSightLines, getCloudLabels } from '../src/features/clouds/cloudOverlay.js';
 import { createCloudMap } from '../src/features/clouds/cloudStars.js';
 import {
-  PLACE_TYPES, describePlace, getPlaceMap, getPlaceOfStar, getPlacePoint, loadPlaces
+  PLACE_TYPES, describePlace, getPlaceMap, getPlaceNumbers, getPlaceOfStar, getPlacePath, getPlacePoint, loadPlaces
 } from '../src/features/places/placeData.js';
-import { getPlaceLabels } from '../src/features/places/placeLayer.js';
+import { buildPlaceVolumes, buildSelectedPlace, getPlaceLabels, getPlaceLegend } from '../src/features/places/placeLayer.js';
 import { buildSurface } from '../src/render/layers/volumeMesh.js';
 import { FLAT } from '../src/render/projections/flat.js';
 import { GLOBE } from '../src/render/projections/globe.js';
@@ -20,30 +20,71 @@ import { createVolumeGrid, getBody, getBodyNumber, lookThrough } from '../src/sh
 
 const stars = loadCatalogue();
 const places = await loadPlaces();
-const RANGE = { minDistance: 0, maxDistance: 20, showLandmarks: true };
+const RANGE = { minDistance: 0, maxDistance: 20 };
+const ALL = { ...RANGE, showWater: true, showLand: true, showPlaceParts: true };
+const getPlace = name => places.find(place => place.name === name);
 
 test('the map of the seas and continents belongs to the current catalogue', async () => {
   assert(await buildPlaces() === readText('data/places.json'), 'Run "npm run data:preprocess"');
+});
+
+test('what is connected is one place, and parts lie inside of it', () => {
+  const { numbers, size } = getPlaceMap();
+  const bodies = places.filter(({ parent }) => parent === null);
+  assertArrayEqual(bodies.map(({ name }) => name), ['Boötes Ocean', 'Sirius Continent', '61 Cygni Island'], 'Bodies');
+  const bodyOf = new Map(places.map(place => [place.number, getPlacePath(place).at(-1)]));
+  const steps = [1, size, size * size];
+  numbers.forEach((number, index) => {
+    if (!number) return;
+    steps.forEach(step => {
+      const other = numbers[index + step];
+      if (other) assertEqual(bodyOf.get(number).name, bodyOf.get(other).name, 'Two bodies never touch, so none is cut in two');
+    });
+  });
+  bodies.forEach(body => {
+    const own = getPlaceNumbers(body);
+    const cells = new Set([...numbers.keys()].filter(index => own.has(numbers[index])));
+    const [start] = cells;
+    const queue = [start];
+    cells.delete(start);
+    while (queue.length) {
+      const index = queue.pop();
+      steps.flatMap(step => [index + step, index - step]).forEach(other => { if (cells.delete(other)) queue.push(other); });
+    }
+    assertEqual(cells.size, 0, `${body.name} is in one piece`);
+  });
+  places.filter(({ parent }) => parent).forEach(part => {
+    const parent = getPlace(part.parent);
+    assert(places.indexOf(parent) < places.indexOf(part) && part.share < parent.share, `${part.name} is a part of ${parent.name}`);
+    assertEqual(PLACE_TYPES[part.type].isWater, PLACE_TYPES[parent.type].isWater, 'Water in water, land on land');
+    assert([...numbers].filter(number => getPlaceNumbers(part).has(number)).length > 20, `${part.name} is a volume, not a point`);
+  });
+  places.filter(({ between }) => between).forEach(({ name, between, parent }) => {
+    between.forEach(end => assert(getPlacePath(getPlace(end)).some(place => place.name === parent), `${name} joins parts of the same body`));
+  });
 });
 
 test('seas are empty and continents are not', () => {
   const near = stars.filter(({ distance }) => distance <= MAP_RADIUS);
   const inWater = near.filter(star => getPlaceOfStar(star) && PLACE_TYPES[getPlaceOfStar(star).type].isWater);
   assertArrayEqual(inWater.map(star => star.Common_name_of_the_star), [], 'Stars in the water');
-  [['Sirius A', 'Sirius Continent'], ['Tau Ceti', 'Tau Ceti Continent'], ['61 Cygni A', '61 Cygni Land']].forEach(([star, place]) => {
-    assertEqual(getPlaceOfStar(findStar(stars, star))?.name, place, 'A continent holds the star it is named after');
+  [['Sirius A', 'Sirius Highlands'], ['Tau Ceti', 'Tau Ceti Highlands'], ['61 Cygni A', '61 Cygni Island']].forEach(([star, name]) => {
+    const path = getPlacePath(getPlaceOfStar(findStar(stars, star))).map(place => place.name);
+    assert(path.includes(name), `${star} lies in ${path}`);
   });
   assertEqual(getPlaceOfStar(findStar(stars, 'Vega')), null, 'Beyond the map');
+  assertArrayEqual(getPlacePath(null), [], 'Nowhere');
   assertEqual(new Set(places.map(({ name }) => name)).size, places.length, 'Every name is there once');
 
   const deep = places.find(({ type }) => type === 'deep');
   const point = getPlacePoint(deep);
   const nearest = Math.min(...stars.map(({ truePosition: { x, y, z } }) => Math.hypot(x - point.x, y - point.y, z - point.z)));
   assertClose(nearest, deep.gap, 0.1, 'The loneliest point is as lonely as it says');
-  places.forEach(place => assert(describePlace(place).length > 10 && !describePlace(place).includes('undefined'), place.name));
+  assertEqual(places[getBodyNumber(getPlaceMap(), point.x, point.y, point.z) - 1].name, deep.name, 'And lies in the deep');
+  places.forEach(place => assert(!/undefined|NaN/.test(describePlace(place)), place.name));
 });
 
-test('an empty bubble is a sea and a cluster is a continent', () => {
+test('an empty bubble is water and a cluster is land', () => {
   const random = createRandom(4711);
   const hole = { x: 9, y: 4, z: -5 };
   const cluster = { x: -9, y: -5, z: 4 };
@@ -53,7 +94,7 @@ test('an empty bubble is a sea and a cluster is a continent', () => {
     const distance = Math.hypot(x, y, z);
     if (distance > 50 || random() > getKnownDensity(distance) / getKnownDensity(0)) continue;
     if (Math.hypot(x - hole.x, y - hole.y, z - hole.z) < 9) continue;
-    systems.push({ name: `Star ${systems.length}`, x, y, z, distance, magnitude: 9 });
+    systems.push({ name: `Alpha ${systems.length}`, x, y, z, distance, magnitude: 9 });
   }
   for (let index = 0; index < 25; index += 1) {
     const [x, y, z] = ['x', 'y', 'z'].map(axis => cluster[axis] + (random() - 0.5) * 8);
@@ -61,17 +102,17 @@ test('an empty bubble is a sea and a cluster is a continent', () => {
   }
   const { places: found } = findPlaces(systems, ({ x }) => (x > 0 ? 'Leo' : 'Virgo'));
   const isAt = (place, { x, y, z }) => place.anchors.some(([a, b, c]) => Math.hypot(a - x, b - y, c - z) < 5);
-  const water = found.filter(({ type }) => ['ocean', 'sea', 'lake'].includes(type));
-  assert(water.some(place => isAt(place, hole) && place.systems === 0 && place.name.startsWith('Leo')), 'The bubble');
-  const land = found.find(({ type }) => type === 'continent' || type === 'land');
-  assert(isAt(land, cluster) && land.name.startsWith('Member 0 '), 'The cluster, named after its brightest star');
+  assert(found.some(place => PLACE_TYPES[place.type].isWater && place.systems === 0 && isAt(place, hole)), 'The bubble');
+  const land = found.find(place => ['continent', 'island'].includes(place.type) && isAt(place, cluster));
+  assert(land.name.startsWith('Member 0 '), 'The cluster, named after its brightest star');
   const mountain = found.find(({ type }) => type === 'mountain');
   assert(Math.hypot(mountain.point[0] - cluster.x, mountain.point[1] - cluster.y, mountain.point[2] - cluster.z) < 4, 'With its mountain');
+  assert(mountain.share < land.share && found.some(({ name }) => name === mountain.parent), 'Which is a part of it');
 });
 
 test('bodies have a closed, smooth skin that looks outward', () => {
   const grid = createVolumeGrid(10, 0.5, (x, y, z) => (Math.hypot(x - 2, y, z + 1) < 5 ? 1 : 0));
-  const { positions, normals, indices } = buildSurface(getBody(grid, 1, 2));
+  const { positions, normals, indices } = buildSurface(getBody(grid, new Set([1]), 2));
   const edges = new Map();
   let volume = 0;
   const get = (values, index) => [values[index * 3], values[index * 3 + 1], values[index * 3 + 2]];
@@ -96,7 +137,7 @@ test('bodies have a closed, smooth skin that looks outward', () => {
     const cosine = get(normals, index).reduce((sum, value, axis) => sum + value * outward[axis] / length, 0);
     assert(cosine > 0.93, `No dents (${cosine})`);
   }
-  assertEqual(buildSurface(getBody(grid, 2, 2)).indices.length, 0, 'A body that is not there');
+  assertEqual(buildSurface(getBody(grid, new Set([2]), 2)).indices.length, 0, 'A body that is not there');
 });
 
 test('on the sky, what is nearer covers what is behind it', () => {
@@ -116,14 +157,37 @@ test('on the sky, what is nearer covers what is behind it', () => {
 
 test('names of places are inside of them on every map', () => {
   [SPACE, GLOBE, FLAT].forEach(projection => {
-    const labels = getPlaceLabels(projection, RANGE);
-    assertEqual(labels.length, places.length, `All places (${projection.name})`);
-    assertEqual(getPlaceLabels(projection, { ...RANGE, showLandmarks: false }).length, 9, 'Without landmarks');
+    assertEqual(getPlaceLabels(projection, ALL).length, places.length, `All places (${projection.name})`);
+    assertEqual(getPlaceLabels(projection, { ...ALL, showPlaceParts: false }).length, 3, 'Only whole bodies');
   });
-  getPlaceLabels(SPACE, RANGE).filter(({ places: points }) => points).forEach((label, index) => {
-    label.places.forEach(({ x, y, z }) => assertEqual(getBodyNumber(getPlaceMap(), x, y, z), index + 1, label.text));
+  getPlaceLabels(SPACE, ALL).forEach(label => {
+    const own = getPlaceNumbers(getPlace(label.place));
+    label.places.forEach(({ x, y, z }) => assert(own.has(getBodyNumber(getPlaceMap(), x, y, z)), label.text));
   });
-  assert(getPlaceLabels(SPACE, { ...RANGE, maxDistance: 5 }).length < 5, 'Only those in the shown range');
+  const [ocean, sea] = ['Boötes Ocean', 'Perseus Sea'].map(name => getPlaceLabels(SPACE, ALL).find(({ place }) => place === name));
+  assert(ocean.text === 'BOÖTES OCEAN' && ocean.size > sea.size, 'Bodies have larger names than their parts');
+  assert(getPlaceLabels(SPACE, { ...ALL, maxDistance: 5 }).length < 8, 'Only those in the shown range');
+  const water = getPlaceLabels(SPACE, { ...ALL, showLand: false });
+  assert(water.length && water.every(({ place }) => PLACE_TYPES[getPlace(place).type].isWater), 'Water without land');
+});
+
+test('bodies have one skin, and a selected part lights up', () => {
+  const count = type => places.filter(place => place.type === type).length;
+  const cores = count('mountain') + count('deep');
+  assertEqual(buildPlaceVolumes(ALL).children.length, 3 + cores, 'Three skins, with mountains and the deep inside');
+  assertEqual(buildPlaceVolumes({ ...ALL, showPlaceParts: false }).children.length, 3, 'Only skins');
+  const [skin] = buildPlaceVolumes(ALL).children;
+  const strengths = Array.from(skin.geometry.getAttribute('tint').array).filter((_, index) => index % 4 === 3);
+  assert(Math.max(...strengths) > 2 && Math.min(...strengths) >= 0.99, 'Straits are bright collars around the skin of the ocean');
+
+  const strait = places.find(({ type }) => type === 'strait');
+  assert(buildSelectedPlace(strait).geometry.index.count > 300, 'A volume of its own');
+  const alphas = getPlaceLabels(SPACE, { ...ALL, selectedPlace: strait.name });
+  const chosen = alphas.find(({ place }) => place === strait.name);
+  assert(alphas.filter(label => label !== chosen).every(({ alpha }) => alpha < 0.5 * chosen.alpha + 0.1), 'All others step back');
+  const legend = getPlaceLegend(ALL).map(({ label }) => label);
+  assert(['Ocean', 'Seas', 'Straits', 'Highlands', 'Mountains', 'Island'].every(label => legend.includes(label)), 'The legend explains all colors');
+  assertArrayEqual(getPlaceLegend({ ...ALL, showPlaceParts: false, showWater: false }).map(({ label }) => label), ['Continent', 'Island'], 'And only those');
 });
 
 test('gas clouds lie where the light of the stars says', () => {

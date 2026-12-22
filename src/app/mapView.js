@@ -229,11 +229,21 @@ export class MapView {
       }
     });
 
-    if (bestScore < 0) return best;
-    return this.text.findStarAt(x, y, {
-      project,
+    return bestScore < 0 ? best : this.pickLabel(clientX, clientY)?.star ?? best;
+  }
+
+  /** Name of the sea or continent whose label is under a point of the page. */
+  pickPlace(clientX, clientY) {
+    return this.pickLabel(clientX, clientY)?.place ?? null;
+  }
+
+  pickLabel(clientX, clientY) {
+    const { left, top, width, height } = this.canvas.getBoundingClientRect();
+    const [x, y] = [clientX - left, clientY - top];
+    return this.text.findLabelAt(x, y, {
+      project: this.view.getProjector(this.camera, width, height, { x, y }),
       isVisible: ({ x: right, y: up, z }) => this.view.getVisibility(right, up, z) > 0.05
-    }) ?? best;
+    });
   }
 
   /** Position of a star on the canvas in CSS pixels, or null if it is not in view. */

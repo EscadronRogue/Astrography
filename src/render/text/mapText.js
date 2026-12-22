@@ -22,6 +22,7 @@ const getKey = ({ label }) => label.key ?? label.text;
  * Labels are { x, y, z, text, size, color } with optional
  * - `note`: more text behind it, smaller and fainter
  * - `key`: what tells it apart from the others, if the text does not
+ * - `place`: the sea or continent it names
  * - `star`, `stars` and `radius`: the star it names, all stars it stands for, and their size from the settings
  * - what TEXT_STYLES in mapStyle.js contains
  * - `centered`: sits on its point instead of beside it, `raise` pixels higher
@@ -210,8 +211,9 @@ export class SkyText extends MapText {
     return place?.side ?? this.layout.getSideInside(label, this.view.zoom);
   }
 
-  findStarAt(x, y, view) {
-    return this.layout.findLabelAt(x, y, { ...view, zoom: this.view.zoom })?.star ?? null;
+  /** The name of a star or a place at a point of the view. */
+  findLabelAt(x, y, view) {
+    return this.layout.findLabelAt(x, y, { ...view, zoom: this.view.zoom });
   }
 }
 
@@ -257,7 +259,7 @@ export class SpaceText extends MapText {
     this.draw(this.layout.items);
   }
 
-  findStarAt(x, y) {
-    return this.layout.findLabelAt(x, y)?.star ?? null;
+  findLabelAt(x, y) {
+    return this.layout.findLabelAt(x, y);
   }
 }

@@ -90,15 +90,15 @@ export class TurningCamera extends MapCamera {
     this.setView(new THREE.Vector3(...HOME_DIRECTION), this.getHomeAltitude());
   }
 
-  /** Turns the map so that a star faces the viewer. */
-  focus(position) {
+  /** Turns the map so that something faces the viewer, and comes at least as close as `zoom`. */
+  focus(position, zoom = FOCUS_ZOOM) {
     const distance = position.length();
     if (distance < 1e-6) {
       this.reset();
       return;
     }
     const closest = this.surfaceRadius ? 0 : distance * 1.6;
-    const altitude = Math.max(closest, Math.min(this.getAltitude(), this.getHomeAltitude() / FOCUS_ZOOM));
+    const altitude = Math.max(closest, Math.min(this.getAltitude(), this.getHomeAltitude() / zoom));
     this.setView(position, altitude, { byUser: true });
   }
 

@@ -240,16 +240,19 @@
           <div class="filter-content">
             <label class="filter-item"><input type="checkbox" id="enable-places" name="enable-places" /><span>Show the geography of the nearest 20 LY</span></label>
             <fieldset class="dependent" data-needs="enable-places">
+            <label class="filter-item"><input type="checkbox" id="show-water" name="show-water" checked /><span>Water: almost no stars</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-land" name="show-land" checked /><span>Land: many stars</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-place-parts" name="show-place-parts" checked /><span>Their parts: seas, straits, mountains…</span></label>
             <label class="filter-item"><input type="checkbox" id="show-place-names" name="show-place-names" checked /><span>Names</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-landmarks" name="show-landmarks" checked /><span>Mountains, straits and other landmarks</span></label>
             <div class="filter-item range-item">
               <label for="place-opacity-slider">Opacity</label>
               <span class="range-value"><input type="number" id="place-opacity-number" min="0" max="100" step="1" value="60" aria-label="Opacity" /><span class="unit">%</span></span>
               <input type="range" id="place-opacity-slider" name="place-opacity" min="0" max="100" step="1" value="60" />
             </div>
             </fieldset>
-            <p class="hint">Seas are regions almost without stars, continents have many. This landscape came about by chance, but it will stay like this for tens of thousands of years.</p>
+            <p class="hint">What is connected is one ocean, continent or island. The space in between has an average number of stars. This landscape came about by chance, but it will stay like this for tens of thousands of years.</p>
             <h4 class="filter-subhead">Places</h4>
+            <p class="hint">Click one here or its name on a map to light it up, and again to show all alike.</p>
             <div id="place-list"></div>
           </div>
         </details>

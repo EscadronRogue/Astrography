@@ -44,6 +44,7 @@ export function initStarInteractions(ctx, map) {
     if (!areInteractionsEnabled()) return;
     const star = map.pickStar(event.clientX, event.clientY, TOLERANCE.mouse);
     map.setHoveredStar(star);
+    if (!star) map.canvas.style.cursor = map.pickPlace(event.clientX, event.clientY) ? 'pointer' : '';
     // The details of a selected star stay open; the ring still shows what is under the cursor.
     if (ctx.state.selectedStarData) return;
     if (star) showTooltip(star, event.clientX, event.clientY);
@@ -74,6 +75,11 @@ export function initStarInteractions(ctx, map) {
     if (event.pointerType !== 'mouse' && performance.now() - start.time > MAX_TAP_MS) return;
     const star = map.pickStar(event.clientX, event.clientY, getForPointer(TOLERANCE, event.pointerType));
     selectStar(ctx, star, { x: event.clientX, y: event.clientY });
+    // A click on the name of a sea or continent lights it up, one anywhere else ends that.
+    const place = star ? null : map.pickPlace(event.clientX, event.clientY);
+    const { selectedPlace } = ctx.state;
+    if (place !== selectedPlace && !star) ctx.selectPlace(place, map);
+    else if (place) ctx.selectPlace(null);
   };
 
   const onPointerCancel = () => {
@@ -104,7 +110,9 @@ export function initStarInteractions(ctx, map) {
 /** Escape closes the details, and so does switching them off in the settings. */
 export function setupSelectionControls(ctx, maps) {
   document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && ctx.state.selectedStarData) selectStar(ctx, null);
+    if (event.key !== 'Escape') return;
+    if (ctx.state.selectedStarData) selectStar(ctx, null);
+    else if (ctx.state.selectedPlace) ctx.selectPlace(null);
   });
   document.getElementById('enable-star-interactions').addEventListener('change', event => {
     if (event.target.checked) return;

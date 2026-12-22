@@ -54,9 +54,9 @@ function getNormals(positions, indices) {
 /**
  * The surface at which the values of a box (see getBody() in volumeGrid.js) cross `level`, as
  * { positions, normals, indices } in steps of its grid ("surface nets": one point in every cell
- * that the surface passes through).
+ * that the surface passes through). `relaxing` says how much its steps are smoothed.
  */
-export function buildSurface({ values, size: [layers, rows, columns], start }, level = 0.5) {
+export function buildSurface({ values, size: [layers, rows, columns], start }, level = 0.5, relaxing = 4) {
   const positions = [];
   const indices = [];
   const strides = [rows * columns, columns, 1];
@@ -102,13 +102,16 @@ export function buildSurface({ values, size: [layers, rows, columns], start }, l
       else indices.push(a, c, b, a, d, c);
     });
   }
-  const relaxed = relax(positions, indices, 4);
+  const relaxed = relax(positions, indices, relaxing);
   return { positions: relaxed, normals: getNormals(relaxed, indices), indices };
 }
 
 const VERTEX_SHADER = `
   ${VIEW_SHADER}
   uniform vec3 origin;
+  // Color, and how much stronger than usual this part of the skin is.
+  attribute vec4 tint;
+  varying vec4 vTint;
   varying vec3 vNormal;
   varying vec3 vToViewer;
   varying float vDistance;
@@ -118,6 +121,7 @@ const VERTEX_SHADER = `
     vec3 place = position - origin;
     vDistance = length(place);
     vNormal = normal;
+    vTint = tint;
     vToViewer = cameraPosition - place;
     gl_Position = projectionMatrix * viewMatrix * vec4(place, 1.0);
     vStrength = getStrength(gl_Position.w);
@@ -125,10 +129,10 @@ const VERTEX_SHADER = `
 `;
 
 const FRAGMENT_SHADER = `
-  uniform vec3 color;
   uniform float opacity;
   uniform vec2 range;
   uniform vec2 look;
+  varying vec4 vTint;
   varying vec3 vNormal;
   varying vec3 vToViewer;
   varying float vDistance;
@@ -139,27 +143,31 @@ const FRAGMENT_SHADER = `
     // Like a soap bubble: clear in the middle, denser where the skin is seen at an angle. Gas has less of a skin.
     float facing = abs(dot(normalize(vNormal), normalize(vToViewer)));
     float skin = 1.0 - facing;
-    gl_FragColor = vec4(color, opacity * vStrength * (look.x + look.y * skin * skin * skin));
+    gl_FragColor = vec4(vTint.rgb, min(1.0, vTint.a * opacity * vStrength * (look.x + look.y * skin * skin * skin)));
   }
 `;
 
 /**
  * @param {Object} surface - From buildSurface().
+ * @param {string} [options.color] - One color for all of it.
+ * @param {Float32Array} [options.tints] - Or r, g, b and strength for every point.
  * @param {Object} options.grid - The VolumeGrid it was made from.
  * @param {{x: number, y: number, z: number}} options.origin - The viewpoint, seen from the Sun.
  * @param {number[]} options.look - Opacity of the middle, and how much is added at the edges.
  * The shown distances from the viewpoint are the uniform `range`.
  */
-export function createVolumeMesh({ positions, normals, indices }, { color, grid: { cellSize, radius }, origin, look = [0.07, 0.5] }) {
+export function createVolumeMesh({ positions, normals, indices }, options) {
+  const { color, tints, grid: { cellSize, radius }, origin, look = [0.07, 0.5] } = options;
+  const { r, g, b } = hexToUnitRgb(color, '#ffffff');
+  const colors = tints ?? Float32Array.from({ length: positions.length / 3 * 4 }, (_, index) => [r, g, b, 1][index % 4]);
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.BufferAttribute(positions.map(value => value * cellSize - radius), 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geometry.setAttribute('tint', new THREE.BufferAttribute(colors, 4));
   geometry.setIndex(indices);
-  const { r, g, b } = hexToUnitRgb(color);
   const mesh = trackScreenUniforms(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     uniforms: {
       ...createScreenUniforms(),
-      color: { value: new THREE.Color(r, g, b) },
       opacity: { value: 1 },
       look: { value: new THREE.Vector2(...look) },
       origin: { value: new THREE.Vector3(origin.x, origin.y, origin.z) },

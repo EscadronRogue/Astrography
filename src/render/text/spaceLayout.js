@@ -423,7 +423,7 @@ export class SpaceLayout {
 
   findLabelAt(x, y) {
     for (const { strength, box, label } of this.states.values()) {
-      if (strength > 0.5 && label.star && box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return label;
+      if (strength > 0.5 && (label.star || label.place) && box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return label;
     }
     return null;
   }

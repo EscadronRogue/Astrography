@@ -361,13 +361,13 @@ export class SkyLayout {
     const point = {};
     const screen = {};
     const hit = this.items.find(({ label, side, appearsAt }) => {
-      if (appearsAt > zoom || !label.star) return false;
+      if (appearsAt > zoom || (!label.star && !label.place)) return false;
       const layout = label.layout;
       const scale = this.getScale(label, zoom);
       if (!project(label.x, label.y, label.z, screen) || !isVisible(label, screen.depth)) return false;
       const reach = (layout.width + NAME_GAP) * scale / unit * 2 + 40;
       if (Math.abs(screen.x - x) > reach || Math.abs(screen.y - y) > reach) return false;
-      const radius = this.getRadius(label.radius, zoom) * unit;
+      const radius = label.star ? this.getRadius(label.radius, zoom) * unit : 0;
       const origin = getTextOrigin(label, layout, side);
       const steps = Math.ceil(layout.width / layout.height * 2);
       for (let step = 0; step <= steps; step += 1) {

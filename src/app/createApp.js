@@ -14,7 +14,7 @@ import { updateViewpointControls } from './viewpointControls.js';
 import { loadStarData } from '../data/loaders/loadStarData.js';
 import { loadConstellationData } from '../features/constellations/constellationDataService.js';
 import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipeline.js';
-import { getPlacePoint, loadPlaces } from '../features/places/placeData.js';
+import { PLACE_TYPES, getPlacePoint, loadPlaces } from '../features/places/placeData.js';
 import { formatDistance } from '../features/filters/logic/starVisibility.js';
 import { initStarInteractions, selectStar, setupSelectionControls } from '../render/interactions/starInteractions.js';
 import { setTooltipActions } from '../render/interactions/tooltips.js';
@@ -93,6 +93,7 @@ function createContext(form, maps, sidebar, requestRender) {
     onFiltersApplied(result) {
       sidebar.update(result);
       updateStarCount(result);
+      ctx.markPlace?.(state.selectedPlace);
       // Details of a star that is no longer on the maps would point at nothing.
       if (state.selectedStarData && !result.stars.includes(state.selectedStarData)) selectStar(ctx, null);
     },
@@ -134,18 +135,27 @@ function setupInteractions(ctx, maps) {
   document.getElementById('viewpoint-banner-reset').addEventListener('click', () => ctx.changeViewpoint(null));
 }
 
-/** Turns all maps to a sea, continent or landmark, and switches them on if they are not shown yet. */
-async function showPlace(ctx, maps, place) {
-  const toggle = document.getElementById('enable-places');
-  if (!toggle.checked) {
-    toggle.checked = true;
+/**
+ * Lights up a place on all maps, or shows all places alike again when it is null. The maps turn to it,
+ * apart from the one on which it was clicked.
+ */
+async function selectPlace(ctx, maps, place, clickedMap) {
+  state.selectedPlace = place?.name ?? null;
+  if (place) {
+    const { isWater, isBody } = PLACE_TYPES[place.type];
+    ['enable-places', isWater ? 'show-water' : 'show-land', ...(isBody ? [] : ['show-place-parts'])].forEach(id => {
+      document.getElementById(id).checked = true;
+    });
     ctx.syncControls();
     ctx.saveSettings();
-    await ctx.applyFilters();
   }
+  await ctx.applyFilters();
+  if (!place) return;
   const { x, y, z } = getPlacePoint(place);
   const position = getViewpointPosition().multiplyScalar(-1).add({ x, y, z });
-  maps.filter(map => map.isVisible).forEach(map => map.view.focus(map.projection.getPlace(position)));
+  maps
+    .filter(map => map.isVisible && map !== clickedMap)
+    .forEach(map => map.view.focus(map.projection.getPlace(position), 1));
 }
 
 export async function bootstrapApp() {
@@ -203,9 +213,12 @@ export async function bootstrapApp() {
     });
     await ctx.applyFilters();
 
+    ctx.selectPlace = (name, clickedMap) => (
+      selectPlace(ctx, mapList, places.find(place => place.name === name) ?? null, clickedMap)
+    );
+    ctx.markPlace = buildPlaceList(places, ctx.selectPlace);
     setupInteractions(ctx, mapList);
     setupExportBindings({ state, maps, yieldToUI });
-    buildPlaceList(places, place => showPlace(ctx, mapList, place));
     setProgress(1, 'Ready');
     setTimeout(hideProgress, 500);
     endPerformanceMeasure(timer, { stars: stars.length, failed: false });

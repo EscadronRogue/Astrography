@@ -1,33 +1,47 @@
 /**
  * @file Finds the seas and continents of the space around the Sun: regions with few or many star systems.
  *
- * The number of systems around every point is smoothed and compared with the average. Like water on
- * a landscape, space is then divided into basins around the emptiest points, and into massifs around
- * the most crowded ones. What is empty or crowded enough and large enough is a place.
+ * The number of systems around every point is smoothed and compared with the average. Everything below
+ * sea level is water, everything above land level is land. What is connected is one body: an ocean, a
+ * continent, an island. Bodies have parts, which are volumes inside of them: seas and gulfs around the
+ * emptiest points of an ocean, highlands around the most crowded points of a continent, straits and
+ * isthmuses where a body is narrow, and at the extremes deeps and mountains.
  */
 const CELL = 1;
 /** Light-years around the Sun that are mapped, and that count as surroundings. */
 export const MAP_RADIUS = 20;
 const SURROUNDINGS = 50;
+/** Densities are given a little farther out, so that shapes can be drawn smoothly up to the edge. */
+const GRID_RADIUS = MAP_RADIUS + 2;
 /** Width of the smoothing. Systems are about 7 LY apart. */
 const SMOOTHING = 3;
-/** Densities, compared with the average, below which space is a sea and above which it is land. */
+/** Densities, compared with the average, below which space is water and above which it is land. */
 const SEA_LEVEL = 0.7;
 const LAND_LEVEL = 1.35;
-/** Neighbouring basins are one place unless the ridge between them is this much higher (natural logarithm of the density). */
+/** Parts are only separate when the way between them rises this much above them (natural logarithm of the density). */
 const MIN_DEPTH = 0.45;
-/** Smaller regions, as shares of the map, change too much when a few systems are left out. */
+/** Smaller bodies and seas, as shares of the map, change too much when a few systems are left out. */
 const MIN_SHARE = 0.015;
 const SHARES = Object.freeze({ ocean: 0.1, sea: 0.025, continent: 0.05 });
-/** Smaller waters are lakes if no more than this share of them lies at the edge of the map. */
-const MAX_OPEN_SHARE = 0.25;
+/** A passage is narrow up to this distance between its middle and the shore, in light-years. */
+const NARROW = 3;
+/** Narrower ones are no wider than a cell or two, and may as well not be there. */
+const MIN_PASSAGE = 1.25;
 /** Density of a peak, and how far it has to rise above the pass to a higher one. */
 const MIN_PEAK = 2;
 const MIN_PROMINENCE = 0.2;
+/** Where a mountain begins between the pass (0) and the peak (1), and the smallest share of the map that counts. */
+const FOOT = 0.25;
+const MIN_MOUNTAIN_SHARE = 0.002;
+/** Density below which an ocean is deep, and the smallest share of the map that counts. */
+const DEEP_LEVEL = 0.2;
+const MIN_DEEP_SHARE = 0.005;
 /** What lies closer to the edge of the map could be cut off by it. */
 const EDGE = 1.5;
 /** Stars that can be seen without a telescope. */
 const NAKED_EYE = 6.5;
+/** Real names and those of astronomers, not numbers of a survey or coordinates. "Gliese" would fit half of all stars. */
+const MEMORABLE = /^(?!Gaia|Gliese)(\d+ )?[A-Z][a-z]+(?!.*J\d{4})/;
 /** 61 Cygni was the first star whose distance was measured, so it takes precedence over brighter ones. */
 const NAMESAKES = Object.freeze(['61 Cygni']);
 
@@ -36,17 +50,20 @@ export function getKnownDensity(distance) {
   return 2.25e-3 + (3.1e-3 - 2.25e-3) / (1 + Math.exp(distance - 20));
 }
 
+const getDistance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
 function createGrid() {
-  const size = 2 * MAP_RADIUS / CELL + 1;
+  const size = 2 * GRID_RADIUS / CELL + 1;
   const cells = [];
   const indices = new Int32Array(size ** 3).fill(-1);
   for (let i = 0; i < size; i += 1) {
     for (let j = 0; j < size; j += 1) {
       for (let k = 0; k < size; k += 1) {
-        const [x, y, z] = [i, j, k].map(value => value * CELL - MAP_RADIUS);
-        if (Math.hypot(x, y, z) > MAP_RADIUS) continue;
+        const [x, y, z] = [i, j, k].map(value => value * CELL - GRID_RADIUS);
+        const distance = Math.hypot(x, y, z);
+        if (distance > GRID_RADIUS) continue;
         indices[(i * size + j) * size + k] = cells.length;
-        cells.push({ x, y, z, i, j, k });
+        cells.push({ x, y, z, i, j, k, isMapped: distance <= MAP_RADIUS });
       }
     }
   }
@@ -63,7 +80,9 @@ function createGrid() {
     }
     return result;
   });
-  return { size, cells, neighbours };
+  /** Only those that share a face. Cells that touch at an edge or a corner are not connected. */
+  const touching = neighbours.map((list, index) => list.filter(other => getDistance(cells[index], cells[other]) < 1.01 * CELL));
+  return { size, cells, neighbours, touching };
 }
 
 /** Density of systems at every cell, compared with the average. */
@@ -83,26 +102,44 @@ function getDensities(cells, systems) {
 }
 
 /**
- * Fills a landscape with water from its lowest points up. Returns the basin of every cell, as the
- * cell of its lowest point. Basins shallower than `minDepth` belong to the one they spill into.
+ * Fills a part of a landscape with water from its lowest points up. Returns the basin of every member as
+ * a map from cell to the cell of its lowest point. Basins shallower than `minDepth`, and in the end those
+ * smaller than `minSize`, belong to the one they spill into.
  */
-function getBasins(heights, neighbours, minDepth) {
-  const order = [...heights.keys()].sort((left, right) => heights[left] - heights[right]);
-  const parents = new Int32Array(heights.length).fill(-1);
+function getBasins(members, heights, neighbours, minDepth, minSize = 0) {
+  const order = [...members].sort((left, right) => heights[left] - heights[right]);
+  const parents = new Map();
   const find = index => {
     let root = index;
-    while (parents[root] !== root) root = parents[root];
+    while (parents.get(root) !== root) root = parents.get(root);
     return root;
   };
+  const passes = [];
   order.forEach(index => {
-    const basins = [...new Set(neighbours[index].filter(other => parents[other] >= 0).map(find))]
+    const basins = [...new Set(neighbours[index].filter(other => parents.has(other)).map(find))]
       .sort((left, right) => heights[left] - heights[right]);
-    parents[index] = basins[0] ?? index;
+    parents.set(index, basins[0] ?? index);
     basins.slice(1).forEach(basin => {
-      if (heights[index] - heights[basin] < minDepth) parents[basin] = basins[0];
+      if (heights[index] - heights[basin] < minDepth) parents.set(basin, basins[0]);
+      else passes.push([basins[0], basin]);
     });
   });
-  return Int32Array.from(heights, (_, index) => find(index));
+
+  // Passes come in order of their height, so a small basin joins the one it is most open to.
+  for (let isChanging = true; isChanging;) {
+    isChanging = false;
+    const sizes = new Map();
+    order.forEach(index => sizes.set(find(index), (sizes.get(find(index)) ?? 0) + 1));
+    const smallest = passes
+      .filter(([first, second]) => find(first) !== find(second))
+      .find(([first, second]) => Math.min(sizes.get(find(first)), sizes.get(find(second))) < minSize);
+    if (smallest) {
+      const [large, small] = smallest.map(find).sort((left, right) => sizes.get(right) - sizes.get(left));
+      parents.set(small, large);
+      isChanging = true;
+    }
+  }
+  return new Map(order.map(index => [index, find(index)]));
 }
 
 /** The cells connected to `start` for which `isIn` holds. */
@@ -118,27 +155,6 @@ function flood(start, isIn, neighbours) {
   }
   return [...found].sort((left, right) => left - right);
 }
-
-/** Length, width and thickness of a region, from its moments of inertia (cyclic Jacobi method). */
-function getAxes(points) {
-  const mean = ['x', 'y', 'z'].map(axis => points.reduce((sum, point) => sum + point[axis], 0) / points.length);
-  const m = ['x', 'y', 'z'].map((a, i) => ['x', 'y', 'z'].map((b, j) => (
-    points.reduce((sum, point) => sum + (point[a] - mean[i]) * (point[b] - mean[j]), 0) / points.length
-  )));
-  for (let round = 0; round < 30; round += 1) {
-    [[0, 1], [0, 2], [1, 2]].forEach(([p, q]) => {
-      if (Math.abs(m[p][q]) < 1e-12) return;
-      const angle = 0.5 * Math.atan2(2 * m[p][q], m[q][q] - m[p][p]);
-      const [c, s] = [Math.cos(angle), Math.sin(angle)];
-      for (let k = 0; k < 3; k += 1) [m[k][p], m[k][q]] = [c * m[k][p] - s * m[k][q], s * m[k][p] + c * m[k][q]];
-      for (let k = 0; k < 3; k += 1) [m[p][k], m[q][k]] = [c * m[p][k] - s * m[q][k], s * m[p][k] + c * m[q][k]];
-    });
-  }
-  // A solid ellipsoid with these moments has axes of this length.
-  return [0, 1, 2].map(i => 2 * Math.sqrt(5 * m[i][i])).sort((left, right) => right - left);
-}
-
-const getDistance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
 /** Points inside a region, far from its border and from each other, for its name. The first ones are closest to the middle. */
 function getAnchors(region, members, cells, neighbours, count = 20) {
@@ -200,13 +216,13 @@ function getLoneliestPoint(systems) {
   return search(search({ x: 0, y: 0, z: 0 }, MAP_RADIUS, 0.5), 0.5, 0.05);
 }
 
-/** Describes every cell by the number of its region, counted from 1, as "count×number" pairs. */
-function encodeCells(size, cells, regions) {
+/** Describes every cell by the number of the smallest place it belongs to, counted from 1, as "count×number" pairs. */
+function encodeCells(size, cells, owners) {
   const numbers = new Uint8Array(size ** 3);
-  regions.forEach(({ region }, index) => region.forEach(cell => {
+  owners.forEach((index, cell) => {
     const { i, j, k } = cells[cell];
     numbers[(i * size + j) * size + k] = index + 1;
-  }));
+  });
   const runs = [];
   numbers.forEach((number, index) => {
     if (index && runs.at(-1)[1] === number) runs.at(-1)[0] += 1;
@@ -215,105 +231,189 @@ function encodeCells(size, cells, regions) {
   return runs.map(([count, number]) => (number ? `${count}x${number}` : String(count))).join(' ');
 }
 
+/** Densities as one byte per cell on a logarithmic scale, see decodeDensity() in placeData.js. */
+function encodeDensities(densities) {
+  const bytes = Uint8Array.from(densities, density => Math.max(0, Math.min(255, Math.round((Math.log(Math.max(density, 1e-3)) + 4) * 45))));
+  return Buffer.from(bytes).toString('base64');
+}
+
+const capitalize = text => text[0].toUpperCase() + text.slice(1);
+
 /**
  * @param {Object[]} systems - { name, x, y, z, distance, magnitude } of the brightest star of every system, seen from the Sun.
  * @param {Function} getConstellation - ({ x, y, z }) → name of the constellation in that direction.
  */
 export function findPlaces(systems, getConstellation) {
-  const { cells, neighbours, size } = createGrid();
+  const { cells, neighbours, touching, size } = createGrid();
   const densities = getDensities(cells, systems);
   const heights = densities.map(density => Math.log(Math.max(density, 1e-3)));
   const depths = heights.map(height => -height);
-  const rank = (point, isWanted = () => true) => systems
-    .filter(isWanted)
-    .map(system => ({ ...system, gap: getDistance(system, point) }))
-    .sort((left, right) => left.gap - right.gap);
-  const isInside = point => Math.hypot(point.x, point.y, point.z) <= MAP_RADIUS - EDGE;
+  const mappedCount = cells.filter(({ isMapped }) => isMapped).length;
+  const isInside = index => Math.hypot(cells[index].x, cells[index].y, cells[index].z) <= MAP_RADIUS - EDGE;
   const getCellOf = system => cells.findIndex(cell => (
     Math.abs(cell.x - system.x) <= CELL / 2 && Math.abs(cell.y - system.y) <= CELL / 2 && Math.abs(cell.z - system.z) <= CELL / 2
   ));
-
-  const basins = { water: getBasins(heights, neighbours, MIN_DEPTH), land: getBasins(depths, neighbours, MIN_DEPTH) };
-  const regions = [];
-  [['water', index => densities[index] < SEA_LEVEL], ['land', index => densities[index] > LAND_LEVEL]].forEach(([kind, isIn]) => {
-    [...new Set(basins[kind])].filter(isIn).forEach(bottom => {
-      const region = flood(bottom, index => isIn(index) && basins[kind][index] === bottom, neighbours);
-      const share = region.length / cells.length;
-      if (share >= MIN_SHARE) regions.push({ kind, bottom, region, share, members: new Set(region) });
-    });
-  });
-  regions.sort((left, right) => (left.kind === right.kind ? right.share - left.share : left.kind === 'water' ? -1 : 1));
-
-  regions.forEach(place => {
-    const { kind, region, share, members } = place;
-    place.systems = systems.filter(system => system.distance < MAP_RADIUS + 1 && members.has(getCellOf(system)));
-    if (kind === 'land') {
-      const [namesake] = place.systems.slice().sort((left, right) => (
-        NAMESAKES.includes(right.name) - NAMESAKES.includes(left.name) || left.magnitude - right.magnitude
-      ));
-      place.type = share >= SHARES.continent ? 'continent' : 'land';
-      place.base = namesake.name;
-      return;
-    }
-    // The constellation in the direction of its middle, as seen from the Sun.
+  const located = systems.filter(({ distance }) => distance < MAP_RADIUS + 1).map(system => ({ ...system, cell: getCellOf(system) }));
+  /** The constellation in the direction of the middle of a region, as seen from the Sun. */
+  const getDirectionName = region => {
     const middle = { x: 0, y: 0, z: 0 };
     region.forEach(index => ['x', 'y', 'z'].forEach(axis => { middle[axis] += cells[index][axis]; }));
-    place.base = getConstellation(middle);
-    const openShare = region.filter(index => !isInside(cells[index])).length / region.length;
-    place.type = share >= SHARES.ocean ? 'ocean' : share < SHARES.sea && openShare <= MAX_OPEN_SHARE ? 'lake' : 'sea';
-  });
+    return getConstellation(middle);
+  };
+  /** A star close to a point that people can remember, once each. */
+  const used = new Set();
+  const getLandmarkName = point => {
+    const { name } = systems
+      .filter(system => MEMORABLE.test(system.name))
+      // Groombridge, Lalande and Kapteyn found the stars that are called after them.
+      .map(system => ({ ...system, name: system.name.replace(/('s Star|(?<=^[A-Z][a-z]+)\s+\d.*)$/, '') }))
+      .filter(system => !used.has(system.name))
+      .map(system => ({ ...system, gap: getDistance(system, point) * (system.magnitude <= NAKED_EYE ? 0.75 : 1) }))
+      .sort((left, right) => left.gap - right.gap)[0];
+    used.add(name);
+    return name;
+  };
+  const getNamesake = members => located
+    .filter(({ cell }) => members.has(cell))
+    .sort((left, right) => NAMESAKES.includes(right.name) - NAMESAKES.includes(left.name) || left.magnitude - right.magnitude)[0]?.name;
 
-  const getName = ({ type, base }) => `${base} ${type[0].toUpperCase()}${type.slice(1)}`;
-  const places = regions.map(place => ({
-    name: getName(place),
-    type: place.type,
-    share: round(place.share, 4),
-    axes: getAxes(place.region.map(index => cells[index])).map(axis => Math.round(axis)),
-    density: round(place.region.reduce((sum, index) => sum + densities[index], 0) / place.region.length),
-    fromSun: round(Math.min(...place.region.map(index => Math.hypot(cells[index].x, cells[index].y, cells[index].z))), 1),
-    systems: place.systems.length,
-    anchors: getAnchors(place.region, place.members, cells, neighbours)
-  }));
-  const add = (type, name, point, details) => places.push({ name, type, point: toPoint(point), ...details });
+  const places = [];
+  /** Where places overlap, the cells belong to the one that comes later: straits, deeps and mountains to themselves. */
+  const add = (type, name, region, parent, details = {}) => {
+    places.push({ type, name, region, parent, details });
+    return name;
+  };
 
-  // Peaks of the land.
-  const peaks = getBasins(depths, neighbours, MIN_PROMINENCE);
-  [...new Set(peaks)]
-    .filter(index => densities[index] >= MIN_PEAK && isInside(cells[index]) && regions.some(({ members }) => members.has(index)))
-    .sort((left, right) => densities[right] - densities[left])
-    .forEach(index => add('mountain', `Mount ${getConstellation(cells[index])}`, cells[index], {
-      density: round(densities[index]),
-      within: getName(regions.find(({ members }) => members.has(index)))
-    }));
+  [
+    { isWater: true, landscape: heights, isIn: index => cells[index].isMapped && densities[index] < SEA_LEVEL },
+    { isWater: false, landscape: depths, isIn: index => cells[index].isMapped && densities[index] > LAND_LEVEL }
+  ].forEach(({ isWater, landscape, isIn }) => {
+    const seen = new Set();
+    const bodies = [];
+    cells.forEach((_, index) => {
+      if (seen.has(index) || !isIn(index)) return;
+      const region = flood(index, isIn, touching);
+      region.forEach(cell => seen.add(cell));
+      if (region.length / mappedCount >= MIN_SHARE) bodies.push(region);
+    });
+    bodies.sort((left, right) => right.length - left.length);
 
-  // The lowest ways between two waters or two lands.
-  [['water', heights, 'strait'], ['land', depths, 'isthmus']].forEach(([kind, landscape, type]) => {
-    const own = regions.filter(place => place.kind === kind);
-    own.forEach((first, index) => own.slice(index + 1).forEach(second => {
-      let pass = null;
-      basins[kind].forEach((basin, cell) => {
-        if (basin !== first.bottom) return;
-        neighbours[cell].forEach(other => {
-          if (basins[kind][other] !== second.bottom) return;
+    bodies.forEach(region => {
+      const members = new Set(region);
+      const share = region.length / mappedCount;
+      const basins = getBasins(region, landscape, touching, MIN_DEPTH, MIN_SHARE * mappedCount);
+      const parts = Map.groupBy(region, index => basins.get(index));
+      const bottoms = [...parts.keys()].sort((left, right) => parts.get(right).length - parts.get(left).length);
+      const [main] = bottoms;
+
+      const namesake = isWater ? getDirectionName(parts.get(main)) : getNamesake(members);
+      const isTouchingEdge = region.some(index => !isInside(index));
+      const type = isWater
+        ? (share >= SHARES.ocean ? 'ocean' : share >= SHARES.sea || isTouchingEdge ? 'sea' : 'lake')
+        : (share >= SHARES.continent ? 'continent' : 'island');
+      const body = add(type, `${namesake} ${capitalize(type)}`, region, null);
+
+      // The lowest ways between two parts, and how wide they are.
+      const passes = [];
+      bottoms.forEach((first, position) => bottoms.slice(position + 1).forEach(second => {
+        let pass = null;
+        parts.get(first).forEach(cell => touching[cell].forEach(other => {
+          if (basins.get(other) !== second) return;
           const height = Math.max(landscape[cell], landscape[other]);
-          if (!pass || height < pass.height) pass = { height, cell };
+          if (!pass || height < pass.height) pass = { height, cell, first, second };
+        }));
+        // What lies at the edge of the map could be wider than it seems.
+        if (!pass || !isInside(pass.cell)) return;
+        const shore = cells.reduce((closest, cell, index) => (
+          members.has(index) || !cells[index].isMapped ? closest : Math.min(closest, getDistance(cell, cells[pass.cell]))
+        ), Infinity);
+        passes.push({ ...pass, width: shore });
+      }));
+
+      // An ocean is its largest basin and the seas around it. A continent with one massif has no other parts.
+      const names = new Map([[main, body]]);
+      bottoms.forEach(bottom => {
+        if (isWater ? bottom === main : bottoms.length === 1) return;
+        const own = parts.get(bottom);
+        const isOpen = passes.some(({ first, second, width }) => width > NARROW && first === main && second === bottom);
+        const kind = isWater ? (isOpen ? 'gulf' : 'sea') : 'highlands';
+        const name = `${isWater ? getDirectionName(own) : getNamesake(new Set(own))} ${capitalize(kind)}`;
+        names.set(bottom, name);
+        add(kind, name, own, body);
+      });
+
+      // Every part has one main way to the others: the widest that leads to a part not reached yet.
+      const reached = new Map(bottoms.map(bottom => [bottom, bottom]));
+      const ways = passes.sort((left, right) => right.width - left.width || left.height - right.height).filter(({ first, second }) => {
+        const [from, to] = [reached.get(first), reached.get(second)];
+        if (from === to) return false;
+        reached.forEach((group, bottom) => { if (group === to) reached.set(bottom, from); });
+        return true;
+      });
+      ways.filter(({ width }) => width <= NARROW && width >= MIN_PASSAGE).forEach(({ cell, first, second, width }) => {
+        const reach = width + 1.5;
+        const passage = flood(cell, index => members.has(index) && getDistance(cells[index], cells[cell]) <= reach, touching);
+        const kind = isWater ? 'strait' : 'isthmus';
+        add(kind, `${getLandmarkName(cells[cell])} ${capitalize(kind)}`, passage, body, {
+          between: [names.get(first), names.get(second)], width: round(2 * width, 1)
         });
       });
-      if (!pass || !isInside(cells[pass.cell])) return;
-      if (type === 'isthmus' && densities[pass.cell] <= LAND_LEVEL) return;
-      const [nearest] = rank(cells[pass.cell]);
-      const [known = nearest] = rank(cells[pass.cell], ({ magnitude }) => magnitude <= NAKED_EYE).filter(({ gap }) => gap < 1.35 * nearest.gap);
-      // Without the number: Groombridge and Lalande made the catalogues that these stars are named after.
-      add(type, `${known.name.replace(/\s+\d.*$/, '')} ${type === 'strait' ? 'Strait' : 'Isthmus'}`, cells[pass.cell], {
-        density: round(densities[pass.cell]),
-        between: [getName(first), getName(second)],
-        gap: round(nearest.gap, 1)
-      });
-    }));
+
+      if (isWater) {
+        const deepest = region.reduce((best, index) => (heights[index] < heights[best] ? index : best));
+        const deep = flood(deepest, index => members.has(index) && densities[index] < DEEP_LEVEL, touching);
+        if (deep.length / mappedCount < MIN_DEEP_SHARE) return;
+        const lonely = getLoneliestPoint(systems);
+        add('deep', `${getConstellation(lonely)} Deep`, deep, names.get(basins.get(deepest)), { gap: round(lonely.isolation, 1), point: toPoint(lonely) });
+        return;
+      }
+      const peaks = getBasins(region, depths, touching, MIN_PROMINENCE);
+      [...new Set(peaks.values())]
+        .filter(peak => densities[peak] >= MIN_PEAK && isInside(peak))
+        .sort((left, right) => densities[right] - densities[left])
+        .forEach(peak => {
+          let foot = LAND_LEVEL;
+          region.forEach(index => {
+            if (peaks.get(index) !== peak) return;
+            if (touching[index].some(other => peaks.has(other) && peaks.get(other) !== peak)) foot = Math.max(foot, densities[index]);
+          });
+          const level = foot ** (1 - FOOT) * densities[peak] ** FOOT;
+          const mountain = flood(peak, index => peaks.get(index) === peak && densities[index] >= level, touching);
+          if (mountain.length / mappedCount < MIN_MOUNTAIN_SHARE) return;
+          add('mountain', `Mount ${getConstellation(cells[peak])}`, mountain, names.get(basins.get(peak)), {
+            peak: round(densities[peak]), point: toPoint(cells[peak])
+          });
+        });
+    });
   });
 
-  const lonely = getLoneliestPoint(systems);
-  add('deep', `${getConstellation(lonely)} Deep`, lonely, { gap: round(lonely.isolation, 1), nearest: rank(lonely).slice(0, 4).map(({ name }) => name) });
-
-  return { radius: MAP_RADIUS, cellSize: CELL, size, places, cells: encodeCells(size, cells, regions) };
+  const owners = new Map();
+  places.forEach((place, index) => place.region.forEach(cell => owners.set(cell, index)));
+  const isPartOf = (index, name) => index !== -1 && (
+    places[index].name === name || isPartOf(places.findIndex(place => place.name === places[index].parent), name)
+  );
+  return {
+    mapRadius: MAP_RADIUS,
+    radius: GRID_RADIUS,
+    cellSize: CELL,
+    size,
+    levels: { sea: SEA_LEVEL, land: LAND_LEVEL },
+    places: places.map(({ type, name, parent, details }) => {
+      const own = new Set(places.keys().filter(index => isPartOf(index, name)));
+      const region = [...owners.keys()].filter(cell => own.has(owners.get(cell))).sort((left, right) => left - right);
+      const members = new Set(region);
+      return {
+        name,
+        type,
+        parent,
+        share: round(region.length / mappedCount, 4),
+        systems: located.filter(({ cell }) => members.has(cell)).length,
+        density: round(region.reduce((sum, index) => sum + densities[index], 0) / region.length),
+        anchors: getAnchors(region, members, cells, neighbours),
+        ...details
+      };
+    }),
+    cells: encodeCells(size, cells, owners),
+    densities: encodeDensities(densities)
+  };
 }

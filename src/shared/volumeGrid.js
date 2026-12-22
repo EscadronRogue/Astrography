@@ -47,38 +47,45 @@ export function smoothBox(values, [, rows, columns], rounds) {
 }
 
 /**
- * One body in a box that just holds it: { values, size, start }. The values are 1 inside and fall to 0
- * outside, `size` counts the cells along each axis, and `start` is the first of them in the grid.
+ * The cells for which `isPart(index)` holds in a box that just fits around them, as { values, size, start }:
+ * the values from `getValue(index)`, `rest` around the grid, the number of cells along each axis, and the
+ * first of them in the grid.
  */
-export function getBody({ numbers, size }, number, rounds) {
+export function cutBox(size, isPart, getValue, { margin = 2, rest = 0 } = {}) {
   const from = [size, size, size];
   const to = [-1, -1, -1];
-  numbers.forEach((value, index) => {
-    if (value !== number) return;
+  for (let index = 0; index < size ** 3; index += 1) {
+    if (!isPart(index)) continue;
     [Math.floor(index / size / size), Math.floor(index / size) % size, index % size].forEach((position, axis) => {
       from[axis] = Math.min(from[axis], position);
       to[axis] = Math.max(to[axis], position);
     });
-  });
+  }
   if (to[0] < 0) return { values: new Float32Array(0), size: [0, 0, 0], start: [0, 0, 0] };
-  const margin = rounds + 2;
   const start = from.map(value => value - margin);
   const box = to.map((value, axis) => value - from[axis] + 1 + 2 * margin);
-  const values = new Float32Array(box[0] * box[1] * box[2]);
-  for (let i = from[0]; i <= to[0]; i += 1) {
-    for (let j = from[1]; j <= to[1]; j += 1) {
-      for (let k = from[2]; k <= to[2]; k += 1) {
-        if (numbers[(i * size + j) * size + k] !== number) continue;
-        values[((i - start[0]) * box[1] + j - start[1]) * box[2] + k - start[2]] = 1;
+  const values = new Float32Array(box[0] * box[1] * box[2]).fill(rest);
+  for (let i = Math.max(0, start[0]); i < Math.min(size, start[0] + box[0]); i += 1) {
+    for (let j = Math.max(0, start[1]); j < Math.min(size, start[1] + box[1]); j += 1) {
+      for (let k = Math.max(0, start[2]); k < Math.min(size, start[2] + box[2]); k += 1) {
+        values[((i - start[0]) * box[1] + j - start[1]) * box[2] + k - start[2]] = getValue((i * size + j) * size + k);
       }
     }
   }
-  return { values: smoothBox(values, box, rounds), size: box, start };
+  return { values, size: box, start };
+}
+
+/** Bodies with the given numbers as one, with values of 1 inside that fall to 0 outside. */
+export function getBody({ numbers, size }, wanted, rounds) {
+  const isPart = index => wanted.has(numbers[index]);
+  const box = cutBox(size, isPart, index => (isPart(index) ? 1 : 0), { margin: rounds + 2 });
+  return { ...box, values: smoothBox(box.values, box.size, rounds) };
 }
 
 /**
  * How much of what one sees in a direction belongs to each body, from near to far, as if they
- * were colored glass. Returns the share that is covered and calls `add(number, share)` for every step.
+ * were colored glass. Returns the share that is covered. `add(number, share)` is called for every step and
+ * may return how much of its share it takes.
  */
 export function lookThrough(grid, origin, direction, { from, to, density }, add) {
   let clear = 1;
@@ -89,7 +96,7 @@ export function lookThrough(grid, origin, direction, { from, to, density }, add)
     );
     if (!number) continue;
     const share = clear * covering;
-    if (add(number, share) !== false) clear -= share;
+    clear -= add(number, share) ?? share;
   }
   return 1 - clear;
 }

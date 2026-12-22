@@ -1,5 +1,5 @@
 /**
- * @file Shows bodies that fill a part of space, such as seas, continents and gas clouds. Their shapes
+ * @file Shows bodies that fill a part of space, such as gas clouds, seas and continents. Their shapes
  * come from a VolumeGrid around the Sun (see volumeGrid.js).
  */
 import * as THREE from '../../vendor/three.js';
@@ -15,7 +15,7 @@ const surfaces = new WeakMap();
 function getSurface(grid, number, softness) {
   if (!surfaces.has(grid)) surfaces.set(grid, new Map());
   const known = surfaces.get(grid);
-  if (!known.has(number)) known.set(number, buildSurface(getBody(grid, number, softness), softness > 1 ? 0.5 : 0.4));
+  if (!known.has(number)) known.set(number, buildSurface(getBody(grid, new Set([number]), softness), softness > 1 ? 0.5 : 0.4));
   return known.get(number);
 }
 
@@ -40,10 +40,10 @@ export function getReach({ radius }, { minDistance, maxDistance }) {
   return { from: minDistance, to: Math.min(maxDistance, radius + getViewpointPosition().length()) };
 }
 
-/** Paints bodies onto the shared picture of the sky, stronger where more of them lies in one direction. */
+/** Paints bodies { number, color, strength } onto the shared picture of the sky, stronger where more of them lies in one direction. */
 export function paintBodies(skyOverlay, grid, bodies, density, filters) {
   const colors = [];
-  bodies.forEach(({ number, color }) => { colors[number - 1] = hexToUnitRgb(color); });
+  bodies.forEach(({ number, color, strength }) => { colors[number - 1] = { ...hexToUnitRgb(color), strength }; });
   skyOverlay.paintVolume(grid, { ...getReach(grid, filters), origin: getViewpointPosition(), colors, density });
 }
 

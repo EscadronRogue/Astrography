@@ -67,7 +67,9 @@ export function readFilterState(form) {
 
     showPlaces: isOn('enable-places'),
     showPlaceNames: isOn('show-place-names'),
-    showLandmarks: isOn('show-landmarks'),
+    showWater: isOn('show-water'),
+    showLand: isOn('show-land'),
+    showPlaceParts: isOn('show-place-parts'),
     placeOpacity: percent('place-opacity', 60),
 
     selectedDustClouds: data.getAll('dust-clouds'),

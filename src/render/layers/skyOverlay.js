@@ -108,7 +108,7 @@ export class SkyOverlay {
    *
    * @param {Object} grid
    * @param {Object} options.origin - The viewpoint, seen from the Sun.
-   * @param {Array} options.colors - { r, g, b } by number, counted from 1. Bodies without a color are left out.
+   * @param {Array} options.colors - { r, g, b, strength = 1 } by number, counted from 1. Bodies without a color are left out.
    * @param {number} options.from - Shown distances from the viewpoint.
    * @param {number} options.to
    * @param {number} options.density - How much is covered per light-year.
@@ -122,11 +122,12 @@ export class SkyOverlay {
     const sum = [0, 0, 0];
     const add = (number, share) => {
       const color = colors[number - 1];
-      if (!color) return false;
-      sum[0] += color.r * share;
-      sum[1] += color.g * share;
-      sum[2] += color.b * share;
-      return true;
+      if (!color) return 0;
+      const own = share * Math.min(1, color.strength ?? 1);
+      sum[0] += color.r * own;
+      sum[1] += color.g * own;
+      sum[2] += color.b * own;
+      return own;
     };
     for (let row = 0; row < VOLUME_HEIGHT; row += 1) {
       const dec = (0.5 - (row + 0.5) / VOLUME_HEIGHT) * Math.PI;

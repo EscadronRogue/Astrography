@@ -429,3 +429,28 @@ label.filter-item {
   color: var(--fg-muted);
   font-size: 0.85em;
 }
+
+.place-level {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.place-level .place-level {
+  margin-left: 11px;
+  padding-left: 7px;
+  border-left: 1px solid rgba(141, 153, 181, 0.28);
+}
+
+#place-list > .place-level > li + li {
+  margin-top: 8px;
+}
+
+#place-list > .place-level > li > .place-button .place-name {
+  font-weight: 600;
+}
+
+#place-list .place-button[aria-pressed="true"] {
+  background: rgba(240, 180, 80, 0.18);
+  box-shadow: inset 0 0 0 1px rgba(240, 180, 80, 0.55);
+}

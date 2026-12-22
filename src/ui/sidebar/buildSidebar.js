@@ -113,9 +113,18 @@ function buildDustCloudList() {
   };
 }
 
-/** The list of all seas, continents and landmarks. A click on one shows it on the maps. */
+/**
+ * The seas and continents with their parts, as a tree. A click on one lights it up on the maps, another
+ * click or a reset shows all alike again.
+ *
+ * @param {Function} onSelect - (name or null)
+ * @returns {Function} (name or null) => marks the place that is lit up.
+ */
 export function buildPlaceList(places, onSelect) {
-  document.getElementById('place-list').replaceChildren(...places.map(place => {
+  const container = document.getElementById('place-list');
+  const buttons = new Map();
+  const isPressed = button => button.getAttribute('aria-pressed') === 'true';
+  const createButton = place => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'place-button';
@@ -129,9 +138,33 @@ export function buildPlaceList(places, onSelect) {
     text.className = 'place-text';
     text.textContent = describePlace(place);
     button.append(swatch, name, text);
-    button.addEventListener('click', () => onSelect(place));
+    button.setAttribute('aria-pressed', 'false');
+    button.addEventListener('click', () => onSelect(isPressed(button) ? null : place.name));
+    buttons.set(place.name, button);
     return button;
-  }));
+  };
+  const createLevel = parent => {
+    const list = document.createElement('ul');
+    list.className = 'place-level';
+    places.filter(place => place.parent === parent).forEach(place => {
+      const item = document.createElement('li');
+      item.append(createButton(place));
+      if (places.some(other => other.parent === place.name)) item.append(createLevel(place.name));
+      list.append(item);
+    });
+    return list;
+  };
+  container.replaceChildren(createLevel(null));
+  document.getElementById('reset-filters').addEventListener('click', () => {
+    if ([...buttons.values()].some(isPressed)) onSelect(null);
+  });
+
+  /** Shows which place is lit up on the maps. */
+  return selected => buttons.forEach((button, name) => {
+    const isNew = name === selected && !isPressed(button);
+    button.setAttribute('aria-pressed', String(name === selected));
+    if (isNew) button.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 function setNote(element, text) {

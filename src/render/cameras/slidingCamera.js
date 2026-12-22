@@ -90,9 +90,9 @@ export class SlidingCamera extends MapCamera {
     this.setView(0, 0, 1);
   }
 
-  /** Brings a star to the middle of the view. */
-  focus({ x, y }) {
-    this.setView(x, y, Math.max(this.camera.zoom, FOCUS_ZOOM), { byUser: true });
+  /** Brings something to the middle of the view, at least as close as `zoom`. */
+  focus({ x, y }, zoom = FOCUS_ZOOM) {
+    this.setView(x, y, Math.max(this.camera.zoom, zoom), { byUser: true });
   }
 
   /** Moves the map by pixels, so that what is under the pointer stays there. */

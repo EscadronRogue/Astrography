@@ -175,12 +175,15 @@ const TESTS = {
         const map = user.get('map3D');
         await map.scrollIntoViewIfNeeded();
         const before = await map.screenshot();
-        await user.page.getByRole('button', { name: /^Boötes Ocean/ }).click();
-        await user.page.waitForTimeout(500);
+        const button = user.page.getByRole('button', { name: /^Perseus Sea/ });
+        await user.settle(() => button.click());
+        assert(await button.getAttribute('aria-pressed') === 'true', 'The list does not show what is selected');
         await map.scrollIntoViewIfNeeded();
         assert(!before.equals(await map.screenshot()), 'The 3D map did not move');
         await user.checkMaps();
         await user.screenshot('places');
+        await user.settle(() => button.click());
+        assert(await button.getAttribute('aria-pressed') === 'false', 'The sea is still selected');
       },
       async 'finds a star and looks at the sky from there'(user) {
         await user.get('star-search-input').fill('gliese581');
