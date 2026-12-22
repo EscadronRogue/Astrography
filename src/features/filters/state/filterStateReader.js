@@ -27,6 +27,8 @@ export function readFilterState(form) {
   return {
     minDistance: distances[0],
     maxDistance: distances[1],
+    /** Years from now. */
+    time: number('time'),
     basePlane: choice('base-plane'),
     showGrid: isOn('show-grid'),
     showLegend: isOn('show-legend'),
@@ -95,7 +97,8 @@ export function readFilterState(form) {
     showEmpires: isOn('show-empires'),
     empireOpacity: percent('empire-opacity'),
 
-    selectedDustClouds: data.getAll('dust-clouds'),
+    // Nobody knows how they move.
+    selectedDustClouds: number('time') ? [] : data.getAll('dust-clouds'),
     showCloudNames: isOn('show-cloud-names'),
     showSightLines: isOn('show-sight-lines'),
     cloudOpacity: percent('cloud-opacity'),

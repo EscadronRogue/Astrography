@@ -6,6 +6,7 @@ import { hiddenNames, hiddenStars } from '../../features/filters/logic/starVisib
 import { LOCAL_CLOUD } from '../../features/clouds/cloudModel.js';
 import { describePlace } from '../../features/places/placeData.js';
 import { CATALOGUE_COMPLETE_LIMIT_LY, DUST_CLOUDS } from '../../shared/constants.js';
+import { formatTime } from '../../shared/starMotion.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
 import { addTerm } from '../tips.js';
 import { createButton, createCheck, createElement, createSwatch } from './controls.js';
@@ -42,7 +43,7 @@ function buildDustCloudList() {
   const readings = new Map();
   // Called as on the maps.
   DUST_CLOUDS.forEach(({ name, latin, file, color }) => {
-    const row = createCheck({ id: `dust-cloud-${name.replace(/\s+/g, '-').toLowerCase()}`, name: 'dust-clouds', value: file, label: latin });
+    const row = createCheck({ id: `dust-cloud-${name.replace(/\s+/g, '-').toLowerCase()}`, name: 'dust-clouds', value: file, label: latin, only: 'today' });
     row.querySelector('input').after(createSwatch(color));
     const reading = createElement('span', { className: 'reading' });
     readings.set(file, reading);
@@ -65,11 +66,11 @@ function buildDustCloudList() {
  * click or a reset shows all alike again.
  *
  * @param {Function} onSelect - (name or null)
- * @returns {Function} (name or null) => marks the place that is lit up.
  */
-export function buildPlaceList(places, onSelect) {
+export function createPlaceList(onSelect) {
   const container = document.getElementById('place-list');
   const buttons = new Map();
+  let places = [];
   const isPressed = button => button.getAttribute('aria-pressed') === 'true';
   const createRow = place => {
     const button = createButton(place.name, () => onSelect(isPressed(button) ? null : place.name), {
@@ -89,17 +90,25 @@ export function buildPlaceList(places, onSelect) {
     });
     return list;
   };
-  container.replaceChildren(createLevel(null));
   document.getElementById('reset-filters').addEventListener('click', () => {
     if ([...buttons.values()].some(isPressed)) onSelect(null);
   });
 
-  /** Shows which place is lit up on the maps. */
-  return selected => buttons.forEach((button, name) => {
-    const isNew = name === selected && !isPressed(button);
-    button.setAttribute('aria-pressed', String(name === selected));
-    if (isNew) button.scrollIntoView({ block: 'nearest' });
-  });
+  return {
+    /** Shows the places of the landscape that is on the maps, if there is one, and which of them is lit up. */
+    update(shown, selected) {
+      if (shown && shown !== places) {
+        places = shown;
+        buttons.clear();
+        container.replaceChildren(createLevel(null));
+      }
+      buttons.forEach((button, name) => {
+        const isNew = name === selected && !isPressed(button);
+        button.setAttribute('aria-pressed', String(name === selected));
+        if (isNew) button.scrollIntoView({ block: 'nearest' });
+      });
+    }
+  };
 }
 
 function setNote(element, text) {
@@ -108,7 +117,8 @@ function setNote(element, text) {
 }
 
 /** Says when a setting cannot do what its number suggests. */
-function updateNotes({ filters, overlays }) {
+function updateNotes({ filters, overlays, lost }) {
+  setNote(document.getElementById('time-note'), lost ? `At least ${lost} ${lost === 1 ? 'star is' : 'stars are'} missing, because nobody knows how they move.` : '');
   const farthest = getViewpointPosition().length() + filters.maxDistance;
   setNote(document.getElementById('distance-note'), farthest > CATALOGUE_COMPLETE_LIMIT_LY
     ? `Most stars beyond ${CATALOGUE_COMPLETE_LIMIT_LY} LY from the Sun are missing.`
@@ -127,6 +137,7 @@ function updateNotes({ filters, overlays }) {
 
 /** What the most important settings are, to be read while their panels are closed. */
 function updateReadings({ filters, stars }) {
+  document.getElementById('panel-time-reading').textContent = formatTime(filters.time);
   document.getElementById('panel-distance-reading').textContent = `${filters.minDistance}–${filters.maxDistance} LY`;
   document.getElementById('panel-classes-reading').textContent = stars.length.toLocaleString('en');
 }
@@ -164,11 +175,16 @@ export async function buildSidebar() {
 
   return {
     sync: syncPanels,
+    /** Says that the maps take a moment to change. */
+    showWaiting: isWaiting => {
+      if (isWaiting) setNote(document.getElementById('time-note'), 'Finding the seas and continents…');
+      document.getElementById('panel-time').setAttribute('aria-busy', String(isWaiting));
+    },
     /** After a filter run: star counts, distances of the clouds and notes. */
-    update({ filters, candidates, stars, cloudMap, overlays }) {
+    update({ filters, candidates, stars, cloudMap, overlays, lost }) {
       classControls.update(candidates);
       updateClouds(cloudMap);
-      updateNotes({ filters, overlays });
+      updateNotes({ filters, overlays, lost });
       updateReadings({ filters, stars });
     }
   };

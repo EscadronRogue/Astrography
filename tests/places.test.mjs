@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions.mjs';
 import { PLACE_FILTERS, createRandom, findStar, loadCatalogue, readJson, readText } from './support.mjs';
 import { buildPlaces } from '../scripts/buildPlaces.mjs';
-import { MAP_RADIUS, findPlaces } from '../scripts/findPlaces.mjs';
+import { MAP_RADIUS, findPlaces } from '../src/features/places/findPlaces.js';
 import { LOCAL_CLOUD } from '../src/features/clouds/cloudModel.js';
 import { buildSightLines, getCloudLabels } from '../src/features/clouds/cloudOverlay.js';
 import { createCloudMap } from '../src/features/clouds/cloudStars.js';
@@ -24,7 +24,7 @@ import { SPACE } from '../src/render/projections/space.js';
 import { cartesianToDirection } from '../src/shared/celestialFrame.js';
 import { DUST_CLOUDS } from '../src/shared/constants.js';
 import { getKnownDensity } from '../src/shared/knownDensity.js';
-import { getGenitive } from '../scripts/latin.mjs';
+import { getGenitive } from '../src/shared/latin.js';
 import { createVolumeGrid, getBody, getBodyNumber, lookThrough } from '../src/shared/volumeGrid.js';
 import * as THREE from '../src/vendor/three.js';
 
@@ -129,11 +129,11 @@ test('an empty bubble is water and a cluster is land', () => {
     const distance = Math.hypot(x, y, z);
     if (distance > 50 || random() > getKnownDensity(distance) / getKnownDensity(0)) continue;
     if (Math.hypot(x - hole.x, y - hole.y, z - hole.z) < 9) continue;
-    systems.push({ name: `Alpha ${systems.length}`, x, y, z, distance, magnitude: 9 });
+    systems.push({ name: `Alpha ${systems.length}`, x, y, z, distance, space: 1 / getKnownDensity(distance), magnitude: 9 });
   }
   for (let index = 0; index < 25; index += 1) {
     const [x, y, z] = ['x', 'y', 'z'].map(axis => cluster[axis] + (random() - 0.5) * 8);
-    systems.push({ name: `Member ${index}`, x, y, z, distance: Math.hypot(x, y, z), magnitude: index ? 5 : 1 });
+    systems.push({ name: `Member ${index}`, x, y, z, distance: Math.hypot(x, y, z), space: 1 / getKnownDensity(0), magnitude: index ? 5 : 1 });
   }
   const { places: found } = findPlaces(systems, ({ x }) => (x > 0 ? 'Leo' : 'Virgo'));
   const isAt = (place, { x, y, z }) => place.anchors.some(([a, b, c]) => Math.hypot(a - x, b - y, c - z) < 5);

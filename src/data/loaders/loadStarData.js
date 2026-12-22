@@ -95,7 +95,9 @@ export function normalizeStarRecord(source) {
     absoluteMagnitude: normalizeNumber(raw.absoluteMagnitude ?? raw.Absolute_magnitude),
     parallaxMas: normalizeNumber(raw.parallaxMas ?? raw.Parallax) || undefined,
     Catalog_link: raw.Catalog_link,
-    designations: normalizeDesignations([...(raw.designations ?? raw['Other designations'] ?? []), sourceName], [name, system])
+    designations: normalizeDesignations([...(raw.designations ?? raw['Other designations'] ?? []), sourceName], [name, system]),
+    // See starMotion.js.
+    motion: Array.isArray(raw.motion) && raw.motion.length >= 2 && raw.motion.every(Number.isFinite) ? raw.motion : undefined
   });
 }
 

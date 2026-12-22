@@ -23,7 +23,7 @@ const GENITIVES = Object.freeze({
   'Ursa Major': 'Ursae Majoris', 'Ursa Minor': 'Ursae Minoris', Vela: 'Velorum', Virgo: 'Virginis', Volans: 'Volantis',
   Vulpecula: 'Vulpeculae',
   // Stars with a Latin name. "Tau Ceti" and "61 Cygni" are genitives already, and names of catalogues do not change.
-  Sirius: 'Sirii', Procyon: 'Procyonis', Vega: 'Vegae', Capella: 'Capellae', Arcturus: 'Arcturi', Regulus: 'Reguli'
+  Sol: 'Solis', Sirius: 'Sirii', Procyon: 'Procyonis', Vega: 'Vegae', Capella: 'Capellae', Arcturus: 'Arcturi', Regulus: 'Reguli'
 });
 
 /** "Persei" for Perseus. Names without a genitive stay as they are, like "Mons Hadley" on the Moon. */

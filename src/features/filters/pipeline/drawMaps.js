@@ -8,6 +8,7 @@ import { CUT_DIRECTION } from '../../../render/cameras/turningCamera.js';
 import { createLineLayer } from '../../../render/layers/lineLayer.js';
 import { SkyOverlay } from '../../../render/layers/skyOverlay.js';
 import { PointIndex } from '../../../shared/pointIndex.js';
+import { hasPlace } from '../../../shared/starMotion.js';
 import { getFrameKey, getViewpointPosition, isDefaultViewpoint } from '../../../shared/viewpoint.js';
 import { buildCloudVolumes, buildSightLines, getCloudLabels, paintClouds } from '../../clouds/cloudOverlay.js';
 import { buildConnectionLayer, getConnectionSignature } from '../../connections/connectionLayer.js';
@@ -84,7 +85,7 @@ export function getOverlays({ filters, allStars }) {
   // Every star of the catalogue counts, also those outside the shown range or hidden by a setting:
   // a place next to a star that is not drawn is neither empty nor isolated.
   const getStarIndex = () => remember('star-index', getFrameKey(), () => (
-    new PointIndex(allStars.map(star => star.truePosition), TYPICAL_STAR_SPACING)
+    new PointIndex(allStars.filter(hasPlace).map(star => star.truePosition), TYPICAL_STAR_SPACING)
   ));
 
   if (filters.enableDensityFilter) {

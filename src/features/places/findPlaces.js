@@ -8,17 +8,21 @@
  * emptiest points of an ocean, highlands around the most crowded points of a continent, straits and
  * isthmuses where a body is narrow, and at the extremes deeps and mountains.
  */
-import { getGenitive } from './latin.mjs';
-import { getKnownDensity } from '../src/shared/knownDensity.js';
+import { directionToCartesian } from '../../shared/celestialFrame.js';
+import { getKnownDensity } from '../../shared/knownDensity.js';
+import { getGenitive } from '../../shared/latin.js';
+import { getPlaceAt } from '../../shared/starMotion.js';
+import { getStarSystemName } from '../../shared/starUtils.js';
 
 const CELL = 1;
-/** Light-years around the Sun that are mapped, and that count as surroundings. */
+/** Light-years around the Sun that are mapped. */
 export const MAP_RADIUS = 20;
-const SURROUNDINGS = 50;
 /** Densities are given a little farther out, so that shapes can be drawn smoothly up to the edge. */
 const GRID_RADIUS = MAP_RADIUS + 2;
 /** Width of the smoothing. Systems are about 7 LY apart. */
 const SMOOTHING = 3;
+/** Light-years at which a system hardly counts any more. */
+const REACH = 4 * SMOOTHING;
 /** Densities, compared with the average, below which space is water and above which it is land. */
 const SEA_LEVEL = 0.7;
 const LAND_LEVEL = 1.35;
@@ -55,7 +59,57 @@ const MEMORABLE = /^(?!Gaia|Gliese)(\d+ )?[A-Z][a-z]+(?!.*J\d{4})/;
 /** 61 Cygni was the first star whose distance was measured, so it takes precedence over brighter ones. */
 const NAMESAKES = Object.freeze(['61 Cygni']);
 
-const getDistance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+/** The space that systems within the map stand for together. */
+const getMappedSpace = systems => systems.filter(({ distance }) => distance < MAP_RADIUS).reduce((sum, { space }) => sum + space, 0);
+
+/**
+ * One entry for every star system, with the brightest of its stars, as { name, x, y, z, distance, space, magnitude }.
+ * `space` is how many cubic light-years there are for each known system where it is today: the faintest systems far away
+ * have not been found yet, so those that are known stand for them, wherever they go.
+ */
+function listSystems(stars, years) {
+  const systems = new Map();
+  stars.forEach(star => {
+    const name = getStarSystemName(star);
+    const today = getPlaceAt(star, 0);
+    const magnitude = today.magnitude ?? Infinity;
+    if (years && !star.motion && today.distance > 0) return;
+    if (systems.has(name) && systems.get(name).magnitude <= magnitude) return;
+    const { ra, dec, distance } = getPlaceAt(star, years);
+    systems.set(name, { name, ...directionToCartesian(ra, dec, distance), distance, space: 1 / getKnownDensity(today.distance), magnitude });
+  });
+  return [...systems.values()];
+}
+
+/**
+ * The systems as they are some years from now. Of some nobody knows how they move, and others that come near are not in
+ * the catalogue. So that this does not look like water, the rest stands for them too: on average, space is as full as today.
+ */
+export function getSystems(stars, years = 0) {
+  const systems = listSystems(stars, years);
+  if (!years) return systems;
+  const share = getMappedSpace(listSystems(stars, 0)) / getMappedSpace(systems);
+  return systems.map(system => ({ ...system, space: system.space * share }));
+}
+
+/** The directions of all stars today, with their constellations. */
+export const getConstellationDirections = stars => stars.map(star => ({ star, today: getPlaceAt(star, 0) }))
+  .filter(({ star, today }) => star.constellation && today.distance > 0)
+  .map(({ star, today: { ra, dec } }) => ({ ...directionToCartesian(ra, dec), name: star.constellation }));
+
+/** Finds the constellation in a direction ({ x, y, z }): that of the star next to it on the sky. */
+export const createConstellationFinder = directions => ({ x, y, z }) => {
+  let best = null;
+  let closest = -Infinity;
+  directions.forEach(direction => {
+    const cosine = direction.x * x + direction.y * y + direction.z * z;
+    if (cosine > closest) [closest, best] = [cosine, direction];
+  });
+  return best.name;
+};
+
+/** Not Math.hypot(), which takes many times as long. */
+const getDistance = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2);
 
 function createGrid() {
   const size = 2 * GRID_RADIUS / CELL + 1;
@@ -94,13 +148,18 @@ function createGrid() {
 function getDensities(cells, systems) {
   const scale = 1 / (2 * Math.PI * SMOOTHING ** 2) ** 1.5;
   const known = systems
-    .filter(({ distance }) => distance < SURROUNDINGS)
-    .map(({ x, y, z, distance }) => ({ x, y, z, weight: scale / getKnownDensity(distance) }));
+    .filter(({ distance }) => distance < GRID_RADIUS + REACH)
+    .map(({ x, y, z, space }) => ({ x, y, z, weight: scale * space }));
   return Float64Array.from(cells, cell => {
     let sum = 0;
     for (const { x, y, z, weight } of known) {
-      const squared = (x - cell.x) ** 2 + (y - cell.y) ** 2 + (z - cell.z) ** 2;
-      if (squared < 16 * SMOOTHING ** 2) sum += weight * Math.exp(-squared / (2 * SMOOTHING ** 2));
+      const right = x - cell.x;
+      const up = y - cell.y;
+      const back = z - cell.z;
+      // Most are too far away in one direction already.
+      if (right > REACH || right < -REACH || up > REACH || up < -REACH || back > REACH || back < -REACH) continue;
+      const squared = right * right + up * up + back * back;
+      if (squared < REACH ** 2) sum += weight * Math.exp(-squared / (2 * SMOOTHING ** 2));
     }
     return sum;
   });
@@ -178,17 +237,18 @@ function getAnchors(region, members, cells, neighbours, count = 20) {
   const middle = ['x', 'y', 'z'].map(axis => region.reduce((sum, index) => sum + cells[index][axis], 0) / region.length);
   const center = { x: middle[0], y: middle[1], z: middle[2] };
   const chosen = [];
+  const inside = region.map(index => Math.min(depth.get(index), 3) * 3);
+  /** How far every cell is from those that were chosen. */
+  const apart = new Float64Array(region.length).fill(9);
   while (chosen.length < Math.min(count, region.length)) {
-    let best = null;
-    region.forEach(index => {
-      const apart = chosen.length
-        ? Math.min(...chosen.map(other => getDistance(cells[index], cells[other])), 9)
-        : -getDistance(cells[index], center);
-      const score = Math.min(depth.get(index), 3) * 3 + apart;
-      if (!best || score > best.score) best = { index, score };
+    let [best, highest] = [null, -Infinity];
+    region.forEach((index, position) => {
+      const score = inside[position] + (chosen.length ? apart[position] : -getDistance(cells[index], center));
+      if (score > highest) [best, highest] = [index, score];
     });
-    if (chosen.includes(best.index)) break;
-    chosen.push(best.index);
+    if (chosen.includes(best)) break;
+    chosen.push(best);
+    region.forEach((index, position) => { apart[position] = Math.min(apart[position], getDistance(cells[index], cells[best])); });
   }
   return chosen
     .sort((left, right) => getDistance(cells[left], center) - getDistance(cells[right], center))
@@ -239,7 +299,7 @@ function encodeCells(size, cells, owners) {
 /** Densities as one byte per cell on a logarithmic scale, see decodeDensity() in placeData.js. */
 function encodeDensities(densities) {
   const bytes = Uint8Array.from(densities, density => Math.max(0, Math.min(255, Math.round((Math.log(Math.max(density, 1e-3)) + 4) * 45))));
-  return Buffer.from(bytes).toString('base64');
+  return btoa(Array.from(bytes, byte => String.fromCharCode(byte)).join(''));
 }
 
 /** What the places are called in Latin, before the name of a constellation or star: "Mare Persei". */
@@ -262,8 +322,8 @@ const KINDS = Object.freeze({
 });
 
 /**
- * @param {Object[]} systems - { name, x, y, z, distance, magnitude } of the brightest star of every system, seen from the Sun.
- * @param {Function} getConstellation - ({ x, y, z }) → name of the constellation in that direction.
+ * @param {Object[]} systems - From getSystems().
+ * @param {Function} getConstellation - From createConstellationFinder().
  */
 export function findPlaces(systems, getConstellation) {
   const { cells, neighbours, touching, size } = createGrid();

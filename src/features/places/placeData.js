@@ -1,10 +1,13 @@
 /**
  * @file The landscape around the Sun: seas with few star systems, continents with many, shallow water and
- * coasts in between, and the parts of all of them. scripts/findPlaces.mjs finds them in the catalogue.
+ * coasts in between, and the parts of all of them. findPlaces.js finds them: those of today are in a file, and those of
+ * other years are found when they are shown.
  */
 import { fetchWithTimeout } from '../../data/fetchWithTimeout.js';
 import { fromEquatorFrame, getBase, toEquatorFrame } from '../../shared/celestialFrame.js';
+import { getTime } from '../../shared/starMotion.js';
 import { getBodyNumber } from '../../shared/volumeGrid.js';
+import { getConstellationDirections, getSystems } from './findPlaces.js';
 
 const FILE = 'data/places.json';
 
@@ -66,8 +69,14 @@ function mixColors(color, other, share) {
   return `#${from.map((channel, index) => Math.round(channel + (to[index] - channel) * share).toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** The map for every base plane that was used. That of the equator is the one in the file, and all others are made from it. */
-const maps = new Map();
+/** Landscapes that are kept, apart from that of today. */
+const MAX_KEPT = 12;
+
+/**
+ * The landscape of every year that was shown, as its map for every base plane that was used. That of the equator is the
+ * one that was found, and all others are made from it.
+ */
+const landscapes = new Map();
 
 /** Turns "count×number" pairs into the number of the place of every cell, 0 for open space. */
 export function decodeCells(text, size) {
@@ -167,11 +176,8 @@ function turnMap(original) {
   return map;
 }
 
-/** @returns {Promise<Object[]>} The places. Every one comes after the one it is a part of. */
-export async function loadPlaces() {
-  const response = await fetchWithTimeout(FILE);
-  if (!response.ok) throw new Error(`Failed to load ${FILE}: ${response.status}`);
-  const { cells, densities, places, ...data } = await response.json();
+/** Prepares what findPlaces() found. Every place comes after the one it is a part of. */
+function addLandscape(years, { cells, densities, places, ...data }) {
   const map = {
     ...data,
     numbers: decodeCells(cells, data.size),
@@ -192,16 +198,48 @@ export async function loadPlaces() {
     }
   });
   measureHeights(map);
-  maps.clear();
-  maps.set('equator', map);
+  landscapes.set(years, new Map([['equator', map]]));
+  const kept = [...landscapes.keys()].filter(year => year !== 0);
+  if (kept.length > MAX_KEPT) landscapes.delete(kept[0]);
   return map.places;
 }
 
+/** Loads the landscape of today. @returns {Promise<Object[]>} The places. */
+export async function loadPlaces() {
+  const response = await fetchWithTimeout(FILE);
+  if (!response.ok) throw new Error(`Failed to load ${FILE}: ${response.status}`);
+  return addLandscape(0, await response.json());
+}
+
+const find = (stars, years) => new Promise((resolve, reject) => {
+  const worker = new Worker(new URL('./placeWorker.js', import.meta.url), { type: 'module' });
+  const finish = (settle, value) => {
+    worker.terminate();
+    settle(value);
+  };
+  worker.addEventListener('message', ({ data: { landscape, error } }) => (landscape ? finish(resolve, landscape) : finish(reject, new Error(error))));
+  worker.addEventListener('error', ({ message }) => finish(reject, new Error(message || 'The worker did not start.')));
+  worker.postMessage({ systems: getSystems(stars, years), directions: getConstellationDirections(stars) });
+});
+
+/** Whether the landscape of a year can be shown at once. */
+export const hasLandscape = years => landscapes.has(years);
+
+/** Finds the landscape of a year, which takes about a second. */
+export async function prepareLandscape(stars, years) {
+  if (hasLandscape(years)) return;
+  addLandscape(years, await find(stars, years));
+}
+
+/** What tells the shown landscape apart from others. */
+export const getLandscapeKey = () => `${getBase()}|${getTime()}`;
+
 /** The places and the VolumeGrid of the smallest ones at every point, or null while there is none. */
 export function getPlaceMap() {
+  const maps = landscapes.get(getTime());
   const base = getBase();
-  if (!maps.has(base) && maps.has('equator')) maps.set(base, turnMap(maps.get('equator')));
-  return maps.get(base) ?? null;
+  if (maps && !maps.has(base)) maps.set(base, turnMap(maps.get('equator')));
+  return maps?.get(base) ?? null;
 }
 
 /** A place and everything it is a part of, the smallest first. */
@@ -218,7 +256,7 @@ export function getPlaceNumbers(place, map = getPlaceMap()) {
 /** The smallest place a star lies in, or null. */
 export function getPlaceOfStar(star) {
   // In the map of the file, so that it does not depend on the base plane.
-  const map = maps.get('equator');
+  const map = landscapes.get(getTime())?.get('equator');
   if (!map || !star.helioPosition) return null;
   const { x, y, z } = toEquatorFrame(star.helioPosition);
   return getPlaceMap().places[getBodyNumber(map, x, y, z) - 1] ?? null;

@@ -130,6 +130,27 @@ const TESTS = {
         await user.screenshot('galaxy');
         await user.settle(() => user.page.getByRole('radio', { name: 'Equator' }).click());
       },
+      async 'lets the stars drift through time'(user) {
+        await user.openPanel('panel-time');
+        const map = user.get('map3D');
+        const before = await map.screenshot();
+        await user.settle(() => user.setNumber('time-number', 20000));
+        assert(/in 20,000 years/.test(await user.get('star-count').innerText()), 'It does not say which year it is');
+        assert(!before.equals(await map.screenshot()), 'The stars did not move');
+        assert(await user.page.getByRole('switch', { name: 'Gas Clouds' }).isDisabled(), 'Clouds cannot be known then');
+        // Another year has other seas.
+        await user.openPanel('panel-places');
+        const list = user.get('place-list');
+        const today = await list.innerText();
+        await user.settle(() => user.page.getByRole('switch', { name: 'Seas and Continents' }).click());
+        assert(await list.innerText() !== today, 'The seas are still those of today');
+        await user.checkMaps();
+        await user.screenshot('time');
+        await user.settle(() => user.page.getByRole('switch', { name: 'Seas and Continents' }).click());
+        await user.settle(() => user.setNumber('time-number', 0));
+        assert(await list.innerText() === today, 'The seas of today are not back');
+        assert(!/\d years/.test(await user.get('star-count').innerText()), 'Not back today');
+      },
       async 'moves the sky map past its edge'(user) {
         const { page } = user;
         const map = user.get('uvMap');

@@ -8,15 +8,16 @@ import { hideProgress, setProgress, showStartError } from './loadingProgress.js'
 import { MapView } from './mapView.js';
 import { setupMapToggles } from './projectionVisibility.js';
 import { createRenderRequester } from './renderFrame.js';
+import { updateAvailability } from './availability.js';
 import { revealStar, unhideStar } from './revealStar.js';
 import { loadSettings, saveSettings } from './savedSettings.js';
 import { createSharedMap } from './sharedMap.js';
 import { projectStars } from './starPreprocessor.js';
-import { updateViewpointControls } from './viewpointControls.js';
 import { loadStarData } from '../data/loaders/loadStarData.js';
 import { loadConstellationData } from '../features/constellations/constellationDataService.js';
 import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipeline.js';
 import { ZONE_SETTINGS, getPlaceMap, getPlacePoint, getZone, loadPlaces } from '../features/places/placeData.js';
+import { getSelectedPlace } from '../features/places/placeLayer.js';
 import { loadEmblems } from '../features/empires/emblems.js';
 import { assignSystem, createEmpire, getActiveEmpire, getEmpireOf, loadEmpires, onEmpiresChange } from '../features/empires/empireStore.js';
 import { setTerritoryStars } from '../features/territories/territoryData.js';
@@ -30,10 +31,11 @@ import { endPerformanceMeasure, startPerformanceMeasure } from '../shared/perfor
 import { scheduleAfterPaint, setRenderRequester } from '../shared/renderScheduler.js';
 import { getStarId, getStarSystemName } from '../shared/starUtils.js';
 import { notify, notifyError } from '../shared/userNotifications.js';
-import { getBase, setBase } from '../shared/celestialFrame.js';
+import { setBase } from '../shared/celestialFrame.js';
+import { formatTime, getTime, hasPlace, setTime } from '../shared/starMotion.js';
 import { getViewpointPosition, getViewpointStarId, setViewpointStar } from '../shared/viewpoint.js';
 import { setupMapTools } from '../ui/mapTools.js';
-import { buildPlaceList, buildSidebar } from '../ui/sidebar/buildSidebar.js';
+import { buildSidebar, createPlaceList } from '../ui/sidebar/buildSidebar.js';
 import { setupHistoryButtons } from '../ui/historyButtons.js';
 import { setupPresets } from '../ui/presetPanel.js';
 import { setupShareMenu, setupSharedBanner } from '../ui/shareMenu.js';
@@ -63,7 +65,7 @@ async function loadMapFonts() {
 function updateStarCount({ filters, stars }) {
   const range = filters.minDistance > 0 ? `${filters.minDistance} to ${filters.maxDistance} light-years away` : `within ${filters.maxDistance} light-years`;
   const place = document.createElement('span');
-  place.textContent = ` ${range}`;
+  place.textContent = ` ${range}${filters.time ? `, ${formatTime(filters.time)}` : ''}`;
   document.getElementById('star-count').replaceChildren(`${stars.length.toLocaleString('en')} ${stars.length === 1 ? 'star' : 'stars'}`, place);
 }
 
@@ -113,29 +115,37 @@ function createContext(form, maps, sidebar, requestRender, history) {
     onFiltersApplied(result) {
       sidebar.update(result);
       updateStarCount(result);
-      ctx.markPlace?.(state.selectedPlace);
+      if (state.selectedPlace && getPlaceMap() && !getSelectedPlace(state)) state.selectedPlace = null;
+      ctx.updatePlaces?.();
       ctx.route?.update(result.route);
       Object.values(maps).forEach(map => showCard(ctx, map));
       // The card of a star that is no longer on the maps would point at nothing.
       if (state.selectedStarData && !result.stars.includes(state.selectedStarData)) selectStar(ctx, null);
     },
 
-    /** Lays all maps on another base plane. The sky maps keep looking at the same part of the sky. */
-    changeBase(name) {
-      if (name === getBase()) return;
+    /** Lays all maps on another base plane, or shows another year. The sky maps keep looking at the same part of the sky. */
+    changeFrame({ basePlane, time }) {
       const middles = Object.values(maps).map(map => map.getMiddle());
-      if (!setBase(name)) return;
+      const [isTurned, isOtherYear] = [setBase(basePlane), setTime(time)];
+      if (!isTurned && !isOtherYear) return;
       projectStars(state.cachedStars);
-      setTerritoryStars(state.cachedStars);
-      Object.values(maps).forEach((map, index) => map.setMiddle(middles[index]));
+      setTerritoryStars(state.cachedStars.filter(hasPlace));
+      if (isTurned) Object.values(maps).forEach((map, index) => map.setMiddle(middles[index]));
+      if (isOtherYear) {
+        updateAvailability(state.viewpointStar, time);
+        sidebar.sync();
+      }
     },
+
+    showWaiting: sidebar.showWaiting,
 
     /** Moves the origin of all maps to a star, or back to the Sun with null. */
     async changeViewpoint(star) {
       setViewpointStar(star);
       state.viewpointStar = star;
       projectStars(state.cachedStars);
-      updateViewpointControls(star);
+      updateAvailability(star, getTime());
+      sidebar.sync();
       selectStar(ctx, null);
       // The old view looked at something that is somewhere else now.
       Object.values(maps).forEach(map => map.view.reset());
@@ -321,7 +331,9 @@ export async function bootstrapApp() {
     ctx.selectPlace = (name, clickedMap) => (
       selectPlace(ctx, mapList, getPlaceMap()?.places.find(place => place.name === name) ?? null, clickedMap)
     );
-    ctx.markPlace = buildPlaceList(places, ctx.selectPlace);
+    const placeList = createPlaceList(ctx.selectPlace);
+    ctx.updatePlaces = () => placeList.update(getPlaceMap()?.places, state.selectedPlace);
+    ctx.updatePlaces();
     setupEmpires(ctx);
     onEmpiresChange(() => history.record('empires'));
     setupHistoryButtons(history);

@@ -35,8 +35,8 @@ function createInput(type, attributes) {
 
 const createLabel = (text, term) => addTerm(createElement('span', { className: 'control-label', textContent: text }), term);
 
-export function createCheck({ id, name, value, label, isOn = false, term, isSunOnly = false }) {
-  const input = createInput('checkbox', { id, name, value, checked: isOn, 'data-sun-only': isSunOnly });
+export function createCheck({ id, name, value, label, isOn = false, term, only }) {
+  const input = createInput('checkbox', { id, name, value, checked: isOn, 'data-only': only });
   return createElement('label', { className: 'control check' }, input, createLabel(label, term));
 }
 

@@ -1,6 +1,7 @@
 /**
  * @file Calculates where every star is on each map, as seen from the current viewpoint.
  */
+import { moveStar } from '../shared/starMotion.js';
 import { getPositionFromSun } from '../shared/starUtils.js';
 import { radToSphere } from '../shared/geometryUtils.js';
 import { getStarEquirectangularPosition } from '../shared/uvUtils.js';
@@ -14,12 +15,15 @@ import {
 } from '../shared/viewpoint.js';
 import { endPerformanceMeasure, startPerformanceMeasure } from '../shared/performanceMetrics.js';
 
-/** Call once after loading and again after every change of the viewpoint or the base plane. */
+/** Call once after loading and again after every change of the viewpoint, the base plane or the shown year. */
 export function projectStars(stars) {
   const timer = startPerformanceMeasure('data.projectStars', { stars: stars.length });
   const atSun = isDefaultViewpoint();
   // Seen from the Sun. Everything else follows from it.
-  stars.forEach(star => { star.helioPosition = getPositionFromSun(star); });
+  stars.forEach(star => {
+    moveStar(star);
+    star.helioPosition = getPositionFromSun(star);
+  });
   refreshViewpoint();
   stars.forEach(star => {
     star.truePosition = getViewpointRelativePosition(star);

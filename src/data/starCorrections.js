@@ -48,6 +48,7 @@ const CONSTELLATION_BY_STAR = Object.freeze({
   'HD 187748': 'Cygnus',
   'G 203-71': 'Draco',
   // Worked out by the source from a wrong position, see below
+  'HD 88955': 'Vela',
   'WISE 1614+1739': 'Hercules',
   '2MASS J0805+4812 A': 'Lynx',
   '2MASS J0805+4812 B': 'Lynx',
@@ -107,6 +108,15 @@ const FOREIGN_DESIGNATIONS = Object.freeze({
   'G 238-44': ['Gaia EDR3 168670805026859494'],
   'Gliese 251': ['Ross 578'],
   'PM J20502-3424': ['Gaia DR2 677982100305845312'],
+  // Two of these belong to Canopus, and the first to another star
+  'Procyon A': ['HD 37279', 'HIC 30438', 'HIP 30438'],
+  'Procyon B': ['HD 37279', 'HIC 30438', 'HIP 30438'],
+  // A star more than ten times as far away, in another part of the sky
+  'Gliese 185 A': ['HIP 23455'],
+  'Gliese 185 B': ['HIP 23455'],
+  // Names of HR 5422, a white star 10° away
+  'HD 127334 A': ['BD+32° 2482', 'HD 127304', 'HIP 70892', 'HR 5422', 'SAO 64178'],
+  'HD 127334 B': ['BD+32° 2482', 'HD 127304', 'HIP 70892', 'HR 5422', 'SAO 64178'],
   // All of these are names of 29 Arietis
   'HD 178076 A': ['29 Ari', 'BD+14°419', 'FK5 2176', 'GJ 3161', 'HD 15814', 'HIP 11843', 'HR 741', 'SAO 92998', 'WDS J02329+1502'],
   'HD 178076 B': ['29 Ari', 'BD+14°419', 'FK5 2176', 'GJ 3161', 'HD 15814', 'HIP 11843', 'HR 741', 'SAO 92998', 'WDS J02329+1502']
@@ -135,6 +145,11 @@ const RECORD_REPAIRS = Object.freeze([
     // The position of another star; the full name is 2MASS J08053189+4812330.
     when: record => /^2MASS J0805\+4812 [AB]$/.test(record.Common_name_of_the_star) && record.DEC_in_degrees < 0,
     set: getPosition(121.38288, 48.20917)
+  },
+  {
+    // The position of another star. This one is q Velorum, deep in the southern sky.
+    when: record => record.Common_name_of_the_star === 'HD 88955' && record.DEC_in_degrees > 0,
+    set: getPosition(153.68399, -42.12194)
   },
   {
     // 11.09 is Proxima's magnitude. Alpha Centauri A is one of the brightest stars in the sky.

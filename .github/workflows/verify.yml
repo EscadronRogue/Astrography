@@ -37,11 +37,19 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # What is installed at the same time by the machine itself is waited for.
-      - run: echo 'DPkg::Lock::Timeout "300";' | sudo tee /etc/apt/apt.conf.d/99-wait-for-lock
-      - run: npx playwright install-deps ${{ matrix.browser }}
-      # The download sometimes hangs. Then it is tried again, instead of blocking the job until its time is up.
-      - run: for attempt in 1 2 3; do timeout 240 npx playwright install ${{ matrix.browser }} && exit 0; done; exit 1
+      # Downloads sometimes hang. Then they are tried again, instead of blocking the job until its time is up.
+      - name: Install the browser
+        run: |
+          printf 'DPkg::Lock::Timeout "300";\nAcquire::Retries "3";\nAcquire::http::Timeout "30";\nAcquire::https::Timeout "30";\n' | sudo tee /etc/apt/apt.conf.d/99-patience
+          install() {
+            # As the administrator, so that everything it started ends with it.
+            sudo env "PATH=$PATH" timeout --kill-after=10 180 npx playwright install-deps "$1" && timeout 180 npx playwright install "$1"
+          }
+          for attempt in 1 2 3; do
+            install ${{ matrix.browser }} && exit 0
+            sudo dpkg --configure -a
+          done
+          exit 1
       # Firefox needs a screen for 3D graphics, even a virtual one.
       - run: ${{ matrix.browser == 'firefox' && 'xvfb-run -a' || '' }} npm run test:browser
         env:

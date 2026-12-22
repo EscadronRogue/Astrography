@@ -13,6 +13,8 @@ export const TERMS = Object.freeze({
   'base-galaxy': 'The disk of the Milky Way lies flat, and 0° points to its center.',
   'base-ecliptic': 'The orbits of the planets lie flat.',
 
+  drift: 'Every star keeps the speed and direction that were measured, for as long as you like.',
+
   class: 'How hot a star is. From hot to cool: O, B, A, F, G, K, M. Brown dwarfs are L, T and Y, white dwarfs D.',
   'naked-eye': 'Stars that can be seen without a telescope (magnitude 6 or brighter).',
   height: 'How far a star lies above or below the disk of the Milky Way.',
@@ -36,6 +38,7 @@ export const TERMS = Object.freeze({
   brightness: 'How much light the star gives, compared with the Sun.',
   cell: 'The space that is closer to this star system than to any other.',
   place: 'The sea or land that the star lies in.',
+  speed: 'How fast the star moves past the Sun.',
   magnitude: 'How bright the star looks from here. Smaller numbers are brighter. The eye sees up to 6.',
   'absolute-magnitude': 'How bright the star would look from 32.6 light-years away. Smaller numbers are brighter.',
   'right-ascension': 'Position in the sky from west to east, in hours.',

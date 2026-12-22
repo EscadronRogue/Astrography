@@ -8,12 +8,12 @@
 import * as THREE from '../../vendor/three.js';
 import { buildSurface, createDepthEraser, createSolidMesh } from '../../render/layers/volumeMesh.js';
 import { Skin } from '../../render/text/skin.js';
-import { directionToCartesian, getBase } from '../../shared/celestialFrame.js';
+import { directionToCartesian } from '../../shared/celestialFrame.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
 import { cutBox, getBody, getBodyNumber, smoothBox } from '../../shared/volumeGrid.js';
 import { LINE_LIFT, buildBorders, buildSkyBorders, getPictureBorders, getSkinBorders, liftLines } from './placeBorders.js';
-import { PLACE_TYPES, ZONE_SETTINGS, describePlace, getPlaceMap, getPlaceNumbers, getPlacePath, getZone } from './placeData.js';
+import { PLACE_TYPES, ZONE_SETTINGS, describePlace, getLandscapeKey, getPlaceMap, getPlaceNumbers, getPlacePath, getZone } from './placeData.js';
 import { getSkyParts } from './placeParts.js';
 import {
   CHOSEN_SHARE, getReliefGradient, getSkyRelief, getSlice, lookInDirection, paintSky, paintSlice
@@ -41,9 +41,9 @@ export const SMALL_SHARE = 0.012;
 const SKY_COLUMNS = 144;
 const SKY_ROWS = 72;
 
-/** By base plane and name. */
-const surfaces = new Map();
-const skins = new Map();
+/** By landscape, then by name, and the skins by their surface. They go when the landscape does. */
+const surfaces = new WeakMap();
+const skins = new WeakMap();
 /** What getPartOnSkin() needs for the shown zones, with its results in `found`: 0 where it was not asked for yet. */
 let partsOnSkin = null;
 /** The last results of lookAround() and of getRelief(). */
@@ -92,22 +92,26 @@ function buildBodySkin(bodies) {
   return buildSurface({ ...box, values: smoothBox(box.values, box.size, 1) }, 0, 10);
 }
 
+function keepSurface(key, build) {
+  const map = getPlaceMap();
+  if (!surfaces.has(map)) surfaces.set(map, new Map());
+  const own = surfaces.get(map);
+  if (!own.has(key)) own.set(key, build());
+  return own.get(key);
+}
+
 /** The surface of some bodies with a common skin. */
 function getBodySurface(bodies) {
-  const key = [getBase(), ...bodies.map(({ name }) => name)].join();
-  if (!surfaces.has(key)) surfaces.set(key, buildBodySkin(bodies));
-  return surfaces.get(key);
+  return keepSurface(bodies.map(({ name }) => name).join(), () => buildBodySkin(bodies));
 }
 
 /** The surface of one place alone. */
 function getSurface(place) {
   if (hasOwnSkin(place)) return getBodySurface([place]);
-  const key = `${getBase()} ${place.name} alone`;
-  if (!surfaces.has(key)) {
-    const softness = place.share < SMALL_SHARE ? 1 : 2;
-    surfaces.set(key, buildSurface(getBody(getPlaceMap(), getPlaceNumbers(place), softness), softness > 1 ? 0.5 : 0.4));
-  }
-  return surfaces.get(key);
+  const softness = place.share < SMALL_SHARE ? 1 : 2;
+  return keepSurface(`${place.name} alone`, () => (
+    buildSurface(getBody(getPlaceMap(), getPlaceNumbers(place), softness), softness > 1 ? 0.5 : 0.4)
+  ));
 }
 
 export function getSelectedPlace({ selectedPlace }) {
@@ -134,7 +138,7 @@ function visitNeighborhood({ size }, [x, y, z], visit) {
 export function getPartOnSkin(cell, filters) {
   const map = getPlaceMap();
   const { size, numbers, places } = map;
-  const shown = [getBase(), ...Object.values(getShownZones(filters))].join();
+  const shown = [getLandscapeKey(), ...Object.values(getShownZones(filters))].join();
   if (partsOnSkin?.shown !== shown) {
     partsOnSkin = {
       shown,
@@ -309,7 +313,7 @@ export function lookAround(filters) {
   const view = getView(filters);
   const { origin, from, to } = view;
   // Names and borders on both sky maps ask for the same, and again for every change that has nothing to do with it.
-  const key = [getBase(), origin.x, origin.y, origin.z, from, to, ...Object.values(getShownZones(view))].join();
+  const key = [getLandscapeKey(), origin.x, origin.y, origin.z, from, to, ...Object.values(getShownZones(view))].join();
   if (surroundings?.key !== key) {
     const grid = { columns: SKY_COLUMNS, rows: SKY_ROWS, wraps: true };
     const getDirection = (column, row) => ({ longitude: column / SKY_COLUMNS * 2 * Math.PI, latitude: (0.5 - row / SKY_ROWS) * Math.PI });
@@ -394,7 +398,7 @@ export function getView(filters) {
 function getRelief(filters) {
   const view = getView(filters);
   const selected = getSelectedPlace(filters);
-  const key = [getBase(), ...Object.values(view.origin), view.from, view.to, ...Object.values(getShownZones(filters)), selected?.name].join();
+  const key = [getLandscapeKey(), ...Object.values(view.origin), view.from, view.to, ...Object.values(getShownZones(filters)), selected?.name].join();
   if (lastRelief?.key !== key) lastRelief = { key, relief: getSkyRelief(view, selected && getPlaceNumbers(selected)) };
   return lastRelief.relief;
 }

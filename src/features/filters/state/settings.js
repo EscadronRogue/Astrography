@@ -20,6 +20,8 @@ const slot = id => ({ type: 'slot', id });
 /** The name of a star. */
 const star = (id, label, value = '') => ({ type: 'star', id, name: id, label, value });
 const note = id => ({ type: 'note', id });
+/** Shown while controls that `only` work from the Sun or today are switched off. */
+const onlyNote = (only, text) => ({ type: 'only-note', only, text });
 const divider = { type: 'divider' };
 
 const PERCENT = [1, 50, 1];
@@ -56,6 +58,13 @@ export const SETTINGS = Object.freeze([
           { type: 'span', label: 'Distance', unit: 'LY', min: 0, max: 100, step: 1, ends: [{ id: 'min-distance', label: 'Nearest', value: 0 }, { id: 'max-distance', label: 'Farthest', value: 20 }] },
           note('distance-note')
         ]
+      },
+      {
+        id: 'panel-time',
+        title: 'Time',
+        about: 'The stars drift on, and all else follows.',
+        words: 'years future past motion',
+        controls: [amount('time', 'Years', 0, [-50000, 50000, 1000], '', { term: 'drift' }), note('time-note')]
       },
       {
         id: 'panel-classes',
@@ -216,12 +225,12 @@ export const SETTINGS = Object.freeze([
         id: 'panel-constellations',
         title: 'Constellations',
         controls: [
-          part('show-constellation-boundaries', 'Borders', true, { isSunOnly: true }),
-          part('show-constellation-names', 'Names', true, { isSunOnly: true }),
-          part('show-constellation-overlay', 'Colored areas', false, { isSunOnly: true }),
+          onlyNote('sun', 'Only seen from the Sun.'),
+          part('show-constellation-boundaries', 'Borders', true, { only: 'sun' }),
+          part('show-constellation-names', 'Names', true, { only: 'sun' }),
+          part('show-constellation-overlay', 'Colored areas', false, { only: 'sun' }),
           amount('constellation-line-opacity', 'Border opacity', 40, [0, 100, 1], '%'),
-          amount('constellation-name-opacity', 'Name opacity', 80, [0, 100, 1], '%'),
-          { type: 'sun-note', text: 'Only seen from the Sun.' }
+          amount('constellation-name-opacity', 'Name opacity', 80, [0, 100, 1], '%')
         ],
         more: [amount('constellation-line-width', 'Border width', 1, [0.5, 5, 0.1], 'px')]
       },
@@ -231,6 +240,7 @@ export const SETTINGS = Object.freeze([
         about: 'Thin gas, found by the starlight it blocks.',
         words: 'dust interstellar',
         controls: [
+          onlyNote('today', 'Only known for today.'),
           slot('dust-cloud-selection-container'),
           check('show-cloud-names', 'Names', true),
           check('show-sight-lines', 'Lines to stars behind', false, { term: 'sight-lines' }),
@@ -242,11 +252,11 @@ export const SETTINGS = Object.freeze([
         title: 'Planes',
         words: 'reference galaxy',
         controls: [
+          onlyNote('sun', 'The ecliptic and the equator are only seen from the Sun.'),
           part('show-galactic-plane', 'Galactic plane', false, { term: 'galactic-plane' }),
-          part('show-ecliptic-plane', 'Ecliptic', false, { term: 'ecliptic', isSunOnly: true }),
-          part('show-celestial-equator', 'Celestial equator', false, { term: 'celestial-equator', isSunOnly: true }),
-          opacity('plane-opacity', 50),
-          { type: 'sun-note', text: 'The ecliptic and the equator are only seen from the Sun.' }
+          part('show-ecliptic-plane', 'Ecliptic', false, { term: 'ecliptic', only: 'sun' }),
+          part('show-celestial-equator', 'Celestial equator', false, { term: 'celestial-equator', only: 'sun' }),
+          opacity('plane-opacity', 50)
         ]
       }
     ]

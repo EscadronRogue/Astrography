@@ -10,6 +10,7 @@
 
 import * as THREE from '../vendor/three.js';
 import { cartesianToEquatorial, getBase, LIGHT_YEARS_PER_PARSEC } from './celestialFrame.js';
+import { getTime } from './starMotion.js';
 import { getStarId, isSolStar } from './starUtils.js';
 
 /* ------------------------------------------------------------------ */
@@ -54,8 +55,8 @@ export function getViewpointStarId() {
   return _viewpointStar ? getStarId(_viewpointStar) : null;
 }
 
-/** Changes with everything that decides where things are on the maps: the viewpoint and the base plane. */
-export const getFrameKey = () => `${getBase()}|${getViewpointStarId() ?? ''}`;
+/** Changes with everything that decides where things are on the maps: the viewpoint, the base plane and the shown year. */
+export const getFrameKey = () => `${getBase()}|${getViewpointStarId() ?? ''}|${getTime()}`;
 
 /** Position of the viewpoint as seen from the Sun (new vector). */
 export function getViewpointPosition() {
@@ -121,7 +122,7 @@ export function getApparentMagnitudeFromViewpoint(star) {
 
 /**
  * Euclidean distance from the current viewpoint to the star.
- * When viewpoint is Sol this equals the original `star.distance`.
+ * When viewpoint is Sol this equals `star.distance`.
  *
  * @param {Object} star - Star record with `helioPosition`.
  * @returns {number} Distance in the same units as the coordinate system (light-years).

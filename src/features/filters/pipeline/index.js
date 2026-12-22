@@ -8,6 +8,7 @@ import { applyStarsShownFilter } from '../logic/starsShownFilter.js';
 import { applyStarVisibility } from '../logic/starVisibility.js';
 import { applyDistanceFilter } from '../logic/distanceFilter.js';
 import { computeDisplayStats, needsDisplayStats } from '../logic/starDisplayStats.js';
+import { hasPlace } from '../../../shared/starMotion.js';
 import { getAngularProjectionStars } from '../state/filterProjectionStars.js';
 import { getRoute } from '../../routes/routeModel.js';
 import { computeConnectionPairs, computeKNearestPairs } from '../../connections/connectionPairs.js';
@@ -25,7 +26,7 @@ function getConnections(stars, filters) {
  */
 export function applyFilters(allStars, filters) {
   // Every star of the range, including those of hidden classes, so the class list can offer them.
-  const candidates = applyStarsShownFilter(applyDistanceFilter(allStars, filters), filters);
+  const candidates = applyStarsShownFilter(applyDistanceFilter(allStars.filter(hasPlace), filters), filters);
   const stars = applyStarVisibility(candidates, filters);
   const displayStats = needsDisplayStats(filters) ? computeDisplayStats(stars) : null;
   applySizeFilter(stars, filters, displayStats);
@@ -35,6 +36,8 @@ export function applyFilters(allStars, filters) {
   const skyStars = getAngularProjectionStars(stars);
   const connections = getConnections(stars, filters);
   return {
+    // Stars that would be here today, but nobody knows where they are in the shown year.
+    lost: applyDistanceFilter(allStars.filter(star => !hasPlace(star)), filters).length,
     candidates,
     stars,
     connections,

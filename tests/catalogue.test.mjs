@@ -1,6 +1,7 @@
 /**
  * @file Tests of the star catalogue: is what the app shows true?
  */
+import { addMotion } from '../scripts/addMotion.mjs';
 import { test } from 'node:test';
 import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions.mjs';
 import { findStar, loadCatalogue, readJson } from './support.mjs';
@@ -30,7 +31,8 @@ const stars = loadCatalogue();
 test('the prebuilt files are what the source files give', () => {
   const source = readJson('data/manifest.json');
   const names = validateManifestFiles(source, 'manifest');
-  const fresh = dropDuplicateStars(names.flatMap(name => readJson(`data/${name}`)).map(normalizeStarRecord));
+  const motions = readJson('data/motions.json');
+  const fresh = dropDuplicateStars(names.flatMap(name => readJson(`data/${name}`)).map(normalizeStarRecord)).map(star => addMotion(star, motions));
   const prebuilt = readJson('data/preprocessed/manifest.json').files.flatMap(({ file }) => readJson(`data/preprocessed/${file}`));
   assertEqual(prebuilt.length, fresh.length, 'Run "npm run data:preprocess" after changing the data or its rules');
   prebuilt.forEach((star, index) => assertArrayEqual(star, fresh[index], `"npm run data:preprocess" was not run (${star.starId})`));

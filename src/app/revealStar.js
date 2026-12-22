@@ -3,6 +3,7 @@
  */
 import { hiddenStars } from '../features/filters/logic/starVisibility.js';
 import { selectStar } from '../render/interactions/starInteractions.js';
+import { hasPlace } from '../shared/starMotion.js';
 import { getStarId } from '../shared/starUtils.js';
 import { getPrimaryClass } from '../shared/stellarClassUtils.js';
 import { notify } from '../shared/userNotifications.js';
@@ -10,6 +11,10 @@ import { notify } from '../shared/userNotifications.js';
 /** Changes only the settings that hide a star, and says so. Whoever calls this has to bring the maps up to date. */
 export function unhideStar(star) {
   const changes = [];
+  if (!hasPlace(star)) {
+    document.getElementById('time-slider').value = 0;
+    changes.push('today');
+  }
   const nearest = document.getElementById('min-distance-slider');
   const farthest = document.getElementById('max-distance-slider');
   if (star.viewpointDistance > Number(farthest.value)) {

@@ -5,6 +5,7 @@ import { getPlaceOfStar } from '../../features/places/placeData.js';
 import { formatVolume, getTerritory } from '../../features/territories/territoryData.js';
 import { LIGHT_YEARS_PER_PARSEC } from '../../shared/celestialFrame.js';
 import { STELLAR_CLASS_NAMES } from '../../shared/constants.js';
+import { getPlaceAt, getSpeed, getTime } from '../../shared/starMotion.js';
 import { getStarSystemName, isSolStar } from '../../shared/starUtils.js';
 import { getAppearanceClass } from '../../shared/stellarClassUtils.js';
 import { getApparentMagnitudeFromViewpoint, isDefaultViewpoint } from '../../shared/viewpoint.js';
@@ -58,7 +59,10 @@ export function getMainRows(star) {
   const radius = formatRatio(star.radiusSolar);
   return [
     ...(atSun ? [] : [{ label: 'From here', text: format(star.viewpointDistance, 2, ' LY') }]),
-    ...(isSun ? [] : [{ label: atSun ? 'Distance' : 'From the Sun', text: format(star.distance, 2, ' LY') }]),
+    ...(isSun ? [] : [{
+      label: atSun ? 'Distance' : 'From the Sun', text: format(star.distance, 2, ' LY'),
+      note: getTime() ? `${format(getPlaceAt(star, 0).distance, 2, ' LY')} today` : null
+    }]),
     { label: 'Brightness', term: 'brightness', text: formatRatio(10 ** (0.4 * (SUN_ABSOLUTE_MAGNITUDE - star.absoluteMagnitude))) },
     { label: 'Mass', text: formatRatio(star.massSolar) },
     { label: 'Radius', text: radius && star.radiusEstimated ? `≈ ${radius}` : radius },
@@ -66,12 +70,22 @@ export function getMainRows(star) {
   ];
 }
 
+/** In space where that is known, or else only across the sky. */
+function describeSpeed(star) {
+  const speed = getSpeed(star);
+  const row = { label: 'Speed', term: 'speed', text: null };
+  if (!speed) return row;
+  const { sideways, away } = speed;
+  if (away === null) return { ...row, text: `at least ${format(sideways, 0, ' km/s')}`, note: 'Toward or away is unknown' };
+  return { ...row, text: format(Math.hypot(sideways, away), 0, ' km/s'), note: away < 0 ? 'Coming closer' : 'Moving away' };
+}
+
 export function getMoreRows(star) {
   const isSun = isSolStar(star);
   const place = getPlaceOfStar(star);
   return [
     ...(place ? [{ label: 'Place', term: 'place', text: place.name }] : []),
-    ...(isSun ? [] : [{ label: 'Constellation', text: star.constellation || null }]),
+    ...(isSun ? [] : [{ label: 'Constellation', text: star.constellation || null, note: getTime() ? 'today' : null }, describeSpeed(star)]),
     { label: 'Magnitude', term: 'magnitude', text: format(getApparentMagnitudeFromViewpoint(star), 2) },
     { label: 'Absolute magnitude', term: 'absolute-magnitude', text: format(star.absoluteMagnitude, 2) },
     ...(isSun ? [] : [

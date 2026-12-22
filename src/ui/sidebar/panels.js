@@ -13,7 +13,11 @@ const BUILDERS = Object.freeze({
   star: createStarField,
   slot: ({ id }) => createElement('div', { id, className: 'slot' }),
   note: ({ id }) => createElement('p', { id, className: 'note', hidden: true }),
-  'sun-note': ({ text }) => createElement('p', { className: 'note sun-note', hidden: true, textContent: text }),
+  'only-note': ({ only, text }) => {
+    const note = createElement('p', { className: 'note', hidden: true, textContent: text });
+    note.dataset.only = only;
+    return note;
+  },
   divider: () => createElement('hr')
 });
 
