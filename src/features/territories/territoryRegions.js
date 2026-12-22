@@ -15,7 +15,7 @@ export const areTerritoriesShown = ({ showTerritories, showEmpires }, empires) =
 
 /**
  * @param {Object} filters
- * @param {Object[]} empires - { id, name, color, systems } with the names of systems.
+ * @param {Object[]} empires - { id, name, color, emblem, systems } with the names of systems.
  * @param {Object|null} selectedStar - While a star is selected, only its cell, its neighbors and empires are shown.
  * @returns {{ key: string, regions: Object[], selected: Object|null, neighbors: Object[], isShown: Function }|null}
  * Regions are { number, key, name, color, empire, systems }, `number` counts from 1. `isShown(system)` tells whether a
@@ -30,7 +30,11 @@ export function getTerritoryRegions(filters, empires, selectedStar) {
     getViewpointStarId(), minDistance, maxDistance, showTerritories && [territoryView === 'single', territoryDistance], selected?.name,
     shownEmpires.map(({ id, name, color, systems }) => [id, name, color, systems])
   ]);
-  if (last?.key === key) return last;
+  if (last?.key === key) {
+    // Emblems change nothing about the regions, so these are kept. They only have to know the empires as they are now.
+    last.regions.forEach(region => { if (region.empire) region.empire = shownEmpires.find(({ id }) => id === region.empire.id); });
+    return last;
+  }
 
   const inRange = getSystemsWithin(minDistance, maxDistance);
   const owners = new Map(shownEmpires.flatMap(empire => empire.systems.map(name => [getSystemByName(name), empire])));

@@ -246,8 +246,19 @@ const TESTS = {
         assert((await read())[0].systems.length === 1, 'The click did not add a star');
         await user.openPanel('panel-empires');
         await user.page.getByLabel('Name of the empire').fill('Sirian League');
-        await user.settle(() => user.page.getByRole('button', { name: 'Corona Borealis', exact: true }).click());
-        await user.settle(() => user.page.getByRole('button', { name: 'Both', exact: true }).click());
+        // Every choice has to be saved, marked in the panel, and visible on the maps.
+        const look = async () => { await globe.scrollIntoViewIfNeeded(); await user.page.mouse.move(1, 1); return globe.screenshot(); };
+        const choose = async label => {
+          const before = await look();
+          const button = user.page.getByRole('button', { name: label, exact: true });
+          await user.settle(() => button.click());
+          assert(await button.getAttribute('aria-pressed') === 'true', `${label} is not marked as chosen`);
+          assert(!before.equals(await look()), `${label} is not on the globe`);
+        };
+        await choose('Lyra');
+        await choose('Corona Borealis');
+        await choose('Stars');
+        await choose('Both');
         const [{ name, emblem }] = await read();
         assert(name === 'Sirian League' && emblem.constellation === 'CrB' && emblem.style === 'both', `Not kept: ${name}, ${JSON.stringify(emblem)}`);
         await user.settle(() => user.page.getByRole('button', { name: 'Done with adding stars' }).click());

@@ -126,6 +126,27 @@ test('the space of an empire is that of all its stars, without borders inside', 
   assertEqual(getRegions({ showEmpires: false }, { empires: EMPIRES }).regions.filter(({ empire }) => empire).length, 0, 'Empires can be hidden');
 });
 
+test('another emblem is on the maps at once', () => {
+  const change = emblem => EMPIRES.map(empire => (empire.id === 'a' ? { ...empire, emblem } : { ...empire }));
+  const text = new AreaText(({ text: name, size }) => ({
+    width: name.length * size * 0.6, height: size,
+    getQuads: () => [...name].map((_, index) => ({ x: index * size * 0.6, y: -size / 2, width: size * 0.6, height: size, cell: [0, 0, 1, 1], alpha: 1 }))
+  }));
+  const camera = createCamera(GLOBE);
+  const project = createProjector(camera, WIDTH, HEIGHT);
+  // The view stays the same, so the name and the place of its emblem stay as well.
+  const choices = [{ constellation: 'Leo', style: 'symbol' }, { constellation: 'Cyg', style: 'symbol' }, { constellation: 'Cyg', style: 'both' }, { picture: 'data:image/png;base64,AAAA' }];
+  choices.forEach((emblem, index) => {
+    const territories = getRegions({ showTerritories: false }, { empires: change(emblem) });
+    assertEqual(territories.regions.find(({ name }) => name === 'Sirian League').empire.emblem, emblem, 'The regions know it');
+    assertEqual(getEmpireMarks(territories, FLAT).find(({ empire }) => empire.id === 'a').empire.emblem, emblem, 'And the signs on seas and continents');
+    text.setAreas(getTerritoryAreas(territories), createTerritoryCast(GLOBE, territories, getRegionBody(territories)));
+    text.update({ now: 1000 * (index + 1), width: WIDTH, height: HEIGHT, camera, viewer: camera.position, isFlat: false, round: 0, reserved: [], viewKey: 'a', project });
+    const drawn = text.getEmblems().filter(({ empire }) => empire.id === 'a');
+    assert(drawn.length > 0 && drawn.every(({ empire }) => empire.emblem === emblem), 'It is the one that is drawn');
+  });
+});
+
 test('gaps make cells smaller, and a slice is flat', () => {
   const cell = getCell(getSystemByName('Procyon'));
   const isOwn = other => other?.name === 'Sirius';

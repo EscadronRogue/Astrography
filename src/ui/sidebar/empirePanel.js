@@ -7,7 +7,6 @@ import {
 } from '../../features/empires/empireStore.js';
 import { formatVolume, getCell, getSystemByName } from '../../features/territories/territoryData.js';
 import { logWarn } from '../../shared/logger.js';
-import { scheduleAnimationFrame } from '../../shared/renderScheduler.js';
 import { notify } from '../../shared/userNotifications.js';
 
 const LIST_EMBLEM = 26;
@@ -94,11 +93,6 @@ function buildEmblems(empire) {
   });
   const own = createElement('label', { className: 'empire-picture' }, empire.emblem.picture ? 'Another picture…' : 'Own picture…', file);
   const grid = createElement('div', { className: 'empire-emblems' }, ...constellations);
-  // The chosen one is in view, also after a change has built all of this again.
-  scheduleAnimationFrame(() => {
-    const chosen = grid.querySelector('[aria-pressed="true"]');
-    if (chosen) grid.scrollTop = emblemScroll ?? chosen.offsetTop - grid.offsetTop - 60;
-  });
   grid.addEventListener('scroll', () => { emblemScroll = grid.scrollTop; });
   return createElement('div', {}, createElement('div', { className: 'empire-choices' }, ...styles), grid, own);
 }
@@ -112,6 +106,27 @@ function buildMembers(empire) {
   )));
 }
 
+/** Shows the list of emblems where the user has left it, or at the chosen one. */
+function scrollToEmblem(editor) {
+  const grid = editor.querySelector('.empire-emblems');
+  const chosen = grid?.querySelector('[aria-pressed="true"]');
+  // In a closed panel nothing has a place yet.
+  if (!grid?.clientHeight || (emblemScroll === null && !chosen)) return;
+  grid.scrollTop = emblemScroll ?? chosen.offsetTop - grid.offsetTop - 60;
+}
+
+/** Builds a part of the page again without taking the focus away from what the user is working with. */
+function keepFocus(container, build) {
+  const focused = container.contains(document.activeElement) ? document.activeElement : null;
+  const getLabel = element => element.getAttribute('aria-label') ?? element.textContent;
+  build();
+  if (!focused) return;
+  const alike = [...container.querySelectorAll('button, input')].filter(({ className }) => className === focused.className);
+  const next = alike.find(element => getLabel(element) === getLabel(focused)) ?? (alike.length === 1 ? alike[0] : null);
+  next?.focus({ preventScroll: true });
+  if (next?.type === 'text') next.setSelectionRange(focused.selectionStart, focused.selectionEnd);
+}
+
 /**
  * @param {Object} options
  * @param {Function} options.onEdit - (isEditing) when clicks on the maps begin or stop to change the active empire.
@@ -121,6 +136,7 @@ export function setupEmpirePanel({ onEdit }) {
   const panel = document.getElementById('panel-empires');
   const [list, editor] = ['empire-list', 'empire-editor'].map(id => document.getElementById(id));
   let isEditing = false;
+  let isNaming = false;
   let shownId = null;
 
   const setEditing = next => {
@@ -135,8 +151,13 @@ export function setupEmpirePanel({ onEdit }) {
     const name = createElement('input', { type: 'text', maxLength: MAX_NAME_LENGTH, value: empire.name, className: 'empire-name-input' });
     name.defaultValue = empire.name;
     name.setAttribute('aria-label', 'Name of the empire');
-    name.addEventListener('input', () => { if (name.value.trim()) updateEmpire(empire.id, { name: name.value.trim() }); });
-    name.addEventListener('change', () => { if (!name.value.trim()) name.value = empire.name; });
+    name.addEventListener('input', () => {
+      if (!name.value.trim()) return;
+      isNaming = true;
+      updateEmpire(empire.id, { name: name.value.trim() });
+      isNaming = false;
+    });
+    name.addEventListener('change', () => { if (!name.value.trim()) name.value = getActiveEmpire()?.name ?? ''; });
     const edit = createButton(isEditing ? 'Done with adding stars' : 'Add stars by clicking on the maps', () => setEditing(!isEditing), { className: 'empire-edit' });
     edit.setAttribute('aria-pressed', String(isEditing));
     const remove = createButton('Dissolve this empire', () => {
@@ -151,23 +172,24 @@ export function setupEmpirePanel({ onEdit }) {
   }
 
   function render() {
-    buildList(list);
+    keepFocus(list, () => buildList(list));
     const empire = getActiveEmpire();
     editor.hidden = !empire;
     panel.classList.toggle('is-active', getEmpires().length > 0 && document.getElementById('show-empires').checked);
     if (!empire) { isEditing = false; editor.replaceChildren(); shownId = null; return; }
     // While the name is typed, its field has to stay.
-    const isTyping = shownId === empire.id && document.activeElement?.classList.contains('empire-name-input');
-    if (isTyping) return;
+    if (isNaming && shownId === empire.id) return;
     const { scrollTop } = panel.closest('.sidebar') ?? {};
     if (shownId !== empire.id) emblemScroll = null;
-    buildEditor(empire);
+    keepFocus(editor, () => buildEditor(empire));
+    scrollToEmblem(editor);
     if (scrollTop !== undefined) panel.closest('.sidebar').scrollTop = scrollTop;
     shownId = empire.id;
   }
 
   // These are no settings, so they are not saved or reset with them.
   ['change', 'input'].forEach(type => [list, editor].forEach(part => part.addEventListener(type, event => event.stopPropagation())));
+  panel.addEventListener('toggle', () => { if (panel.open) scrollToEmblem(editor); });
   document.getElementById('new-empire').addEventListener('click', () => {
     createEmpire();
     setEditing(true);
