@@ -12,6 +12,8 @@ const DISC_FILL = 0.22;
 const RING_STEPS = 180;
 /** Lifts text off the line it belongs to, in pixels. */
 const ABOVE_LINE = 7;
+/** Right ascensions at which the label of a distance ring can stand, from the front of the first view. */
+const RING_LABEL_HOURS = Object.freeze([6, 5, 7, 4, 8, 3, 9, 2, 10, 1, 11, 0, 12, 23, 13, 22, 14, 21, 15, 20, 16, 19, 17, 18]);
 
 /** The planes, in one color each on every map. */
 export const PLANES = Object.freeze({
@@ -106,14 +108,23 @@ export function buildDistanceRings(projection, maxDistance) {
   return createLineLayer(segments, { renderOrder: 0 });
 }
 
+/** Each ring has one label, which can stand anywhere on it. */
 export function getDistanceRingLabels(projection, maxDistance) {
-  return getRingDistances(maxDistance).map(distance => ({
-    ...TEXT_STYLES.scale,
-    ...projection.toScene(projection.getSkyPoint(Math.PI / 2, 0, distance)),
-    centered: true,
-    text: `${Number(distance.toFixed(1))} LY`,
-    raise: ABOVE_LINE
-  }));
+  return getRingDistances(maxDistance).map(distance => {
+    const places = RING_LABEL_HOURS.map(hour => projection.toScene(projection.getSkyPoint(hour * Math.PI / 12, 0, distance)));
+    const { x, y, z } = places[0];
+    return {
+      ...TEXT_STYLES.scale,
+      x,
+      y,
+      z,
+      places: places.map(place => ({ x: place.x, y: place.y, z: place.z })),
+      centered: true,
+      text: `${Number(distance.toFixed(1))} LY`,
+      key: `ring ${distance}`,
+      raise: ABOVE_LINE
+    };
+  });
 }
 
 const GRID_STEP = 15;

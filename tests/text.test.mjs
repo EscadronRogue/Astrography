@@ -261,7 +261,9 @@ test('text in the 3D map comes to rest', () => {
     const stars = Array.from({ length: 60 }, (_, index) => ({
       ...at(), text: `Star ${index}`, note: '12.3 LY', size: 12, radius: 3 + random() * 8, star: {}, stars: []
     }));
-    const scales = Array.from({ length: 12 }, (_, index) => ({ ...at(), text: `${index} LY`, size: 10, centered: true, raise: 7 }));
+    const scales = Array.from({ length: 12 }, (_, index) => ({
+      ...at(), text: `${index} LY`, size: 10, centered: true, raise: 7, places: index % 2 ? [at(), at(), at(), at()] : undefined
+    }));
     const layout = new SpaceLayout(layoutText);
     layout.setGroups([stars.slice(0, 15), scales, stars.slice(15)]);
     let now = 1000;
@@ -269,6 +271,40 @@ test('text in the 3D map comes to rest', () => {
     let isBusy = true;
     for (let frame = 0; frame < 100 && isBusy; frame += 1) isBusy = layout.update(getView(0.45, now += 60, false, stars)).isBusy;
     assert(!isBusy, `Text keeps switching on a map at rest (scene ${seed})`);
+  }
+});
+
+test('names of nearer stars take precedence in the 3D map', () => {
+  const getView = createTurningView();
+  const star = (text, z, changes) => ({ x: 0, y: 0, z, text, size: 12, radius: 3, star: {}, stars: [], ...changes });
+  const settle = (layout, angle, now, hasMoved) => {
+    for (let frame = 0; frame < 40; frame += 1) layout.update(getView(angle, now + frame * 60, hasMoved && frame === 0));
+    return layout.items.filter(item => item.isShown).map(({ label }) => label.text);
+  };
+  // Two names so long that there is room for only one. Seen from the other side, the other one is nearer.
+  const rest = ' with a name that is much too long to be written twice in the same row of this map'.padEnd(72, '.');
+  const famous = star(`Famous star${rest}`, -8, { x: -20 });
+  const unknown = star(`Unknown one${rest}`, 8, { x: -20, isMinor: true });
+  const layout = new SpaceLayout(layoutText);
+  layout.setGroups([[famous], [unknown]]);
+  assertArrayEqual(settle(layout, 0, 1000, false), [unknown.text], 'The nearer one, however little known it is');
+  assertArrayEqual(settle(layout, Math.PI, 9000, true), [famous.text], 'And the other one from behind, although it was hidden before');
+
+  // In any scene, a name is only missing when something nearer is in its way.
+  for (let seed = 1; seed <= 20; seed += 1) {
+    const random = createRandom(seed * 104729);
+    const stars = Array.from({ length: 120 }, (_, index) => star(`Star ${index}`, random() * 30 - 15, {
+      x: random() * 40 - 20, y: random() * 24 - 12, note: '12.3 LY'
+    }));
+    const scene = new SpaceLayout(layoutText);
+    scene.setGroups([[], stars]);
+    const shown = settle(scene, 0, 1000, false);
+    stars.filter(({ text }) => !shown.includes(text)).forEach(hidden => {
+      const alone = new SpaceLayout(layoutText);
+      alone.setGroups([[], stars.filter(other => other === hidden || (other.z > hidden.z && shown.includes(other.text)))]);
+      const { isShown } = (settle(alone, 0, 1000, false), alone.getState(hidden));
+      assert(!isShown, `${hidden.text} would have a place next to all nearer names (scene ${seed})`);
+    });
   }
 });
 
@@ -287,11 +323,13 @@ test('the 3D map shows only text that helps', () => {
   const giant = { x: 0, y: 0, z: 20, radius: 40 };
   assertArrayEqual(show([star('Behind')], {}, [giant]), [], 'Not the name of a star behind another');
   assertArrayEqual(show([star('In front', { z: 30 })], {}, []), ['In front'], 'But of one in front');
+  // Right of the star is its name, so text on that point has to go elsewhere.
+  const scale = { size: 10, centered: true, text: '5 LY', x: 3, y: 0, z: 0, places: [{ x: 3, y: 0, z: 0 }, { x: 0, y: 9, z: 0 }] };
+  assertArrayEqual(show([star('A name'), scale]).sort(), ['5 LY', 'A name'], 'Rings write their distance where there is room');
+  assertEqual(scale.y, 9, 'At another point of the ring');
   const selected = star('Selected');
   const crowd = Array.from({ length: 40 }, (_, index) => star(`Other ${index}`, { x: 0.01 * index }));
   assert(show([...crowd, selected], { firstLabel: selected }).includes('Selected'), 'The selected star always has its name');
-  const crowded = Array.from({ length: 4000 }, () => ({ x: -90, y: -90, z: 0, radius: 1 }));
-  assertArrayEqual(show([star('2MASS J1', { isMinor: true })], {}, crowded), [], 'Catalogue numbers wait for a closer look where stars are crowded');
 });
 
 test('one set of rules decides how things look on all maps', () => {

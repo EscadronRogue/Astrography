@@ -24,9 +24,9 @@ const FRAME_BUDGET = 6;
  * - what TEXT_STYLES in mapStyle.js contains
  * - `centered`: sits on its point instead of beside it, `raise` pixels higher
  * - `span`: length of the line it describes; left out while the line is shorter than the text
+ * - `places`: positions { x, y, z } to choose from, best first
  * and on the sky maps
  * - `turn`: angle from east of the line it runs along; without it, it follows the parallel
- * - `places`: positions { x, y, z } to choose from, best first
  * - `maxScale`: most scene units per pixel, for names that have to fit into an area
  */
 class MapText {

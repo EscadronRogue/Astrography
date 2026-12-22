@@ -1,28 +1,34 @@
 /**
  * @file Decides which text the 3D map shows while it turns.
  *
- * There names move past each other all the time, so some have to give way. To keep
- * that calm, a name stays on the side where it appeared, may be touched a little
- * before it gives way, and only comes back when it has had enough room for a
- * while. Coming and going are slow fades.
+ * Names of nearer stars take precedence. They are placed one after another from the
+ * nearest to the farthest, and a name is left out only when a nearer name or star is
+ * in its way. Everything else that is written on the map comes after the names.
+ *
+ * To keep that calm, a name stays on the side where it appeared, may be touched a
+ * little before it gives way, and comes and goes in short fades.
  */
-import { getCrowding, getMinorZoom, getPerspective, getTextPerspective } from '../mapStyle.js';
+import { getCrowding, getPerspective, getTextPerspective } from '../mapStyle.js';
 import { APART, CENTERED, PADDING, SIDES, UNCROWDED_STAR_COUNT, getTextOrigin } from './labelGeometry.js';
 
 const MARK_SIZE = 4;
-const FADE_MS = 260;
+const FADE_MS = 240;
 /** How long a place has to be free before a name takes it: while the map moves, and at rest. */
-const MOVING_DELAY_MS = 450;
-const RESTING_DELAY_MS = 180;
+const MOVING_DELAY_MS = 350;
+const RESTING_DELAY_MS = 160;
 /** While the map moves, hidden text looks for a place only in one of so many frames. */
-const SEARCH_FRAMES = 4;
+const SEARCH_FRAMES = 3;
 /** The map counts as moving until this long after its last movement. */
 const REST_AFTER_MS = 140;
+/** A name that is there counts as this much nearer, so two stars at the same distance do not take turns. */
+const STAY_BONUS = 0.03;
 /** How much of its box may be covered before a name goes, in pixels and as a share of its height. */
 const TOLERANCE_X = 8;
 const TOLERANCE_Y = 0.3;
 /** Pixels. Only stars larger than this can hide others. */
 const MIN_COVER_RADIUS = 16;
+/** Pixels. Text does not have to keep off stars smaller than this. */
+const MIN_DISC_RADIUS = 1.8;
 /** Light-years a star has to be nearer to hide another. Those of one system are drawn on top of each other. */
 const MIN_DEPTH_DIFFERENCE = 0.3;
 /** Points of a star that are all behind another when it is hidden, in radii. */
@@ -67,33 +73,48 @@ class ScreenMarks {
   }
 }
 
-/** Remembers how near the large stars are that cover each part of the screen. */
+/** Remembers how near the stars are that cover each part of the screen. */
 class ScreenDepths {
-  constructor(width, height, discs) {
+  /** @param {Object[]} discs - Stars on screen as { x, y, depth, radius }, `share` of which counts. */
+  constructor(width, height, discs, share = 1) {
     this.columns = Math.ceil(width / MARK_SIZE) + 1;
     this.rows = Math.ceil(height / MARK_SIZE) + 1;
     this.depths = new Float32Array(this.columns * this.rows).fill(Infinity);
-    discs.forEach(disc => { if (disc.radius > MIN_COVER_RADIUS) this.add(disc); });
+    discs.forEach(({ x, y, depth, radius }) => this.add(x, y, depth, radius * share));
   }
 
-  add({ x, y, radius, depth }) {
+  add(x, y, depth, radius) {
     const last = Math.min(this.rows - 1, Math.floor((y + radius) / MARK_SIZE));
-    for (let row = Math.max(0, Math.ceil((y - radius) / MARK_SIZE)); row <= last; row += 1) {
+    const first = Math.min(last, Math.ceil((y - radius) / MARK_SIZE));
+    for (let row = Math.max(0, first); row <= last; row += 1) {
       const half = Math.sqrt(Math.max(0, radius ** 2 - (row * MARK_SIZE - y) ** 2));
       const to = Math.min(this.columns - 1, Math.floor((x + half) / MARK_SIZE));
-      for (let column = Math.max(0, Math.ceil((x - half) / MARK_SIZE)); column <= to; column += 1) {
+      for (let column = Math.max(0, Math.min(to, Math.ceil((x - half) / MARK_SIZE))); column <= to; column += 1) {
         const mark = row * this.columns + column;
         if (depth < this.depths[mark]) this.depths[mark] = depth;
       }
     }
   }
 
-  /** Whether a large star lies in front of a point. */
+  /** Whether a star lies in front of a point. */
   isHidden(x, y, depth) {
     const column = Math.round(x / MARK_SIZE);
     const row = Math.round(y / MARK_SIZE);
     if (column < 0 || row < 0 || column >= this.columns || row >= this.rows) return false;
     return this.depths[row * this.columns + column] < depth - MIN_DEPTH_DIFFERENCE;
+  }
+
+  /** Depth of the nearest star under a box, or Infinity when there is none. */
+  getNearest({ left, top, right, bottom }) {
+    const to = Math.min(this.columns - 1, Math.floor(right / MARK_SIZE));
+    const last = Math.min(this.rows - 1, Math.floor(bottom / MARK_SIZE));
+    let nearest = Infinity;
+    for (let row = Math.max(0, Math.ceil(top / MARK_SIZE)); row <= last; row += 1) {
+      for (let column = Math.max(0, Math.ceil(left / MARK_SIZE)); column <= to; column += 1) {
+        nearest = Math.min(nearest, this.depths[row * this.columns + column]);
+      }
+    }
+    return nearest;
   }
 }
 
@@ -110,7 +131,6 @@ export class SpaceLayout {
     this.layoutText = layoutText;
     /** What is known about each label by its key. */
     this.states = new Map();
-    this.groups = [];
     this.isFresh = true;
     this.lastMove = -Infinity;
     this.frame = 0;
@@ -119,15 +139,18 @@ export class SpaceLayout {
     this.items = [];
   }
 
-  /** New labels, most important group first. Text that was there before keeps its place. */
+  /**
+   * New labels. Names of stars are placed by their distance from the viewer. Other text comes
+   * after them, in the order of the groups. Text that was there before keeps its place.
+   */
   setGroups(groups) {
     const states = new Map();
-    this.groups = groups.map(labels => labels.map(label => {
+    groups.forEach((labels, group) => labels.forEach(label => {
       const key = getKey(label);
       const known = this.states.get(key);
-      const state = { side: null, isShown: false, alpha: 0, freeSince: null, box: null, ...known, label, isMain: false };
-      states.set(key, state);
-      return state;
+      states.set(key, {
+        side: null, isShown: false, alpha: 0, freeSince: null, box: null, order: 0, point: {}, ...known, label, group
+      });
     }));
     this.states = states;
     this.isFresh = true;
@@ -137,15 +160,16 @@ export class SpaceLayout {
     return this.states.get(getKey(label));
   }
 
-  getStarRadius(label, { point, zoom, reference, getRadius }) {
+  getStarRadius({ label, point }, { zoom, reference, getRadius }) {
     return label.star ? getRadius(label.radius, zoom, getPerspective(reference, point.depth)) : 0;
   }
 
-  getBox({ label }, side, view) {
-    const { point, zoom, reference } = view;
+  getBox(state, side, view) {
+    const { label, point } = state;
+    const { zoom, reference } = view;
     const layout = (label.layout ??= this.layoutText(label));
     const scale = zoom ** (label.growth ?? 0) * getTextPerspective(reference, point.depth);
-    const radius = this.getStarRadius(label, view);
+    const radius = this.getStarRadius(state, view);
     const origin = getTextOrigin(label, layout, side);
     const left = point.x + side[0] * radius + origin.x * scale;
     const middle = point.y - side[1] * radius - origin.y * scale;
@@ -168,49 +192,58 @@ export class SpaceLayout {
     const { width, height, now, hasMoved, reserved = [], firstLabel = null } = view;
     const discs = this.projectDiscs(view);
     if (hasMoved) this.lastMove = now;
-    const isMoving = now - this.lastMove < REST_AFTER_MS;
-    const delay = this.isFresh ? 0 : isMoving ? MOVING_DELAY_MS : RESTING_DELAY_MS;
-    const taken = new ScreenMarks(width, height);
-    const covered = new ScreenMarks(width, height);
-    reserved.forEach(box => taken.fill({ left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height }));
-    if (discs.length <= UNCROWDED_STAR_COUNT) {
-      discs.forEach(({ x, y, radius }) => {
-        if (radius > 2) covered.fill({ left: x - radius * 0.7, right: x + radius * 0.7, top: y - radius * 0.7, bottom: y + radius * 0.7 });
-      });
-    }
-    const depths = new ScreenDepths(width, height, discs);
-    const context = { ...view, taken, covered, depths, delay, isMoving, crowding: getCrowding(view.discs?.length ?? 0), point: {} };
-
     this.frame += 1;
-    let isWaiting = isMoving;
-    const visit = (states, wasShown) => states.forEach(state => {
-      if (state.visited === now || state.isShown !== wasShown) return;
-      state.visited = now;
-      if (this.updateState(state, context)) isWaiting = true;
-    });
+    const isMoving = now - this.lastMove < REST_AFTER_MS;
+    const taken = new ScreenMarks(width, height);
+    reserved.forEach(box => taken.fill({ left: box.x, top: box.y, right: box.x + box.width, bottom: box.y + box.height }));
+    const isCrowded = discs.length > UNCROWDED_STAR_COUNT;
+    const context = {
+      ...view,
+      isMoving,
+      firstLabel,
+      crowding: getCrowding(discs.length),
+      delay: this.isFresh ? 0 : isMoving ? MOVING_DELAY_MS : RESTING_DELAY_MS,
+      /** Text with a place, and places that nearer text is about to take. */
+      taken,
+      claimed: new ScreenMarks(width, height),
+      /** All text of the last frame, also what comes later in this one. */
+      occupied: new ScreenMarks(width, height),
+      /** Stars that hide what is behind them, and all stars that text should keep off. */
+      covers: new ScreenDepths(width, height, discs.filter(({ radius }) => radius > MIN_COVER_RADIUS)),
+      stars: new ScreenDepths(width, height, isCrowded ? [] : discs.filter(({ radius }) => radius > MIN_DISC_RADIUS), 0.85)
+    };
+
+    const active = [];
     let index = 0;
     this.states.forEach(state => {
       index += 1;
-      const isIdle = isMoving && !this.isFresh && !state.isShown && state.freeSince === null;
-      state.visited = isIdle && index % SEARCH_FRAMES !== this.frame % SEARCH_FRAMES ? now : -1;
+      const isIdle = !state.isShown && state.freeSince === null && isMoving && !this.isFresh && state.label !== firstLabel;
+      if (isIdle && index % SEARCH_FRAMES !== this.frame % SEARCH_FRAMES) return;
+      const canMove = state.label.places && !state.isShown;
+      if (!canMove && !this.isInView(state, context)) {
+        state.isShown = false;
+        state.freeSince = null;
+        return;
+      }
+      state.order = this.getOrder(state, firstLabel);
+      if (state.isShown) context.occupied.fill(this.getBox(state, state.side, context));
+      active.push(state);
     });
-    const first = [...this.states.values()].filter(({ label }) => label === firstLabel);
-    first.forEach(state => {
-      state.isShown ||= this.isInView(state, context);
-      state.side ??= SIDES.right;
-    });
-    visit(first, true);
-    // The best-known stars come first. After that, what is there goes before what could come.
-    const [main = [], ...others] = this.groups;
-    main.forEach(state => { state.isMain = true; });
-    visit(main, true);
-    visit(main, false);
-    others.forEach(states => visit(states, true));
-    others.forEach(states => visit(states, false));
+    active.sort((left, right) => left.order - right.order);
 
+    let isWaiting = isMoving;
+    active.forEach(state => { if (this.updateState(state, context)) isWaiting = true; });
     const isFading = this.fade(now);
     this.isFresh = false;
     return { hasChanged: this.hasChanged, isBusy: isFading || isWaiting };
+  }
+
+  /** Lower comes first: the selected star, then stars from near to far, then other text. */
+  getOrder({ label, group, point, isShown }, firstLabel) {
+    if (label === firstLabel) return -Infinity;
+    // Text that can move has no depth of its own. It keeps the order of its group.
+    const depth = label.places ? 0 : point.depth * (isShown ? 1 - STAY_BONUS : 1);
+    return label.star ? depth : (group + 1) * 1e6 + depth;
   }
 
   /** Where stars are on screen, as { x, y, depth, radius } in pixels. */
@@ -225,67 +258,91 @@ export class SpaceLayout {
     return result;
   }
 
-  isInView({ label }, { project, point, width, height }) {
-    return project(label.x, label.y, label.z, point) &&
-      point.x > 0 && point.y > 0 && point.x < width && point.y < height;
+  isInView(state, view) {
+    const { label, point } = state;
+    const { project, width, height } = view;
+    if (!project(label.x, label.y, label.z, point)) return false;
+    if (point.x <= 0 || point.y <= 0 || point.x >= width || point.y >= height) return false;
+    if (label === view.firstLabel) return true;
+    if (label.span !== undefined) {
+      // The length of a line is only written on lines that are longer than the text.
+      const { width: textWidth } = (label.layout ??= this.layoutText(label));
+      return label.span * point.scale > textWidth * (state.isShown ? 1 : 1.3);
+    }
+    return !this.isBehindStar(state, view);
   }
 
   /** Whether a star is completely behind a nearer one. */
-  isBehindStar({ label }, view) {
-    if (!label.star) return false;
-    const { point: { x, y, depth }, depths } = view;
-    const radius = this.getStarRadius(label, view);
-    return STAR_POINTS.every(([right, up]) => depths.isHidden(x + right * radius, y + up * radius, depth));
+  isBehindStar(state, view) {
+    if (!state.label.star) return false;
+    const { x, y, depth } = state.point;
+    const radius = this.getStarRadius(state, view);
+    return STAR_POINTS.every(([right, up]) => view.covers.isHidden(x + right * radius, y + up * radius, depth));
   }
 
   /**
-   * The first side on which nothing else is written and no star is covered, as { side, box }.
-   * With `acceptsStars`, a side with stars is better than none.
+   * The best side for a text, as { side, box }, or null when nearer text or a nearer star is
+   * in the way on all of them. A side is better when no star at all lies under the text, and
+   * when it drives away no text of stars farther away.
    */
-  findPlace(state, view, acceptsStars) {
-    const { taken, covered, width, crowding } = view;
-    const { label } = state;
-    let fallback = null;
+  findPlace(state, view) {
+    const { taken, claimed, occupied, stars, width, crowding } = view;
+    const { label, point } = state;
+    let best = null;
     for (const side of label.centered ? CENTER_ONLY : STAR_SIDES) {
       const box = this.getBox(state, side, view);
       const space = crowding * (side[1] ? APART : 1);
       const area = grow(box, PADDING.x * space, PADDING.y * space);
-      if (box.left < 4 || box.right > width - 4 || !taken.isFree(area)) continue;
+      if (box.left < 4 || box.right > width - 4 || !taken.isFree(area) || !claimed.isFree(area)) continue;
       // Names above or below their star also keep off its neighbours.
-      if (!keepsOffStars(label) || covered.isFree(side[1] ? area : box)) return { side, box };
-      fallback ??= { side, box };
+      const nearest = stars.getNearest(side[1] ? area : box);
+      const isInTheWay = label.span === undefined ? nearest < point.depth - MIN_DEPTH_DIFFERENCE : nearest < Infinity;
+      if (keepsOffStars(label) && isInTheWay) continue;
+      const cost = (nearest < Infinity ? 2 : 0) + (occupied.isFree(box) ? 0 : 1);
+      if (!best || cost < best.cost) best = { side, box, cost };
+      if (cost === 0) break;
     }
-    return acceptsStars ? fallback : null;
+    return best;
+  }
+
+  /** Moves text that may stand at several points to the best of them, first of all to where it is. */
+  findPoint(state, view) {
+    const { label } = state;
+    const start = { x: label.x, y: label.y, z: label.z };
+    let best = null;
+    for (const position of [start, ...label.places]) {
+      Object.assign(label, position);
+      const place = this.isInView(state, view) ? this.findPlace(state, view) : null;
+      if (place && (!best || place.cost < best.place.cost)) best = { position, place };
+      if (place?.cost === 0) break;
+    }
+    Object.assign(label, best?.position ?? start);
+    this.isInView(state, view);
+    return best?.place ?? null;
+  }
+
+  /** Whether shown text can stay where it is. */
+  canStay(state, box, { taken, covers, stars, isMoving, firstLabel, ...view }) {
+    const { label, point } = state;
+    if (label === firstLabel) return true;
+    const tolerance = (box.bottom - box.top) * TOLERANCE_Y;
+    if (!taken.isFree(grow(box, -TOLERANCE_X, -tolerance))) return false;
+    if (!keepsOffStars(label)) return true;
+    const middle = (box.top + box.bottom) / 2;
+    if (TEXT_POINTS.every(share => covers.isHidden(box.left + (box.right - box.left) * share, middle, point.depth))) return false;
+    // Once the map rests, a name that ended up on a star moves to a better place, if there is one. It
+    // only tries once, or it could take turns forever with other text that wants the same place.
+    if (isMoving || state.triedAt === this.lastMove || stars.getNearest(box) === Infinity) return true;
+    state.triedAt = this.lastMove;
+    return this.findPlace(state, { ...view, taken, covers, stars })?.cost !== 0;
   }
 
   /** Shows or hides one label. Returns whether it waits for its place to stay free. */
   updateState(state, view) {
-    const { taken, covered, depths, point, zoom, now, delay, isMoving, crowding, firstLabel } = view;
-    const { label } = state;
-    const isInView = this.isInView(state, view) &&
-      (!label.isMinor || label === firstLabel || zoom >= getMinorZoom(crowding) * (state.isShown ? 0.9 : 1)) &&
-      // The length of a line is only written on lines that are longer than the text.
-      (label.span === undefined || label.span * point.scale > (label.layout ??= this.layoutText(label)).width * (state.isShown ? 1 : 1.3)) &&
-      (label === firstLabel || !this.isBehindStar(state, view));
-    if (!isInView) {
-      state.isShown = false;
-      state.freeSince = null;
-      return false;
-    }
-
-    const keepsOff = keepsOffStars(label);
+    const { taken, claimed, now, delay, firstLabel } = view;
     if (state.isShown) {
       const box = this.getBox(state, state.side, view);
-      const tolerance = (box.bottom - box.top) * TOLERANCE_Y;
-      const isHidden = keepsOff && !state.isMain && TEXT_POINTS.every(share => (
-        depths.isHidden(box.left + (box.right - box.left) * share, (box.top + box.bottom) / 2, point.depth)
-      ));
-      // Once the map rests, a name that ended up on a star moves to a better place, if there is one. Other text
-      // may take that place first, so it only tries once. Otherwise both could take turns forever.
-      const isMisplaced = !isMoving && keepsOff && state.triedAt !== this.lastMove && !covered.isFree(box) &&
-        this.findPlace(state, view, false);
-      if (isMisplaced) state.triedAt = this.lastMove;
-      if (label === firstLabel || (!isHidden && !isMisplaced && taken.isFree(grow(box, -TOLERANCE_X, -tolerance)))) {
+      if (this.canStay(state, box, view)) {
         taken.fill(box);
         state.box = box;
         return false;
@@ -295,20 +352,25 @@ export class SpaceLayout {
       return false;
     }
 
-    // Only the best-known names cover stars rather than be left out.
-    const place = this.findPlace(state, view, state.isMain);
-    if (place) {
-      const { side, box } = place;
-      if (state.side !== side || state.freeSince === null) state.freeSince = now;
-      // While the old text still fades out it cannot reappear elsewhere.
-      if (state.alpha === 0 || !state.side) state.side = side;
-      taken.fill(box);
-      if (now - state.freeSince < delay || state.side !== side) return true;
-      state.isShown = true;
-      state.box = box;
+    // While the old text still fades out it cannot reappear elsewhere.
+    if (state.label.places && state.alpha > 0) return true;
+    const place = (state.label.places ? this.findPoint(state, view) : this.findPlace(state, view)) ??
+      (state.label === firstLabel ? { side: SIDES.right, box: this.getBox(state, SIDES.right, view) } : null);
+    if (!place) {
+      state.freeSince = null;
       return false;
     }
+    const { side, box } = place;
+    if (state.side !== side || state.freeSince === null) state.freeSince = now;
+    if (state.alpha === 0 || !state.side) state.side = side;
+    if (now - state.freeSince < delay || state.side !== side) {
+      claimed.fill(box);
+      return true;
+    }
+    state.isShown = true;
     state.freeSince = null;
+    state.box = box;
+    taken.fill(box);
     return false;
   }
 
