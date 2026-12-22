@@ -30,6 +30,8 @@ function createForm() {
     });
   });
   add('dust-cloud-leo', 'dust-clouds', 'checkbox', false);
+  // Classes of stars are a list, and each one says which it is.
+  ['G', 'M'].forEach(value => inputs.push({ id: `class-${value}-star`, name: 'stellar-class-show-star', type: 'checkbox', default: true, value }));
   const form = {
     reset: () => inputs.forEach(input => { input[input.type === 'range' ? 'value' : 'checked'] = input.default; }),
     dispatchEvent: () => {},
@@ -72,6 +74,11 @@ test('a preset starts from the defaults and leaves the page as it is', () => {
   applyPreset(form, PRESETS.find(({ id }) => id === 'clouds'));
   assert(form.get('dust-cloud-leo').checked, 'All clouds have one name');
   assertEqual(form.get('max-distance-slider').value, '20', 'Back to the usual distance');
+  applyPreset(form, PRESETS.find(({ id }) => id === 'suns'));
+  assert(form.get('class-G-star').checked && !form.get('class-M-star').checked, 'Only some of a list');
+  applyPreset(form, PRESETS.find(({ id }) => id === 'stars'));
+  assert(form.get('class-M-star').checked, 'All of it again');
+  assertEqual(new Set(PRESETS.map(({ settings }) => JSON.stringify(settings))).size, PRESETS.length, 'No two are the same');
   const withEmpires = PRESETS.filter(preset => { applyPreset(form, preset); return form.get('show-empires').checked; });
   assertArrayEqual(withEmpires.map(({ id }) => id), ['empires'], 'Empires are only on their own map');
 });
