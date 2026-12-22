@@ -1,42 +1,47 @@
 /**
- * @file Finds the catalogue stars that lie behind each dust cloud.
+ * @file Loads what is known about the gas clouds and works out where they are.
  */
 import { DUST_CLOUDS } from '../../shared/constants.js';
-import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { getCloudEntryName, normalizeCloudStarName } from './cloudNameUtils.js';
 import { loadCachedCloudData } from './cloudDataCache.js';
+import { buildCloudModel, getSightLines } from './cloudModel.js';
 
-function findCloud(file) {
-  return DUST_CLOUDS.find(cloud => cloud.file === file) ?? { name: file, color: '#ffffff' };
+let cloudMap = null;
+
+/** @param {Array<{ name: string, entries: Object[] }>} files */
+export function createCloudMap(files, stars) {
+  const catalogue = new Map(stars.map(star => [normalizeCloudStarName(star.Common_name_of_the_star), star]));
+  const lines = getSightLines(files, entry => {
+    const key = getCloudEntryName(entry);
+    return { key, star: catalogue.get(key) ?? null };
+  });
+  const model = buildCloudModel(files.map(({ name }) => name), lines);
+  const clouds = model.clouds.map((cloud, index) => {
+    const { file, color } = DUST_CLOUDS.find(({ name }) => name === cloud.name);
+    return { ...cloud, file, color, number: index + 1 };
+  });
+  return { ...model, clouds, lines };
 }
 
-export function getDustCloudName(file) {
-  return findCloud(file).name;
-}
-
-/** Returns { name, color, rgb, stars, listed } for one cloud file; `listed` counts the stars the file names. */
-export function matchCloudStars(file, entries, stars) {
-  const names = new Set(entries.map(getCloudEntryName));
-  const { name, color } = findCloud(file);
-  return {
-    file,
-    name,
-    color,
-    rgb: hexToUnitRgb(color),
-    listed: names.size,
-    stars: stars.filter(star => names.has(normalizeCloudStarName(star.Common_name_of_the_star)))
-  };
-}
-
-/** Loads clouds by file. Clouds that fail to load are reported through `onError` and left out. */
-export async function loadClouds(files, stars, onError = () => {}) {
-  const clouds = await Promise.all(files.map(async file => {
+/**
+ * All clouds, also those that are not selected: each one lies behind others, so they are only known together.
+ * Clouds that fail to load are reported through `onError` and left out until the next try.
+ *
+ * @returns {Promise<{ grid: Object, clouds: Object[], lines: Object[] }>}
+ */
+export async function loadCloudMap(stars, onError = () => {}) {
+  if (cloudMap) return cloudMap;
+  const files = await Promise.all(DUST_CLOUDS.map(async ({ name, file }) => {
     try {
-      return matchCloudStars(file, await loadCachedCloudData(file), stars);
+      return { name, entries: await loadCachedCloudData(file) };
     } catch (error) {
-      onError(file, error);
+      onError(name, error);
       return null;
     }
   }));
-  return clouds.filter(Boolean);
+  const loaded = files.filter(Boolean);
+  if (!loaded.length) return null;
+  const map = createCloudMap(loaded, stars);
+  if (loaded.length === files.length) cloudMap = map;
+  return map;
 }

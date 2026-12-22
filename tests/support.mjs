@@ -53,3 +53,9 @@ export const DEFAULT_FILTERS = Object.freeze({
   opacity: 'absolute-magnitude',
   showDistanceInLabels: true
 });
+
+/** Random numbers that are the same in every run. */
+export function createRandom(seed) {
+  let state = seed;
+  return () => { state = (state * 16807) % 2147483647; return state / 2147483647; };
+}

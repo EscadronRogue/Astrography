@@ -3,7 +3,7 @@
  */
 import { test } from 'node:test';
 import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions.mjs';
-import { DEFAULT_FILTERS, loadCatalogue } from './support.mjs';
+import { DEFAULT_FILTERS, createRandom, loadCatalogue } from './support.mjs';
 import { applyFilters } from '../src/features/filters/pipeline/index.js';
 import { loadStellarClassData } from '../src/features/filters/logic/stellarClassData.js';
 import { getSharedName, getStarNames } from '../src/features/labels/starLabels.js';
@@ -22,11 +22,6 @@ await loadStellarClassData();
 const RADIUS = 100;
 /** Every letter is half as wide as it is high. */
 const layoutText = ({ text, note = '', size }) => ({ width: (text.length + note.length) * size / 2, height: size * 1.05 });
-
-function createRandom(seed) {
-  let state = seed;
-  return () => { state = (state * 16807) % 2147483647; return state / 2147483647; };
-}
 
 function createSkyLayout(surface, count, seed) {
   const random = createRandom(seed);

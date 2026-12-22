@@ -65,11 +65,15 @@ export function readFilterState(form) {
     isolationCellSize: number('isolation-cell-size', 3),
     isolationOpacity: percent('isolation-opacity', 100),
 
+    showPlaces: isOn('enable-places'),
+    showPlaceNames: isOn('show-place-names'),
+    showLandmarks: isOn('show-landmarks'),
+    placeOpacity: percent('place-opacity', 60),
+
     selectedDustClouds: data.getAll('dust-clouds'),
-    dustCloudMode: data.get('dust-cloud-mode') ?? 'density',
-    cloudDensityRadius: number('cloud-density-radius', 5),
-    cloudDensityOpacity: percent('cloud-density-opacity', 100),
-    cloudOpacity: percent('cloud-opacity', 100),
+    showCloudNames: isOn('show-cloud-names'),
+    showSightLines: isOn('show-sight-lines'),
+    cloudOpacity: percent('cloud-opacity', 70),
 
     showConstellationBoundaries: isOn('show-constellation-boundaries'),
     showConstellationNames: isOn('show-constellation-names'),

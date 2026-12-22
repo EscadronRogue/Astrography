@@ -6,7 +6,7 @@
     "test:browser": "node scripts/browserSmoke.mjs",
     "vendor:sync": "node scripts/syncVendor.mjs --write",
     "vendor:check": "node scripts/syncVendor.mjs --check",
-    "data:preprocess": "node scripts/buildPreprocessedData.mjs"
+    "data:preprocess": "node scripts/buildPreprocessedData.mjs && node scripts/buildPlaces.mjs"
   },
   "dependencies": {
     "jspdf": "4.2.1",

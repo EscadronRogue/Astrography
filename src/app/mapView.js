@@ -185,6 +185,12 @@ export class MapView {
     this.requestRender();
   }
 
+  /** Shown distances from the viewpoint, for layers whose materials have a `range` uniform. */
+  setLayerRange(name, from, to) {
+    this.layers.get(name)?.object?.traverse(child => child.material?.uniforms?.range?.value.set(from, to));
+    this.requestRender();
+  }
+
   /** Shows the shared picture of the sky overlays on the ground. */
   setSkyOverlay({ texture, isEmpty }) {
     if (this.picture.material.map !== texture) {

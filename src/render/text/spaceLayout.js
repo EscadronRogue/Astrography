@@ -12,6 +12,8 @@ import { getCrowding, getPerspective, getTextPerspective } from '../mapStyle.js'
 import { APART, CENTERED, PADDING, SIDES, UNCROWDED_STAR_COUNT, getTextOrigin } from './labelGeometry.js';
 
 const MARK_SIZE = 4;
+/** Text that may stand at several points prefers the first ones, unless something is in the way there. */
+const LATER_POINT_COST = 0.2;
 /** Softens sudden changes, such as when a star passes another one in depth. */
 const FADE_MS = 200;
 /** While the map moves, hidden text looks for a place only in one of so many frames. */
@@ -255,9 +257,10 @@ export class SpaceLayout {
     return { hasChanged: this.hasChanged, isBusy: isFading || this.frame - this.lastMovedFrame < SEARCH_FRAMES };
   }
 
-  /** Lower comes first: the selected star, then stars from near to far, then other text. */
+  /** Lower comes first: the selected star, text marked `isFirst`, then stars from near to far, then other text. */
   getOrder({ label, group, point, strength }, firstLabel) {
     if (label === firstLabel) return -Infinity;
+    if (label.isFirst) return -1e6 + group;
     // Text that can move has no depth of its own. It keeps the order of its group.
     const depth = label.places ? 0 : point.depth * (strength > 0.5 ? 1 - STAY_BONUS : 1);
     return label.star ? depth : (group + 1) * 1e6 + depth;
@@ -347,17 +350,17 @@ export class SpaceLayout {
     return best;
   }
 
-  /** Moves text that may stand at several points to the best of them, first of all to where it is. */
+  /** Moves text that may stand at several points to the best of them. */
   findPoint(state, view) {
     const { label } = state;
     const start = { x: label.x, y: label.y, z: label.z };
     let best = null;
-    for (const position of [start, ...label.places]) {
+    label.places.forEach((position, index) => {
       Object.assign(label, position);
       const place = this.isInView(state, view) ? this.findPlace(state, view) : null;
-      if (place && (!best || place.cost < best.place.cost)) best = { position, place };
-      if (place?.cost === 0) break;
-    }
+      const cost = (place?.cost ?? Infinity) + index * LATER_POINT_COST;
+      if (cost < (best?.cost ?? Infinity)) best = { position, place, cost };
+    });
     Object.assign(label, best?.position ?? start);
     this.isInView(state, view);
     return best?.place ?? null;

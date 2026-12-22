@@ -12,7 +12,6 @@ import { loadStellarClassData } from '../src/features/filters/logic/stellarClass
 import { readFilterState } from '../src/features/filters/state/filterStateReader.js';
 import { computeConnectionPairs, computeKNearestPairs } from '../src/features/connections/connectionPairs.js';
 import { formatConnectionDistance, getConnectionSignature } from '../src/features/connections/connectionLayer.js';
-import { getCloudCells, getCloudPairs } from '../src/features/clouds/cloudOverlay.js';
 import { getDensity, getDensityCells } from '../src/features/density/densityOverlay.js';
 import { getIsolatedCells } from '../src/features/isolation/isolationOverlay.js';
 import { createCellGrid } from '../src/features/overlays/cellGrid.js';
@@ -194,7 +193,6 @@ test('crowded and empty places are marked as such', () => {
 test('stars outside the shown range count as neighbours', () => {
   const range = { minDistance: 0, maxDistance: 10 };
   const sample = (allStars, name) => getOverlays({
-    clouds: [],
     allStars,
     filters: {
       ...DEFAULT_FILTERS, ...range,
@@ -259,16 +257,6 @@ test('the number of cells stays within bounds', () => {
     DEFAULT_OVERLAY_MAX_CELLS,
     'Runtime overlay budget should preserve the desktop cell cap'
   );
-});
-
-test('clouds link neighbouring stars', () => {
-  const at = (x, y, z) => ({ truePosition: { x, y, z, distanceTo(other) { return Math.hypot(x - other.x, y - other.y, z - other.z); } } });
-  const cloudStars = [at(0, 0, 0), at(1, 0, 0), at(2, 0, 0)];
-  assertEqual(getCloudPairs(cloudStars).length, 3, 'Every pair once');
-  const cloud = { rgb: { r: 1, g: 0, b: 0 }, stars: cloudStars };
-  const cells = getCloudCells([{ x: 0, y: 1, z: 0 }, { x: 0, y: 9, z: 0 }], cloud, 5);
-  assertEqual(cells.length, 1, 'Only cells near its stars');
-  assertClose(cells[0].alpha, 0.6 * 0.8, 1e-9, 'Fainter farther away');
 });
 
 /** Draws nothing; every letter is half as wide as it is high. */

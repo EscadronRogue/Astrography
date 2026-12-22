@@ -43,11 +43,15 @@ test('settings saved by earlier versions still work', () => {
     'dust-cloud-leo': false, 'dust-density-leo': true, 'max-distance-slider': '40', 'connection-width-slider': '0.2'
   }, 3);
   assertEqual(old['dust-cloud-leo'], true, 'A cloud that was shown as haze is still shown');
-  assertArrayEqual([old['dust-cloud-mode-density'], old['dust-cloud-mode-lines']], [true, false], 'And still as haze');
   assertEqual(old['max-distance-slider'], '40', 'Others are kept');
   assert(!('dust-density-leo' in old) && !('connection-width-slider' in old), 'Settings with another meaning are dropped');
-  const current = { 'connection-width-slider': '4' };
-  assertArrayEqual(migratePresetForm(current, 5), current, 'Current settings are left alone');
+  assertArrayEqual(
+    migratePresetForm({ 'dust-cloud-leo': true, 'dust-cloud-mode-lines': true, 'cloud-density-radius-slider': '7', 'cloud-opacity-slider': '100' }, 5),
+    { 'dust-cloud-leo': true },
+    'Clouds stay selected, without the ways of drawing them that are gone'
+  );
+  const current = { 'connection-width-slider': '4', 'cloud-opacity-slider': '50' };
+  assertArrayEqual(migratePresetForm(current, 6), current, 'Current settings are left alone');
 });
 
 test('exported pictures are large and have the shape of the map', () => {
@@ -97,7 +101,7 @@ test('no record of the data files is rejected', () => {
   const starFiles = files.filter(file => file.startsWith('stars_'));
   starFiles.forEach(file => check(`data/${file}`, validateStarBatch));
   assertArrayEqual([...readJson('data/manifest.json').files].sort(), starFiles.sort(), 'Every star file is listed');
-  const cloudFiles = files.filter(file => !file.startsWith('stars_')).map(file => `data/${file}`);
+  const cloudFiles = files.filter(file => /cloud/i.test(file)).map(file => `data/${file}`);
   cloudFiles.forEach(path => check(path, validateCloudData));
   assertArrayEqual(DUST_CLOUDS.map(({ file }) => file).sort(), cloudFiles.sort(), 'Every cloud can be selected');
   check('constellation_center.json', validateConstellationCenters);

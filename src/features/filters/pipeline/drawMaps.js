@@ -4,11 +4,11 @@
  * Every layer has a signature of the settings it depends on and is only built
  * again when that signature changes.
  */
-import { createLineLayer, SegmentBuffer } from '../../../render/layers/lineLayer.js';
+import { createLineLayer } from '../../../render/layers/lineLayer.js';
 import { SkyOverlay } from '../../../render/layers/skyOverlay.js';
 import { PointIndex } from '../../../shared/pointIndex.js';
 import { getViewpointPosition, getViewpointStarId, isDefaultViewpoint } from '../../../shared/viewpoint.js';
-import { addCloudLines, getCloudCells } from '../../clouds/cloudOverlay.js';
+import { buildCloudVolumes, buildSightLines, getCloudLabels, paintClouds } from '../../clouds/cloudOverlay.js';
 import { buildConnectionLayer, getConnectionSignature } from '../../connections/connectionLayer.js';
 import {
   buildConstellationBoundaries,
@@ -21,6 +21,8 @@ import { getStarNames } from '../../labels/starLabels.js';
 import { createCellGrid } from '../../overlays/cellGrid.js';
 import { createCellLayer, paintCells } from '../../overlays/cellLayer.js';
 import { getBudgetedOverlayGridSettings, getRuntimeOverlayMaxCells } from '../../overlays/gridBudget.js';
+import { getPlaceMap } from '../../places/placeData.js';
+import { buildLandmarks, buildPlaceVolumes, getPlaceLabels, paintPlaces } from '../../places/placeLayer.js';
 import {
   PLANES,
   buildDistanceRings,
@@ -31,10 +33,8 @@ import {
   getShownPlanes,
   getSkyGridLabels
 } from '../../planes/planeLayer.js';
-import { getDisplayDistance } from '../logic/displayMetrics.js';
 import { getLegend } from './legend.js';
 
-const CLOUD_GRID_SIZE = 2;
 /** Usual distance between neighbouring stars, which makes a good bucket size for searches. */
 const TYPICAL_STAR_SPACING = 5;
 
@@ -70,7 +70,7 @@ function sampleOverlay(name, filters, { requestedGridSize, reach = 0, settings }
   return { name, cells, gridSize, requestedGridSize, reach, signature };
 }
 
-export function getOverlays({ filters, clouds, allStars }) {
+export function getOverlays({ filters, allStars }) {
   const overlays = [];
   // Every star of the catalogue counts, also those outside the shown range or hidden by a setting:
   // a place next to a star that is not drawn is neither empty nor isolated.
@@ -101,23 +101,7 @@ export function getOverlays({ filters, clouds, allStars }) {
       opacity: filters.isolationOpacity
     });
   }
-  if (filters.dustCloudMode === 'density') {
-    clouds.forEach(cloud => overlays.push({
-      ...sampleOverlay(`cloud-${cloud.name}`, filters,
-        { requestedGridSize: CLOUD_GRID_SIZE, settings: [filters.cloudDensityRadius] },
-        cells => getCloudCells(cells, cloud, filters.cloudDensityRadius)),
-      opacity: filters.cloudDensityOpacity
-    }));
-  }
   return overlays;
-}
-
-/** Cloud stars inside the shown distance range; stars of hidden classes still count. */
-function getCloudStarsInRange(cloud, filters) {
-  return cloud.stars.filter(star => {
-    const distance = getDisplayDistance(star);
-    return distance >= filters.minDistance && distance <= filters.maxDistance;
-  });
 }
 
 function drawPlanes(map, filters, atSun) {
@@ -171,26 +155,32 @@ function drawConnections(map, connections, filters) {
   if (labels) map.setLabels('connections', labels);
 }
 
-/** Whether there is anything of a cloud on the maps, so the legend has to explain it. */
-function isCloudDrawn(cloud, filters, overlays) {
-  if (filters.dustCloudMode === 'lines') return getCloudStarsInRange(cloud, filters).length > 1;
-  return overlays.some(({ name, cells }) => name === `cloud-${cloud.name}` && cells.length > 0);
+function drawClouds(map, cloudMap, clouds, filters) {
+  const { projection } = map;
+  const { minDistance, maxDistance, cloudOpacity } = filters;
+  const signature = clouds.length > 0 && !projection.isSky && `${clouds.map(({ name }) => name)}:${getViewpointStarId()}`;
+  map.setLayer('clouds', signature, () => (signature ? buildCloudVolumes(cloudMap.grid, clouds) : null));
+  map.setLayerOpacity('clouds', cloudOpacity);
+  map.setLayerRange('clouds', minDistance, maxDistance);
+  const hasLines = signature && filters.showSightLines;
+  map.setLayer('sight-lines', hasLines && `${signature}:${minDistance}:${maxDistance}`, () => (
+    hasLines ? buildSightLines(cloudMap.lines, clouds, filters) : null
+  ));
+  map.setLabels('clouds', filters.showCloudNames ? getCloudLabels(projection, clouds, filters) : []);
 }
 
-function drawClouds(map, clouds, filters) {
-  const isShown = filters.dustCloudMode === 'lines' && clouds.length > 0;
-  const signature = isShown && JSON.stringify([
-    clouds.map(cloud => cloud.name), filters.minDistance, filters.maxDistance, getViewpointStarId()
-  ]);
-  map.setLayer('cloud-lines', signature, () => {
-    if (!isShown) return null;
-    const segments = new SegmentBuffer();
-    clouds.forEach(cloud => {
-      addCloudLines(segments, map.projection, cloud, getCloudStarsInRange(cloud, filters));
-    });
-    return createLineLayer(segments, { renderOrder: 2 });
-  });
-  map.setLayerOpacity('cloud-lines', filters.cloudOpacity);
+function drawPlaces(map, filters) {
+  const { projection } = map;
+  const isShown = filters.showPlaces && getPlaceMap() !== null;
+  const { minDistance, maxDistance } = filters;
+  const signature = `${minDistance}:${maxDistance}:${getViewpointStarId()}`;
+  const hasVolumes = isShown && !projection.isSky;
+  map.setLayer('places', hasVolumes && `seen from ${getViewpointStarId()}`, () => (hasVolumes ? buildPlaceVolumes() : null));
+  map.setLayerOpacity('places', filters.placeOpacity);
+  map.setLayerRange('places', minDistance, maxDistance);
+  const hasLandmarks = isShown && filters.showPlaceNames && filters.showLandmarks;
+  map.setLayer('landmarks', hasLandmarks && signature, () => (hasLandmarks ? buildLandmarks(projection, filters) : null));
+  map.setLabels('places', isShown && filters.showPlaceNames ? getPlaceLabels(projection, filters) : []);
 }
 
 function drawCells(map, overlays) {
@@ -205,25 +195,36 @@ function drawCells(map, overlays) {
 }
 
 /** Density, isolation, clouds and constellation colors, painted once for all sky maps. */
-function updateSkyOverlay(overlays, showFills) {
+function updateSkyOverlay({ overlays, showFills, cloudMap, clouds, filters }) {
   skyOverlay ??= new SkyOverlay();
-  const signature = JSON.stringify([showFills, overlays.map(({ name, signature: own, opacity }) => [name, own, opacity])]);
+  const showPlaces = filters.showPlaces && getPlaceMap() !== null;
+  const { minDistance, maxDistance, placeOpacity, cloudOpacity } = filters;
+  const range = [minDistance, maxDistance, getViewpointStarId()];
+  const signature = JSON.stringify([
+    showFills,
+    showPlaces && [...range, placeOpacity],
+    clouds.length > 0 && [...range, cloudOpacity, clouds.map(({ name }) => name)],
+    overlays.map(({ name, signature: own, opacity }) => [name, own, opacity])
+  ]);
   skyOverlay.update(signature, target => {
     if (showFills) paintConstellationFills(target);
+    if (showPlaces) paintPlaces(target, filters);
+    if (clouds.length) paintClouds(target, cloudMap.grid, clouds, filters);
     overlays.forEach(({ cells, gridSize, opacity }) => paintCells(target, cells, gridSize, opacity));
   });
   return skyOverlay;
 }
 
-/** @returns {{ overlays: Array, cloudCounts: Object }} The counts say how many stars of each cloud are in range. */
-export function drawMaps(ctx, { filters, clouds, stars, connections, skyStars, skyConnections }) {
+/** @returns {{ overlays: Array }} */
+export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars, skyConnections }) {
   const maps = Object.values(ctx.getMaps());
   const allStars = ctx.state.cachedStars;
   const atSun = isDefaultViewpoint();
-  const overlays = getOverlays({ filters, clouds, allStars });
+  const overlays = getOverlays({ filters, allStars });
+  const clouds = cloudMap?.clouds.filter(({ file }) => filters.selectedDustClouds.includes(file)) ?? [];
   const legend = filters.showLegend ? getLegend(filters, {
     stars,
-    clouds: clouds.filter(cloud => isCloudDrawn(cloud, filters, overlays)),
+    clouds,
     planes: getShownPlanes(filters, atSun)
   }) : [];
   const names = getStarNames(stars);
@@ -241,17 +242,14 @@ export function drawMaps(ctx, { filters, clouds, stars, connections, skyStars, s
     map.setStarNameOpacity(filters.starNameOpacity);
     map.setStars(isSky ? skyStars : stars, names);
     drawConnections(map, isSky ? skyConnections : connections, filters);
-    drawClouds(map, clouds, filters);
-    if (isSky) map.setSkyOverlay(updateSkyOverlay(overlays, atSun && filters.showConstellationOverlay));
+    drawClouds(map, cloudMap, clouds, filters);
+    drawPlaces(map, filters);
+    if (isSky) map.setSkyOverlay(updateSkyOverlay({
+        overlays, cloudMap, clouds, filters, showFills: atSun && filters.showConstellationOverlay
+      }));
     else drawCells(map, overlays);
     map.setLegend(legend);
   });
 
-  return {
-    overlays,
-    cloudCounts: Object.fromEntries(clouds.map(cloud => [
-      cloud.file,
-      { shown: getCloudStarsInRange(cloud, filters).length, listed: cloud.listed }
-    ]))
-  };
+  return { overlays };
 }

@@ -83,6 +83,7 @@ export const FLAT = Object.freeze({
   /** Paths are kept on the globe and laid flat when they are drawn. */
   unitsPerPathUnit: EQUIRECT_HEIGHT / (Math.PI * GLOBE_RADIUS),
   getStarPosition: star => star.equirectPosition,
+  getPlace: position => uvToScene(spherePositionToUv(position)),
   getLine: getSkyArc,
   getSkyPoint: (ra, dec) => equatorialToCartesian(ra, dec, GLOBE_RADIUS),
   toScene: point => uvToScene(spherePositionToUv(point)),

@@ -3,6 +3,8 @@
  */
 import { loadStellarClassData } from '../../features/filters/logic/stellarClassData.js';
 import { hiddenNames, hiddenStars } from '../../features/filters/logic/starVisibility.js';
+import { LOCAL_CLOUD } from '../../features/clouds/cloudModel.js';
+import { PLACE_TYPES, describePlace } from '../../features/places/placeData.js';
 import { CATALOGUE_COMPLETE_LIMIT_LY, DUST_CLOUDS } from '../../shared/constants.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
 import { bindRangeItems, syncRangeItems } from './rangeControl.js';
@@ -100,13 +102,36 @@ function buildDustCloudList() {
   });
   button.form.addEventListener('change', sync);
 
-  return cloudCounts => {
+  /** Says how close the clouds are, once that is known. */
+  return cloudMap => {
     sync();
     counts.forEach((element, file) => {
-      const count = cloudCounts[file];
-      element.textContent = count ? `${count.shown} of ${count.listed}` : '';
+      const cloud = cloudMap?.clouds.find(other => other.file === file);
+      if (!cloud) return;
+      element.textContent = cloud.name === LOCAL_CLOUD ? 'around the Sun' : `closer than ${Math.ceil(cloud.nearest)} LY`;
     });
   };
+}
+
+/** The list of all seas, continents and landmarks. A click on one shows it on the maps. */
+export function buildPlaceList(places, onSelect) {
+  document.getElementById('place-list').replaceChildren(...places.map(place => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'place-button';
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = PLACE_TYPES[place.type].color;
+    const name = document.createElement('span');
+    name.className = 'place-name';
+    name.textContent = place.name;
+    const text = document.createElement('span');
+    text.className = 'place-text';
+    text.textContent = describePlace(place);
+    button.append(swatch, name, text);
+    button.addEventListener('click', () => onSelect(place));
+    return button;
+  }));
 }
 
 function setNote(element, text) {
@@ -157,7 +182,7 @@ export async function buildSidebar() {
   await loadStellarClassData();
 
   const classControls = buildStellarClassControls(form);
-  const updateCloudCounts = buildDustCloudList();
+  const updateClouds = buildDustCloudList();
   bindRangeItems(form);
   bindDistanceRange();
   setupMenu();
@@ -175,10 +200,10 @@ export async function buildSidebar() {
 
   return {
     sync,
-    /** After a filter run: star counts, cloud counts and notes. */
-    update({ filters, candidates, cloudCounts, overlays }) {
+    /** After a filter run: star counts, distances of the clouds and notes. */
+    update({ filters, candidates, cloudMap, overlays }) {
       classControls.update(candidates);
-      updateCloudCounts(cloudCounts);
+      updateClouds(cloudMap);
       updateNotes({ filters, overlays });
     }
   };

@@ -7,7 +7,7 @@ import { readStorageItem, removeStorageItem, writeStorageItem } from '../shared/
 import { logWarn } from '../shared/logger.js';
 
 export const PRESET_KEY = 'astrography-presets';
-export const PRESET_SCHEMA_VERSION = 5;
+export const PRESET_SCHEMA_VERSION = 6;
 const REMEMBER_ID = 'enable-save-presets';
 
 /** Brings settings saved by earlier versions into the current form. */
@@ -15,27 +15,22 @@ export function migratePresetForm(savedForm, schemaVersion = 1) {
   const form = { ...savedForm };
   if (schemaVersion < 4) {
     // Clouds used to have one checkbox for the lines and another one for the haze.
-    let hasDensity = false;
-    const hasLines = Object.entries(savedForm).some(([id, value]) => (
-      id.startsWith('dust-cloud-') && !id.startsWith('dust-cloud-mode-') && value === true
-    ));
     Object.entries(savedForm).forEach(([id, value]) => {
       if (!id.startsWith('dust-density-')) return;
-      if (value === true) {
-        form[id.replace('dust-density-', 'dust-cloud-')] = true;
-        hasDensity = true;
-      }
+      if (value === true) form[id.replace('dust-density-', 'dust-cloud-')] = true;
       delete form[id];
     });
-    if (!('dust-cloud-mode-lines' in savedForm) && (hasDensity || hasLines)) {
-      form['dust-cloud-mode-density'] = hasDensity;
-      form['dust-cloud-mode-lines'] = !hasDensity;
-    }
   }
   if (schemaVersion < 5) {
     // The thickness was in units of the scene and is now in pixels.
     delete form['connection-width-slider'];
     delete form['connection-width-number'];
+  }
+  if (schemaVersion < 6) {
+    // Clouds were drawn around the stars behind them, and are now bodies with an opacity of their own.
+    Object.keys(form)
+      .filter(id => /^(dust-cloud-mode|cloud-density|cloud-opacity)-/.test(id))
+      .forEach(id => { delete form[id]; });
   }
   return form;
 }

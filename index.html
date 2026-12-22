@@ -235,34 +235,39 @@
           </div>
         </details>
 
-        <details class="panel" id="panel-clouds" data-active-when="dust-clouds">
-          <summary>Dust clouds</summary>
+        <details class="panel" id="panel-places" data-active-when="enable-places">
+          <summary>Seas and continents</summary>
           <div class="filter-content">
-            <p class="hint">Each cloud was found in the light of the stars behind it. The numbers say how many of those stars are in the shown distance range.</p>
+            <label class="filter-item"><input type="checkbox" id="enable-places" name="enable-places" /><span>Show the geography of the nearest 20 LY</span></label>
+            <fieldset class="dependent" data-needs="enable-places">
+            <label class="filter-item"><input type="checkbox" id="show-place-names" name="show-place-names" checked /><span>Names</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-landmarks" name="show-landmarks" checked /><span>Mountains, straits and other landmarks</span></label>
+            <div class="filter-item range-item">
+              <label for="place-opacity-slider">Opacity</label>
+              <span class="range-value"><input type="number" id="place-opacity-number" min="0" max="100" step="1" value="60" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="place-opacity-slider" name="place-opacity" min="0" max="100" step="1" value="60" />
+            </div>
+            </fieldset>
+            <p class="hint">Seas are regions almost without stars, continents have many. This landscape came about by chance, but it will stay like this for tens of thousands of years.</p>
+            <h4 class="filter-subhead">Places</h4>
+            <div id="place-list"></div>
+          </div>
+        </details>
+
+        <details class="panel" id="panel-clouds" data-active-when="dust-clouds">
+          <summary>Gas clouds</summary>
+          <div class="filter-content">
+            <p class="hint">Thin clouds of gas and a little dust between the stars. They are known from the shadows they leave in starlight: this tells their direction and thickness, but only an upper limit for the distance. Each one is drawn as close as it can be.</p>
             <div class="filter-item filter-button-row"><button type="button" id="toggle-all-dust-clouds">Select all</button></div>
             <div id="dust-cloud-selection-container"></div>
-            <h4 class="filter-subhead">Shown as</h4>
-            <label class="filter-item"><input type="radio" id="dust-cloud-mode-density" name="dust-cloud-mode" value="density" checked /><span>Haze around the stars</span></label>
-            <fieldset class="dependent" data-needs="dust-cloud-mode-density">
-            <div class="filter-item range-item">
-              <label for="cloud-density-radius-slider">Reach</label>
-              <span class="range-value"><input type="number" id="cloud-density-radius-number" min="1" max="20" step="1" value="5" aria-label="Reach" /><span class="unit">LY</span></span>
-              <input type="range" id="cloud-density-radius-slider" name="cloud-density-radius" min="1" max="20" step="1" value="5" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="cloud-density-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="cloud-density-opacity-number" min="0" max="100" step="1" value="100" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="cloud-density-opacity-slider" name="cloud-density-opacity" min="0" max="100" step="1" value="100" />
-            </div>
-            </fieldset>
-            <label class="filter-item"><input type="radio" id="dust-cloud-mode-lines" name="dust-cloud-mode" value="lines" /><span>Lines between the stars</span></label>
-            <fieldset class="dependent" data-needs="dust-cloud-mode-lines">
+            <h4 class="filter-subhead">Shown with</h4>
+            <label class="filter-item"><input type="checkbox" id="show-cloud-names" name="show-cloud-names" checked /><span>Names</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-sight-lines" name="show-sight-lines" /><span>Lines to the stars behind them (3D map)</span></label>
             <div class="filter-item range-item">
               <label for="cloud-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="cloud-opacity-number" min="0" max="100" step="1" value="100" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="cloud-opacity-slider" name="cloud-opacity" min="0" max="100" step="1" value="100" />
+              <span class="range-value"><input type="number" id="cloud-opacity-number" min="0" max="100" step="1" value="70" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="cloud-opacity-slider" name="cloud-opacity" min="0" max="100" step="1" value="70" />
             </div>
-            </fieldset>
           </div>
         </details>
 

@@ -1,14 +1,22 @@
 /**
- * @file A soft picture of the whole sky (constellation fills, density,
- * isolation and dust clouds), painted once and shown on both the flat map and
- * the globe, so the two always agree.
+ * @file A soft picture of the whole sky (constellation fills, density, isolation,
+ * gas clouds, seas and continents), painted once and shown on both the flat map
+ * and the globe, so the two always agree.
  */
 import * as THREE from '../../vendor/three.js';
+import { equatorialToCartesian } from '../../shared/celestialFrame.js';
 import { raDecToUV, spherePositionToUv, unwrapUvSequence } from '../../shared/uvUtils.js';
+import { lookThrough } from '../../shared/volumeGrid.js';
 import { rgbToHex } from '../../shared/colorParsing.js';
 
 export const SKY_OVERLAY_WIDTH = 2048;
 export const SKY_OVERLAY_HEIGHT = 1024;
+
+/** Directions in which volumes are looked through. The picture is enlarged softly from there. */
+const VOLUME_WIDTH = 384;
+const VOLUME_HEIGHT = 192;
+/** Columns repeated on both sides, so the picture has no seam at 0 hours. */
+const SEAM = 2;
 
 const PUFF_SIZE = 64;
 /** Keeps puffs from being stretched across the whole map right at the poles. */
@@ -93,6 +101,50 @@ export class SkyOverlay {
       this.puffs.set(key, puff);
     }
     return puff;
+  }
+
+  /**
+   * Paints the bodies of a VolumeGrid (see volumeGrid.js) as they look from a viewpoint.
+   *
+   * @param {Object} grid
+   * @param {Object} options.origin - The viewpoint, seen from the Sun.
+   * @param {Array} options.colors - { r, g, b } by number, counted from 1. Bodies without a color are left out.
+   * @param {number} options.from - Shown distances from the viewpoint.
+   * @param {number} options.to
+   * @param {number} options.density - How much is covered per light-year.
+   */
+  paintVolume(grid, { origin, colors, ...options }) {
+    const width = VOLUME_WIDTH + 2 * SEAM;
+    const picture = this.canvas.ownerDocument.createElement('canvas');
+    Object.assign(picture, { width, height: VOLUME_HEIGHT });
+    const context = picture.getContext('2d');
+    const image = context.createImageData(width, VOLUME_HEIGHT);
+    const sum = [0, 0, 0];
+    const add = (number, share) => {
+      const color = colors[number - 1];
+      if (!color) return false;
+      sum[0] += color.r * share;
+      sum[1] += color.g * share;
+      sum[2] += color.b * share;
+      return true;
+    };
+    for (let row = 0; row < VOLUME_HEIGHT; row += 1) {
+      const dec = (0.5 - (row + 0.5) / VOLUME_HEIGHT) * Math.PI;
+      for (let column = 0; column < width; column += 1) {
+        sum.fill(0);
+        const direction = equatorialToCartesian((column - SEAM + 0.5) / VOLUME_WIDTH * 2 * Math.PI, dec);
+        const covered = lookThrough(grid, origin, direction, options, add);
+        if (covered < 0.004) continue;
+        const offset = (row * width + column) * 4;
+        for (let channel = 0; channel < 3; channel += 1) image.data[offset + channel] = sum[channel] / covered * 255;
+        image.data[offset + 3] = covered * 255;
+      }
+    }
+    this.isEmpty = false;
+    context.putImageData(image, 0, 0);
+    const scale = this.canvas.width / VOLUME_WIDTH;
+    this.context.imageSmoothingQuality = 'high';
+    this.context.drawImage(picture, -SEAM * scale, 0, width * scale, this.canvas.height);
   }
 
   /** Paints a soft spot at the direction of `position`, `angularRadius` radians wide. */

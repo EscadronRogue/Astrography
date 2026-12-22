@@ -161,7 +161,7 @@ const TESTS = {
       async 'draws every overlay'(user) {
         for (const [panel, id] of [
           ['panel-connections', 'enable-connections'], ['panel-density', 'enable-density-filter'],
-          ['panel-isolation', 'enable-isolation-filter'], ['panel-clouds', 'toggle-all-dust-clouds'],
+          ['panel-isolation', 'enable-isolation-filter'], ['panel-places', 'enable-places'], ['panel-clouds', 'toggle-all-dust-clouds'],
           ['panel-constellations', 'show-constellation-overlay'], ['panel-planes', 'show-galactic-plane']
         ]) {
           await user.openPanel(panel);
@@ -169,6 +169,18 @@ const TESTS = {
         }
         await user.checkMaps();
         await user.screenshot('overlays');
+      },
+      async 'turns the maps to a sea from the list'(user) {
+        await user.openPanel('panel-places');
+        const map = user.get('map3D');
+        await map.scrollIntoViewIfNeeded();
+        const before = await map.screenshot();
+        await user.page.getByRole('button', { name: /^Boötes Ocean/ }).click();
+        await user.page.waitForTimeout(500);
+        await map.scrollIntoViewIfNeeded();
+        assert(!before.equals(await map.screenshot()), 'The 3D map did not move');
+        await user.checkMaps();
+        await user.screenshot('places');
       },
       async 'finds a star and looks at the sky from there'(user) {
         await user.get('star-search-input').fill('gliese581');

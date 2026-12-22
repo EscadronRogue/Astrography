@@ -8,7 +8,11 @@ Maps of 9,500 stars within 100 light-years of the Sun, in the browser.
 - **Sky map** – the whole sky unrolled, by right ascension and declination. It goes on past its left and right edges, so any part of the sky can be moved to the middle.
 - **Globe** – the same sky on a ball, seen from outside.
 
-You can search for a star by any of its names, open its details, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, interstellar clouds, constellations, and the planes of the galaxy, the ecliptic and the equator.
+You can search for a star by any of its names, open its details, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, seas and continents, interstellar gas clouds, constellations, and the planes of the galaxy, the ecliptic and the equator.
+
+**Seas and continents** name the landscape within 20 light-years: regions almost without stars, such as the Boötes Ocean, and regions with many, such as the Sirius Continent, with straits and mountains in between. It came about by chance, but it will stay like this for tens of thousands of years.
+
+![Seas and continents in the 3D map](screenshots/places.webp)
 
 Every map can be saved as PNG or PDF. The 3D map can also be saved as an STL model, or as a kit for 3D printing: one numbered ball for each star system and the tubes between them.
 
@@ -45,6 +49,7 @@ On Windows PowerShell, write `npm.cmd` instead of `npm` if scripts are blocked.
 | --- | --- |
 | `data/stars_*.json` | The star catalogue, collected from [stellarcatalog.com](https://www.stellarcatalog.com). |
 | `data/preprocessed/` | What the page loads. Made from the catalogue by `npm run data:preprocess`; never edit it by hand. |
+| `data/places.json` | The seas and continents. Made from the catalogue by the same command. |
 | `data/*_cloud*.json` | The stars behind which each interstellar cloud was found. |
 | `constellation_*`, `stellar_class.json` | Boundaries, names and centers of the constellations; look of the spectral classes. |
 
@@ -65,7 +70,7 @@ After changing the catalogue or `src/data/starCorrections.js`, run `npm run data
 | Folder | Content |
 | --- | --- |
 | `src/app/` | Start of the page, the maps, viewpoint, saved settings, export buttons. |
-| `src/features/` | One folder for each thing on the maps: filters, connections, density, isolation, clouds, constellations, planes, labels, export. |
+| `src/features/` | One folder for each thing on the maps: filters, connections, density, isolation, places (seas and continents), clouds, constellations, planes, labels, export. |
 | `src/render/` | Drawing: projections, cameras, stars, lines, names, legend, tooltips. |
 | `src/ui/` | Settings, search and map buttons. |
 | `src/data/` | Loading, checking and correcting the star data. |
@@ -79,4 +84,6 @@ Some things worth knowing:
 - **The three maps are one map in three projections.** `src/app/mapView.js` is the only map class. What differs between them is one small file each in `src/render/projections/`: where stars and lines go, and which camera looks at them. How things look, such as the size of stars, the strength of text, and how both change with the zoom, the distance and the number of stars, is decided once in `src/render/mapStyle.js`.
 - **Text is part of the maps.** `src/render/text/` draws names, distances and scales in the same scene as the stars: flat on the sky map, bent along the ground of the globe, and facing the viewer in the 3D map. Names have the color of their star. On the two sky maps (`skyLayout.js`) every text has a fixed place that depends only on the zoom, so moving the map never makes it jump or vanish, and zooming in only adds more. What would overlap is left out. In the 3D map (`spaceLayout.js`), where stars pass in front of each other, the names of nearer stars take precedence: a name is only missing when nearer text or a nearer star is in its way. How visible a name is depends only on the current view: it fades as nearer text comes close and returns as the gap opens, so nothing is left to change when the map stops.
 - **Crowded, empty and isolated space** is measured with every star of the catalogue, also those outside the shown range or hidden by a setting. Places are left out when part of what surrounds them lies beyond 95 light-years, where the catalogue ends (`src/features/overlays/cellGrid.js`).
+- **Seas and continents** come from `scripts/findPlaces.mjs`. It smooths the number of star systems around every point, corrects it for faint stars that are not known yet, and divides space like a landscape under water: every sea is a basin around an empty point, every continent a massif around a crowded one. Size decides between ocean, sea and lake. Empty regions are named after the constellation in their direction, crowded ones after their best-known star. Compared with random skies, the stars are spread as evenly as chance would spread them, so these are places, not physical structures.
+- **Gas clouds** are drawn where the measurements allow them to be (`src/features/clouds/cloudModel.js`). The data files list stars whose light passed through each cloud (Redfield & Linsky 2008). This gives the direction, the thickness for an assumed density of 0.2 hydrogen atoms per cm³, and the edges, from stars nearby without that shadow. The distance is not known, apart from the nearest star behind a cloud. Each cloud is drawn as close as it can be, right behind those with a nearer star behind them.
 - **The printing kit** is built in a background worker. `src/vendor/csg.js` cuts the holes and numbers.

@@ -17,7 +17,7 @@ import {
 import { loadConstellationData, getConstellationFullNames } from '../src/features/constellations/constellationDataService.js';
 import { getConstellationOutlines } from '../src/features/constellations/constellationOutlines.js';
 import { getConstellationColorByName } from '../src/features/constellations/constellationColors.js';
-import { matchCloudStars } from '../src/features/clouds/cloudStars.js';
+import { createCloudMap } from '../src/features/clouds/cloudStars.js';
 import { getCloudEntryName, normalizeCloudStarName } from '../src/features/clouds/cloudNameUtils.js';
 import { getAppearanceClass, getDrawingMagnitude, isMoreProminentStar } from '../src/shared/stellarClassUtils.js';
 import { equatorialToCartesian, TAU } from '../src/shared/celestialFrame.js';
@@ -199,9 +199,12 @@ test('every star lies in the constellation it is listed under', async () => {
 });
 
 test('dust clouds find their stars', () => {
-  const matched = DUST_CLOUDS.map(({ file }) => matchCloudStars(file, readJson(file), stars));
-  matched.forEach(cloud => assert(cloud.stars.length > 0, `${cloud.name} has no star in the catalogue`));
-  assertEqual(matched.reduce((sum, cloud) => sum + cloud.stars.length, 0), 107, 'Stars of all clouds');
+  const { clouds, lines } = createCloudMap(DUST_CLOUDS.map(({ name, file }) => ({ name, entries: readJson(file) })), stars);
+  const names = new Set(stars.map(star => normalizeCloudStarName(star.Common_name_of_the_star)));
+  clouds.forEach(({ name }) => assert(
+    lines.some(line => line.clouds.has(name) && names.has(line.key)), `${name} has no star in the catalogue`
+  ));
+  assertEqual(lines.length, 141, 'Stars behind clouds, without the six whose position is unknown');
   assertEqual(new Set(DUST_CLOUDS.map(({ color }) => color)).size, DUST_CLOUDS.length, 'Every cloud has its own color');
   assertEqual(normalizeCloudStarName(' Alpha\u00a0Centauri-A '), 'alpha centauri a', 'Spaces and punctuation');
   assertEqual(normalizeCloudStarName('Ｓｉｒｉｕｓ / B'), 'sirius b', 'Full-width letters');

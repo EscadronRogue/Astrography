@@ -405,3 +405,27 @@ label.filter-item {
 .dependent:disabled .dependent:disabled {
   opacity: 1;
 }
+
+#place-list .place-button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1px 8px;
+  align-items: center;
+  width: 100%;
+  min-height: 0;
+  padding: 5px 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  text-align: left;
+}
+
+#place-list .place-button:hover {
+  background: rgba(141, 153, 181, 0.14);
+}
+
+.place-text {
+  grid-column: 2;
+  color: var(--fg-muted);
+  font-size: 0.85em;
+}

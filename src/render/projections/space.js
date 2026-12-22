@@ -10,6 +10,8 @@ export const SPACE = Object.freeze({
   isSky: false,
   unitsPerPathUnit: 1,
   getStarPosition: star => star.truePosition,
+  /** Position of something in space on this map. */
+  getPlace: position => position,
   getLine: ({ truePosition: a }, { truePosition: b }) => [a, a.clone().lerp(b, 0.5), b],
   getSkyPoint: equatorialToCartesian,
   toScene: point => point,

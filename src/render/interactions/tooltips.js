@@ -6,6 +6,7 @@ import { getStarId, getStarSystemName, isSolStar } from '../../shared/starUtils.
 import { getAppearanceClass } from '../../shared/stellarClassUtils.js';
 import { STELLAR_CLASS_NAMES } from '../../shared/constants.js';
 import { LIGHT_YEARS_PER_PARSEC } from '../../shared/celestialFrame.js';
+import { getPlaceOfStar } from '../../features/places/placeData.js';
 import { getApparentMagnitudeFromViewpoint, getViewpointStarId, isDefaultViewpoint } from '../../shared/viewpoint.js';
 
 const CURSOR_OFFSET = 16;
@@ -81,6 +82,8 @@ export function getDetailRows(star) {
   rows.push(['Mass', formatRatio(star.massSolar)]);
   const radius = formatRatio(star.radiusSolar);
   rows.push(['Radius', radius && star.radiusEstimated ? `≈ ${radius}` : radius]);
+  const place = getPlaceOfStar(star);
+  if (place) rows.push(['Place', place.name]);
   if (!isSolStar(star)) {
     rows.push(['Constellation', star.constellation || null]);
     rows.push(['Right ascension', formatRightAscension(star.RA_in_radian)]);

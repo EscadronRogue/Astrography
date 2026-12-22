@@ -64,7 +64,7 @@ export const GALACTIC_SOUTH_COLOR = '#4f7dff';
  */
 export const CATALOGUE_COMPLETE_LIMIT_LY = 95;
 
-/** Known dust clouds: name, data file and color on every map. */
+/** Known gas clouds: name, data file and color on every map. */
 export const DUST_CLOUDS = Object.freeze([
   { name: 'Aquila', file: 'data/Aquila_cloud_data.json', color: '#4dd8ff' },
   { name: 'Auriga', file: 'data/Auriga_cloud_data.json', color: '#ff5ca8' },

@@ -25,6 +25,7 @@ export const GLOBE = Object.freeze({
   isSky: true,
   unitsPerPathUnit: 1,
   getStarPosition: star => star.spherePosition,
+  getPlace: position => position.clone().setLength(GLOBE_RADIUS),
   getLine: getSkyArc,
   getSkyPoint: (ra, dec) => equatorialToCartesian(ra, dec, GLOBE_RADIUS),
   toScene: point => point,

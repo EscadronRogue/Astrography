@@ -14,6 +14,7 @@ import { updateViewpointControls } from './viewpointControls.js';
 import { loadStarData } from '../data/loaders/loadStarData.js';
 import { loadConstellationData } from '../features/constellations/constellationDataService.js';
 import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipeline.js';
+import { getPlacePoint, loadPlaces } from '../features/places/placeData.js';
 import { formatDistance } from '../features/filters/logic/starVisibility.js';
 import { initStarInteractions, selectStar, setupSelectionControls } from '../render/interactions/starInteractions.js';
 import { setTooltipActions } from '../render/interactions/tooltips.js';
@@ -26,9 +27,9 @@ import { endPerformanceMeasure, startPerformanceMeasure } from '../shared/perfor
 import { scheduleAfterPaint, setRenderRequester } from '../shared/renderScheduler.js';
 import { getStarSystemName } from '../shared/starUtils.js';
 import { notify, notifyError } from '../shared/userNotifications.js';
-import { setViewpointStar } from '../shared/viewpoint.js';
+import { getViewpointPosition, setViewpointStar } from '../shared/viewpoint.js';
 import { setupMapTools } from '../ui/mapTools.js';
-import { buildSidebar } from '../ui/sidebar/buildSidebar.js';
+import { buildPlaceList, buildSidebar } from '../ui/sidebar/buildSidebar.js';
 import { setupStarSearch } from '../ui/starSearch.js';
 
 const FONT_TIMEOUT_MS = 3000;
@@ -133,12 +134,26 @@ function setupInteractions(ctx, maps) {
   document.getElementById('viewpoint-banner-reset').addEventListener('click', () => ctx.changeViewpoint(null));
 }
 
+/** Turns all maps to a sea, continent or landmark, and switches them on if they are not shown yet. */
+async function showPlace(ctx, maps, place) {
+  const toggle = document.getElementById('enable-places');
+  if (!toggle.checked) {
+    toggle.checked = true;
+    ctx.syncControls();
+    ctx.saveSettings();
+    await ctx.applyFilters();
+  }
+  const { x, y, z } = getPlacePoint(place);
+  const position = getViewpointPosition().multiplyScalar(-1).add({ x, y, z });
+  maps.filter(map => map.isVisible).forEach(map => map.view.focus(map.projection.getPlace(position)));
+}
+
 export async function bootstrapApp() {
   const timer = startPerformanceMeasure('app.bootstrap');
   try {
     setProgress(0, 'Loading the stars…');
     const form = document.getElementById('filters-form');
-    const [stars, sidebar, hasConstellations] = await Promise.all([
+    const [stars, sidebar, hasConstellations, places] = await Promise.all([
       loadStarData({
         onProgress: (loaded, total) => setProgress(0.7 * loaded / total, 'Loading the stars…'),
         onMissingFiles: (failed, total) => notify(
@@ -149,11 +164,18 @@ export async function bootstrapApp() {
       }),
       buildSidebar(),
       loadConstellationData(),
+      loadPlaces().catch(error => {
+        logError('The seas and continents could not be loaded:', error);
+        return [];
+      }),
       loadMapFonts()
     ]);
     if (!stars.length) throw new Error('no star data was found.');
     if (!hasConstellations) {
       notify('Constellations are missing', 'Their data could not be loaded. Reload the page to try again.', { type: 'error' });
+    }
+    if (!places.length) {
+      notify('Seas and continents are missing', 'Their data could not be loaded. Reload the page to try again.', { type: 'error' });
     }
     state.cachedStars = stars;
     projectStars(stars);
@@ -183,6 +205,7 @@ export async function bootstrapApp() {
 
     setupInteractions(ctx, mapList);
     setupExportBindings({ state, maps, yieldToUI });
+    buildPlaceList(places, place => showPlace(ctx, mapList, place));
     setProgress(1, 'Ready');
     setTimeout(hideProgress, 500);
     endPerformanceMeasure(timer, { stars: stars.length, failed: false });
