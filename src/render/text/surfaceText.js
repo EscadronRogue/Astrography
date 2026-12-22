@@ -130,7 +130,7 @@ export class SurfaceText {
     const layouts = getLayouts(label.rows[choice]);
     const beside = isSmall && label.canStandBeside && label.accepts(label.skin.getReach(UP).center)
       ? [['below', -1], ['above', 1]].map(([id, side]) => (
-        { id, isBeside: true, side, size, layouts: getLayouts(label.rows[0]), quality: BESIDE_QUALITY - 0.01 * side }
+        { id, isBeside: true, skin: label.skin, side, size, layouts: getLayouts(label.rows[0]), quality: BESIDE_QUALITY - 0.01 * side }
       ))
       : [];
     return lines
@@ -141,12 +141,15 @@ export class SurfaceText {
       .concat(beside);
   }
 
-  /** The plane on which a name stands that does not follow a skin, as { point, right, up, normal }. */
+  /**
+   * The plane on which a name stands that does not follow a skin, as { point, right, up, normal }. After a change
+   * of the settings a name can fade out at a spot that its new label does not have any more.
+   */
   getPlane(label, spot) {
     const { sideways, forward, upward, right, viewer } = this.view;
     if (spot.isFlat) return { point: spot.point, right: sideways, up: forward, normal: UP };
     // Below or above the body as the viewer sees it.
-    const { center, reach } = label.skin.getReach(upward.map(value => value * spot.side));
+    const { center, reach } = spot.skin.getReach(upward.map(value => value * spot.side));
     const point = center.map((value, axis) => value + upward[axis] * spot.side * (reach + spot.size));
     const away = subtract(point, label.origin);
     const normal = [viewer.x - away[0], viewer.y - away[1], viewer.z - away[2]];

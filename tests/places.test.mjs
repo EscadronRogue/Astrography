@@ -337,23 +337,24 @@ function createSpaceView(filters, size = 600) {
     getQuads: () => [...name].map((_, index) => ({ x: index * height * 0.6, y: -height / 2, width: height * 0.6, height, cell: [0, 0, 1, 1], alpha: 1 }))
   }));
   const source = { opacity: 1 };
-  const labels = getPlaceLabels(SPACE, filters).map(label => ({ ...label, source }));
-  text.setLabels(labels.filter(label => label.skin || label.flat));
+  const getLabels = shown => getPlaceLabels(SPACE, shown).map(label => ({ ...label, source }));
+  const labels = getLabels(filters);
+  text.setLabels(labels);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 500);
   let now = 0;
-  const look = (x, y, z) => {
+  const look = (x, y, z, budget = Infinity) => {
     camera.position.set(x, y, z);
     camera.lookAt(0, 0, 0);
     camera.updateMatrixWorld();
     now += 1000;
     const state = text.update({
       now, zoom: 1, width: size, height: size, mapSize: size, viewer: camera.position, camera, viewKey: [x, y, z].join(),
-      project: createProjector(camera, size, size), reserved: [], discs: [], getRadius: () => 1, budget: Infinity
+      project: createProjector(camera, size, size), reserved: [], discs: [], getRadius: () => 1, budget
     });
-    text.finish();
+    if (budget) text.finish();
     return state;
   };
-  return { text, labels, look, getNames: () => text.shown.map(({ label }) => label.place) };
+  return { text, labels, look, change: shown => text.setLabels(getLabels(shown)), getNames: () => text.shown.map(({ label }) => label.place) };
 }
 
 test('names in the 3D map are written on the skin of their place', () => {
@@ -407,6 +408,30 @@ test('names in the 3D map turn with the bodies, and come to rest', () => {
   }
   const surfaces = places.filter(place => isWater(place) && !PLACE_TYPES[place.type].isCore);
   assert(surfaces.filter(({ name: place }) => all.has(place)).length >= surfaces.length - 1, `Almost all of them show up on the way around (${[...all]})`);
+});
+
+test('settings can change while names are still looking for their spots', () => {
+  const positions = [[12, 17, 48], [40, 17, -28], [-45, 5, -20]];
+  let besideCount = 0;
+  // Cuts through each of the small islands, whose names stand beside them otherwise.
+  const cuts = ['Gliese 752 Island', 'Groombridge 1618 Island', 'Gliese 440 Island'].map(name => (
+    { ...BOTH, cutPlaces: true, placeHeight: getPlace(name).height }
+  ));
+  const all = [BOTH, ...cuts, { ...BOTH, selectedPlace: 'Struve Strait' }, SEA];
+  positions.forEach(position => all.forEach(before => all.forEach(after => {
+    const { text, look, change } = createSpaceView(before);
+    look(...position);
+    besideCount += text.shown.filter(({ spot }) => spot.isBeside).length;
+    change(after);
+    // Nothing is found out yet about the new labels.
+    for (let frame = 0; frame < 3; frame += 1) {
+      look(...position, 0);
+      text.getLetters().forEach(({ point }) => assert(point.every(Number.isFinite), 'A letter is lost'));
+    }
+    look(...position);
+    text.shown.forEach(({ label }) => assert(text.labels.includes(label), 'Only names that are shown now are left'));
+  })));
+  assert(besideCount > 0, 'Some names stood beside their island');
 });
 
 test('a selected place always has its name', () => {
