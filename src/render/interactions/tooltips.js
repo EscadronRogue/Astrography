@@ -7,7 +7,7 @@ import { getAppearanceClass } from '../../shared/stellarClassUtils.js';
 import { STELLAR_CLASS_NAMES } from '../../shared/constants.js';
 import { LIGHT_YEARS_PER_PARSEC } from '../../shared/celestialFrame.js';
 import { getPlaceOfStar, getPlacePath } from '../../features/places/placeData.js';
-import { describeTerritory } from '../../features/territories/territoryLayer.js';
+import { describeTerritory } from '../../features/territories/territoryData.js';
 import { getApparentMagnitudeFromViewpoint, getViewpointStarId, isDefaultViewpoint } from '../../shared/viewpoint.js';
 
 const CURSOR_OFFSET = 16;
@@ -16,9 +16,9 @@ const SCREEN_MARGIN = 8;
 const PARALLAX_TOLERANCE = 0.1;
 
 let shown = { star: null, isPinned: false };
-let actions = { onViewFrom: () => {}, onSelect: () => {}, onClose: () => {}, getSystemStars: () => [] };
+let actions = { onViewFrom: () => {}, onSelect: () => {}, onClose: () => {}, getSystemStars: () => [], getEmpireActions: () => [] };
 
-/** @param {Object} handlers - onViewFrom(star or null), onSelect(star), onClose(), getSystemStars(star). */
+/** @param {Object} handlers - onViewFrom(star or null), onSelect(star), onClose(), getSystemStars(star), getEmpireActions(star). */
 export function setTooltipActions(handlers) {
   actions = { ...actions, ...handlers };
 }
@@ -132,6 +132,15 @@ function appendActions(tooltip, star) {
   button.addEventListener('click', () => actions.onViewFrom(isSun ? null : star));
   tooltip.append(button);
 
+  const row = createElement('div', 'tooltip-companions');
+  actions.getEmpireActions(star).forEach(({ label, run }) => {
+    const action = createElement('button', '', label);
+    action.type = 'button';
+    action.addEventListener('click', () => { run(); fill(tooltip, star); });
+    row.append(action);
+  });
+  tooltip.append(row);
+
   const close = createElement('button', 'tooltip-close', '×');
   close.type = 'button';
   close.setAttribute('aria-label', 'Close');
@@ -184,6 +193,9 @@ export function showTooltip(star, x, y, { isPinned = false } = {}) {
   }
   place(tooltip, x, y);
 }
+
+/** Whether the details stay open until they are closed. */
+export const isTooltipPinned = () => shown.isPinned && !getElement().hidden;
 
 export function hideTooltip() {
   shown = { star: null, isPinned: false };

@@ -17,6 +17,7 @@ import {
   paintConstellationFills
 } from '../../constellations/constellationLayer.js';
 import { getDensityCells } from '../../density/densityOverlay.js';
+import { getEmpires } from '../../empires/empireStore.js';
 import { getIsolatedCells } from '../../isolation/isolationOverlay.js';
 import { getStarNames } from '../../labels/starLabels.js';
 import { createCellGrid } from '../../overlays/cellGrid.js';
@@ -38,9 +39,8 @@ import {
   getShownPlanes,
   getSkyGridLabels
 } from '../../planes/planeLayer.js';
-import {
-  buildTerritories, buildTerritoryBorders, buildTerritoryLines, createTerritoryFinder, getTerritoryBody, getTerritoryLegend, paintTerritories
-} from '../../territories/territoryLayer.js';
+import { getTerritoryRegions } from '../../territories/territoryRegions.js';
+import { drawTerritories, getSliceHeight, getStarStrength, getTerritoryLegend, getTerritorySignature, paintTerritories } from './drawTerritories.js';
 import { getLegend } from './legend.js';
 
 /** Usual distance between neighbouring stars, which makes a good bucket size for searches. */
@@ -204,28 +204,11 @@ function drawPlaces(map, filters) {
     setLayer('place-borders', isOn, [...zones, cut, minDistance, maxDistance, selected?.name], () => buildPlaceBorders(filters));
     // What lies below the cut would only disturb the picture.
     map.setLayerOpacity('cut-face', Math.min(1, 1.2 * placeOpacity));
-    map.view.setHomeDirection(isCut ? CUT_DIRECTION : undefined);
+    map.view.setHomeDirection(isCut || (!isOn && getSliceHeight(filters) !== null) ? CUT_DIRECTION : undefined);
   }
   map.placeFinder = isOn ? createPlaceFinder(projection, filters) : null;
   map.showPlaceTitle(isOn ? getPlaceTitle(selected?.name) : null);
   map.setAreas(isOn && filters.showPlaceNames ? getPlaceAreas(filters) : [], createPlaceCast(projection, filters));
-}
-
-/** The space around each star. Where seas and continents are shown, it has only borders, which lie on them. */
-function drawTerritories(map, body, filters) {
-  const { projection } = map;
-  const hasFaces = !arePlacesShown(filters);
-  const ground = !hasFaces && !projection.isSky && [
-    ...Object.values(getShownZones(filters)), filters.selectedPlace, filters.cutPlaces && filters.placeHeight, filters.maxDistance
-  ];
-  const signature = body && `${body.key}:${hasFaces}:${filters.color}:${filters.territoryBySize}:${ground}`;
-  map.setLayer('territories', signature, () => {
-    if (!body) return null;
-    if (projection.isSky) return buildTerritoryLines(projection, body);
-    return hasFaces ? buildTerritories(body, filters) : buildTerritoryBorders(body, filters);
-  });
-  map.setLayerOpacity('territories', filters.territoryOpacity);
-  map.territoryFinder = body && (hasFaces || projection.isSky) ? createTerritoryFinder(projection, body) : null;
 }
 
 function drawCells(map, overlays) {
@@ -248,7 +231,7 @@ function updateSkyOverlay({ overlays, showFills, cloudMap, clouds, territories, 
   const signature = JSON.stringify([
     showFills,
     showPlaces && [...range, ...Object.values(getShownZones(filters)), placeOpacity, getSelectedPlace(filters)?.name],
-    territories && !showPlaces && [territories.key, filters.color, filters.territoryBySize, filters.territoryOpacity],
+    territories && !showPlaces && getTerritorySignature(territories, filters),
     clouds.length > 0 && [...range, cloudOpacity, clouds.map(({ name }) => name)],
     overlays.map(({ name, signature: own, opacity }) => [name, own, opacity])
   ]);
@@ -275,7 +258,7 @@ export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars,
     planes: getShownPlanes(filters, atSun)
   }) : [];
   const names = getStarNames(stars);
-  const territories = filters.showTerritories ? getTerritoryBody(filters, ctx.state.selectedStarData) : null;
+  const territories = getTerritoryRegions(filters, getEmpires(), ctx.state.selectedStarData);
 
   maps.forEach(map => {
     map.view.setContentRadius(filters.maxDistance);
@@ -288,11 +271,11 @@ export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars,
     drawScale(map, filters);
     map.setStarOpacity(filters.starOpacity);
     map.setStarNameOpacity(filters.starNameOpacity);
-    map.setStars(isSky ? skyStars : stars, names);
+    map.setStars(isSky ? skyStars : stars, names, getStarStrength(map.projection, arePlacesShown(filters) ? null : territories, filters));
     drawConnections(map, isSky ? skyConnections : connections, filters);
     drawClouds(map, cloudMap, clouds, filters);
     drawPlaces(map, filters);
-    drawTerritories(map, territories, filters);
+    drawTerritories(map, territories, filters, { arePlacesShown: arePlacesShown(filters) });
     if (isSky) map.setSkyOverlay(updateSkyOverlay({
         overlays, cloudMap, clouds, territories, filters, showFills: atSun && filters.showConstellationOverlay
       }));

@@ -380,3 +380,38 @@
   font-size: 13px;
   pointer-events: none;
 }
+
+/* What is selected, with buttons. Without them it lets the pointer through. */
+.map-place.has-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.map-place[hidden] {
+  display: none;
+}
+
+.map-place small {
+  flex-basis: 100%;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.map-place button {
+  min-height: 26px;
+  padding: 2px 9px;
+  border: 1px solid rgba(141, 153, 181, 0.45);
+  border-radius: 6px;
+  background: rgba(141, 153, 181, 0.14);
+  color: var(--fg);
+  font: inherit;
+  cursor: pointer;
+}
+
+.map-place button:hover,
+.map-place button:focus-visible {
+  border-color: var(--accent);
+}

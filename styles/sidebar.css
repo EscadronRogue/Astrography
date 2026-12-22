@@ -454,3 +454,177 @@ label.filter-item {
   background: rgba(240, 180, 80, 0.18);
   box-shadow: inset 0 0 0 1px rgba(240, 180, 80, 0.55);
 }
+
+/* Star empires */
+.emblem {
+  display: block;
+  flex: none;
+}
+
+.empire-list {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0;
+}
+
+.empire-button {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  align-items: center;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.empire-button .emblem {
+  grid-row: span 2;
+}
+
+.empire-button:hover {
+  background: rgba(141, 153, 181, 0.12);
+}
+
+.empire-button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: rgba(240, 182, 75, 0.1);
+}
+
+.empire-name {
+  overflow-wrap: anywhere;
+}
+
+.empire-text {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.empire-choices,
+.empire-members {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.empire-color {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+/* All 88 constellations. */
+.empire-emblems {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(58px, 1fr));
+  gap: 2px;
+  max-height: 262px;
+  margin: 8px 0;
+  padding: 4px;
+  overflow-y: auto;
+  border: 1px solid rgba(141, 153, 181, 0.25);
+  border-radius: 8px;
+}
+
+.empire-emblem {
+  display: grid;
+  place-items: center;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: none;
+  cursor: pointer;
+}
+
+.empire-color[aria-pressed="true"],
+.empire-emblem[aria-pressed="true"] {
+  border-color: var(--accent-strong);
+}
+
+.empire-color-input {
+  width: 40px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(141, 153, 181, 0.45);
+  border-radius: 6px;
+  background: none;
+  cursor: pointer;
+}
+
+.empire-name-input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid rgba(141, 153, 181, 0.45);
+  border-radius: 7px;
+  background: rgba(7, 10, 18, 0.6);
+  color: var(--fg);
+  font: inherit;
+}
+
+.empire-picture,
+.empire-style,
+.empire-member,
+.empire-edit,
+.empire-remove {
+  padding: 5px 10px;
+  border: 1px solid rgba(141, 153, 181, 0.45);
+  border-radius: 7px;
+  background: rgba(141, 153, 181, 0.1);
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.empire-picture:focus-within,
+.empire-picture:hover,
+.empire-member:hover,
+.empire-edit:hover {
+  border-color: var(--accent);
+}
+
+.empire-edit {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.empire-style[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.empire-edit[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #14100a;
+}
+
+.empire-remove {
+  margin-top: 14px;
+  color: var(--fg-muted);
+}
+
+.empire-remove[data-is-sure] {
+  border-color: #e0554f;
+  color: #ffb3ae;
+}
+
+
+/* There for the keyboard and screen readers. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

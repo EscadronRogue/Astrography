@@ -5,6 +5,7 @@
  * how things look follows the same rules (see render/mapStyle.js).
  */
 import * as THREE from '../vendor/three.js';
+import { drawEmblem } from '../features/empires/emblems.js';
 import { StarLayer } from '../render/layers/starLayer.js';
 import { MapControls } from '../render/interactions/mapControls.js';
 import { disposeObject3D } from '../render/engine/renderUtils.js';
@@ -22,6 +23,8 @@ const MAIN_STAR_COUNT = 15;
 const STAR_LIFT = 30;
 /** What is closer to the middle than this share of the view counts as in view, with some space around it. */
 const NEAR_VIEW = 0.75;
+/** Diameter of emblems that stand alone, in pixels. */
+const EMBLEM_SIZE = 32;
 
 export class MapView {
   /**
@@ -43,16 +46,19 @@ export class MapView {
     this.overlayCanvas.setAttribute('aria-hidden', 'true');
     this.canvas.insertAdjacentElement('afterend', this.overlayCanvas);
     this.overlayContext = this.overlayCanvas.getContext('2d');
-    this.placeTitle = document.createElement('p');
+    this.placeTitle = document.createElement('div');
     this.placeTitle.className = 'map-place';
     this.placeTitle.hidden = true;
     this.overlayCanvas.insertAdjacentElement('afterend', this.placeTitle);
     /** Finds the sea or continent at a point, see createPlaceFinder(). */
     this.placeFinder = null;
-    this.territoryFinder = null;
+    /** Finds and outlines the space around stars, see drawTerritories(). */
+    this.territories = null;
+    this.territoryRound = 0;
 
     this.starLayer = new StarLayer({ lift: projection.isSky ? STAR_LIFT : 0 });
     this.text = projection.createText(this.starLayer.uniforms);
+    this.text.onPictureLoad = () => this.requestRender();
     this.scene.add(this.starLayer.group, this.text.group);
     this.addGround();
     this.tools = this.canvas.parentElement.querySelector('.map-tools');
@@ -60,6 +66,7 @@ export class MapView {
     this.layers = new Map();
     this.starSet = new Set();
     this.legend = [];
+    this.emblems = [];
     this.hoveredStar = null;
     this.renderDirty = true;
     this.workTimer = 0;
@@ -113,18 +120,19 @@ export class MapView {
   /**
    * @param {Array} stars
    * @param {Array} names - From getStarNames(). Those of stars that are not shown are left out.
+   * @param {Function} [getStrength] - (star) → { star, name } from 0 to 1, for the disc and the name.
    */
-  setStars(stars, names) {
+  setStars(stars, names, getStrength = () => ({ star: 1, name: 1 })) {
     this.starSet = new Set(stars);
     if (!this.starSet.has(this.hoveredStar)) this.hoveredStar = null;
-    this.starLayer.setStars(stars, star => this.getStarPosition(star));
+    this.starLayer.setStars(stars, star => this.getStarPosition(star), star => getStrength(star).star);
     this.text.setDiscs(stars.map(star => {
       const { x, y, z } = this.getStarPosition(star);
       return { x, y, z, star, radius: star.displaySize ?? 1 };
     }));
-    const labels = names.filter(({ star }) => this.starSet.has(star)).map(name => {
+    const labels = names.filter(({ star }) => this.starSet.has(star)).map((name, index) => {
       const { x, y, z } = this.getStarPosition(name.star);
-      return { ...name, x, y, z };
+      return { ...name, x, y, z, alpha: name.alpha * getStrength(name.star).name, mayCoverStars: index < MAIN_STAR_COUNT };
     });
     this.text.setLabels('main-stars', labels.slice(0, MAIN_STAR_COUNT));
     this.text.setLabels('stars', labels.slice(MAIN_STAR_COUNT));
@@ -151,8 +159,21 @@ export class MapView {
     this.requestRender();
   }
 
+  /** The space around stars: { find, buildOutline }, or null while it is not shown. */
+  setTerritories(territories) {
+    this.territories = territories;
+    this.territoryRound += 1;
+    this.outlineTerritory(null);
+  }
+
   setLabelOpacity(source, opacity) {
     this.text.setOpacity(source, opacity);
+    this.requestRender();
+  }
+
+  /** Emblems at places of the scene, as { empire, place, alpha }. Those of written names are drawn above them. */
+  setEmblems(emblems) {
+    this.emblems = emblems;
     this.requestRender();
   }
 
@@ -245,19 +266,38 @@ export class MapView {
     return bestScore < 0 ? best : this.pickLabel(clientX, clientY)?.star ?? best;
   }
 
-  /** Name of the sea or continent at a point of the page, or null. */
-  /** The star around which a point of the page lies, if the space around stars is shown, or null. */
+  /** The star system in whose space a point of the page lies, if that is shown, or null. */
   pickTerritory(clientX, clientY) {
-    return this.territoryFinder?.(this.view, clientX, clientY) ?? null;
+    return this.territories?.find(this.view, clientX, clientY) ?? null;
   }
+
+  /** Shows the edges of the space around the system that the pointer is on, or nothing with null. */
+  outlineTerritory(system) {
+    const name = this.territories && system ? system.name : null;
+    this.setLayer('territory-outline', name && `${name}:${this.territoryRound}`, () => (name ? this.territories.buildOutline(system) : null));
+  }
+
+  /** Name of the sea or continent at a point of the page, or null. */
 
   pickPlace(clientX, clientY) {
     return this.placeFinder?.(this.view, clientX, clientY) ?? null;
   }
 
-  /** Says in the corner of the map which place the pointer is on. */
-  showPlaceTitle(text) {
-    this.placeTitle.textContent = text ?? '';
+  /** Says in the corner of the map what the pointer is on or what is selected, with buttons and a second line. */
+  showPlaceTitle(text, actions = [], hint = null) {
+    const content = actions.map(({ label, hint: help = label, isDisabled = false, run }) => {
+      const button = document.createElement('button');
+      Object.assign(button, { type: 'button', textContent: label, title: help, disabled: isDisabled });
+      button.setAttribute('aria-label', help);
+      button.addEventListener('click', run);
+      return button;
+    });
+    const line = document.createElement('span');
+    line.textContent = text ?? '';
+    const second = document.createElement('small');
+    second.textContent = hint ?? '';
+    this.placeTitle.replaceChildren(line, ...content, ...(hint ? [second] : []));
+    this.placeTitle.classList.toggle('has-actions', content.length > 0);
     this.placeTitle.hidden = !text;
   }
 
@@ -381,8 +421,23 @@ export class MapView {
       this.drawRing(context, this.hoveredStar, project, camera, HOVERED_COLOR, 1.1);
     }
     this.drawRing(context, this.state.selectedStarData, project, camera, SELECTED_COLOR, 1.5);
+    this.drawEmblems(context, project, camera);
     if (legend) drawLegend(context, legend);
     this.projection.drawScale?.(context, camera, width, height, legend);
+  }
+
+  /** Emblems of empires where setEmblems() put them, for maps on which other names lie on the ground. */
+  drawEmblems(context, project, camera) {
+    const point = {};
+    const round = this.projection.size?.width;
+    this.emblems.forEach(({ empire, place: { x, y, z }, alpha }) => {
+      // On a map that repeats itself, the repetition closest to the viewer counts.
+      const shift = round ? Math.round((camera.position.x - x) / round) * round : 0;
+      if (!project(x + shift, y, z, point)) return;
+      context.globalAlpha = 0.85 * alpha * this.view.getVisibility(x, y, z, camera);
+      drawEmblem(context, empire, point.x, point.y - EMBLEM_SIZE * 0.8, EMBLEM_SIZE, () => this.requestRender());
+      context.globalAlpha = 1;
+    });
   }
 
   drawRing(context, star, project, camera, color, lineWidth) {

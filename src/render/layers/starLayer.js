@@ -15,13 +15,15 @@ const VERTEX_SHADER = `
   ${VIEW_SHADER}
   attribute vec3 starPosition;
   attribute vec3 starColor;
-  attribute vec2 starStyle;
+  // Size, opacity (0 is dark), and strength (0 is see-through).
+  attribute vec3 starStyle;
   uniform float reach;
   uniform float starScale;
   uniform float lift;
   varying vec2 vOffset;
   varying vec3 vColor;
   varying float vOpacity;
+  varying float vStrength;
   varying float vPixel;
 
   void main() {
@@ -33,6 +35,7 @@ const VERTEX_SHADER = `
     vOffset = position.xy * drawn;
     vColor = starColor;
     vOpacity = starStyle.y * getStrength(clip.w);
+    vStrength = starStyle.z;
     clip.xy += position.xy * drawn * radius * 2.0 / viewport * clip.w;
     // The ground of the globe curves toward the viewer and would cut into large discs.
     float unitsPerPixel = clip.w / (projectionMatrix[1][1] * viewport.y * 0.5);
@@ -48,11 +51,12 @@ const CORE_SHADER = `
   varying vec2 vOffset;
   varying vec3 vColor;
   varying float vOpacity;
+  varying float vStrength;
   varying float vPixel;
 
   void main() {
     float distance = length(vOffset);
-    float alpha = opacity * (1.0 - smoothstep(1.0 - vPixel, 1.0 + vPixel, distance));
+    float alpha = opacity * vStrength * (1.0 - smoothstep(1.0 - vPixel, 1.0 + vPixel, distance));
     if (alpha < 0.02) discard;
     // A slightly lighter centre keeps the class color readable and still looks like a light source.
     vec3 color = mix(vColor, vec3(1.0), 0.45 * (1.0 - smoothstep(0.0, 0.8, distance)));
@@ -67,10 +71,11 @@ const GLOW_SHADER = `
   varying vec2 vOffset;
   varying vec3 vColor;
   varying float vOpacity;
+  varying float vStrength;
 
   void main() {
     float falloff = max(0.0, 1.0 - length(vOffset) / reach);
-    float alpha = 0.42 * opacity * vOpacity * falloff * falloff * falloff;
+    float alpha = 0.42 * opacity * vOpacity * vStrength * falloff * falloff * falloff;
     if (alpha < 0.003) discard;
     gl_FragColor = vec4(vColor, alpha);
   }
@@ -98,20 +103,19 @@ export class StarLayer {
     });
   }
 
-  setStars(stars, getPosition) {
+  setStars(stars, getPosition, getStrength = () => 1) {
     this.stars = stars;
     this.clear();
     if (!stars.length) return;
 
     const positions = new Float32Array(stars.length * 3);
     const colors = new Float32Array(stars.length * 3);
-    const styles = new Float32Array(stars.length * 2);
+    const styles = new Float32Array(stars.length * 3);
     stars.forEach((star, index) => {
       const { x, y, z } = getPosition(star);
       positions.set([x, y, z], index * 3);
       writeUnitRgb(colors, index * 3, star.displayColor, '#ffffff');
-      styles[index * 2] = star.displaySize ?? 1;
-      styles[index * 2 + 1] = clamp01(star.displayOpacity ?? 1);
+      styles.set([star.displaySize ?? 1, clamp01(star.displayOpacity ?? 1), clamp01(getStrength(star))], index * 3);
     });
 
     const geometry = new THREE.InstancedBufferGeometry();
@@ -120,7 +124,7 @@ export class StarLayer {
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
     geometry.setAttribute('starPosition', new THREE.InstancedBufferAttribute(positions, 3));
     geometry.setAttribute('starColor', new THREE.InstancedBufferAttribute(colors, 3));
-    geometry.setAttribute('starStyle', new THREE.InstancedBufferAttribute(styles, 2));
+    geometry.setAttribute('starStyle', new THREE.InstancedBufferAttribute(styles, 3));
     this.geometry = geometry;
 
     this.materials.forEach((material, index) => {

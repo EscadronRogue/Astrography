@@ -2,6 +2,7 @@
  * @file All text of one map: names, distances, constellations, planes and scales.
  */
 import * as THREE from '../../vendor/three.js';
+import { EmblemLayer } from '../layers/emblemLayer.js';
 import { getCrowdShare } from '../mapStyle.js';
 import { AreaText } from './areaText.js';
 import { getGlyphAtlas } from './glyphAtlas.js';
@@ -11,7 +12,7 @@ import { SpaceLayout } from './spaceLayout.js';
 import { FADE_IN, TextMesh, createTextUniforms } from './textMesh.js';
 
 /** Kinds of text. Those listed first get their place first. */
-const SOURCES = Object.freeze(['main-stars', 'clouds', 'directions', 'constellations', 'scale', 'stars', 'connections']);
+const SOURCES = Object.freeze(['empires', 'main-stars', 'clouds', 'directions', 'constellations', 'scale', 'stars', 'connections']);
 
 /** Milliseconds per frame for giving text its place: after a change, and while the map is looked at. */
 const CHANGE_BUDGET = 40;
@@ -47,7 +48,13 @@ class MapText {
     this.areaMesh = new TextMesh(this.atlas, placement === 'flat' ? 'flatSurface' : 'surface', {
       uniforms: this.uniforms, renderOrder: areaOrder, haloStrength: 0.3
     });
-    this.group.add(this.areaMesh.group, this.mesh.group, this.focusMesh.group);
+    /** Runs when a picture on an emblem is ready to be drawn. */
+    this.onPictureLoad = () => {};
+    this.emblemLayer = new EmblemLayer(() => {
+      this.areas.isStale = true;
+      this.onPictureLoad();
+    }, areaOrder + 0.02);
+    this.group.add(this.areaMesh.group, this.emblemLayer.group, this.mesh.group, this.focusMesh.group);
     this.sources = new Map(SOURCES.map(name => [name, { labels: [], opacity: 1 }]));
     this.labelsByStar = new Map();
     this.discs = [];
@@ -70,15 +77,20 @@ class MapText {
   /** Returns whether it has to be called again soon. */
   updateAreas(view) {
     const { hasChanged, isBusy } = this.areas.update(view);
-    if (hasChanged) this.areaMesh.setLetters(this.areas.getLetters());
+    if (hasChanged) this.drawAreas();
     this.view = view;
     return isBusy;
+  }
+
+  drawAreas() {
+    this.areaMesh.setLetters(this.areas.getLetters());
+    this.emblemLayer.setEmblems(this.areas.getEmblems());
   }
 
   finishAreas() {
     if (!this.view) return;
     this.areas.finish(this.view);
-    this.areaMesh.setLetters(this.areas.getLetters());
+    this.drawAreas();
   }
 
   /** Stars as { x, y, z, star, radius }, with their size from the settings as radius. */
@@ -141,6 +153,7 @@ class MapText {
 
   dispose() {
     this.areaMesh.dispose();
+    this.emblemLayer.dispose();
     this.mesh.dispose();
     this.focusMesh.dispose();
   }

@@ -154,7 +154,7 @@ const SHADER_START = `
 /** Clear in the middle, denser where the skin is seen at an angle. */
 const GAS_SHADER = `${SHADER_START}
     float skin = 1.0 - facing;
-    gl_FragColor = vec4(vTint, opacity * vStrength * (0.13 + 0.32 * skin * skin * skin));
+    gl_FragColor = vec4(vTint, opacity * strength * vStrength * (0.13 + 0.32 * skin * skin * skin));
   }
 `;
 

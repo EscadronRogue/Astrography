@@ -15,9 +15,11 @@ import { loadStarData } from '../data/loaders/loadStarData.js';
 import { loadConstellationData } from '../features/constellations/constellationDataService.js';
 import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipeline.js';
 import { ZONE_SETTINGS, getPlacePoint, getZone, loadPlaces } from '../features/places/placeData.js';
-import { setTerritoryStars } from '../features/territories/territoryLayer.js';
+import { loadEmblems } from '../features/empires/emblems.js';
+import { assignSystem, createEmpire, getActiveEmpire, getEmpireOf, loadEmpires, onEmpiresChange } from '../features/empires/empireStore.js';
+import { getSystemOf, setTerritoryStars } from '../features/territories/territoryData.js';
 import { formatDistance } from '../features/filters/logic/starVisibility.js';
-import { initStarInteractions, selectStar, setupSelectionControls } from '../render/interactions/starInteractions.js';
+import { closeDetails, initStarInteractions, selectStar, setupSelectionControls, showTitle } from '../render/interactions/starInteractions.js';
 import { setTooltipActions } from '../render/interactions/tooltips.js';
 import { FLAT } from '../render/projections/flat.js';
 import { GLOBE } from '../render/projections/globe.js';
@@ -31,6 +33,7 @@ import { notify, notifyError } from '../shared/userNotifications.js';
 import { getViewpointPosition, setViewpointStar } from '../shared/viewpoint.js';
 import { setupMapTools } from '../ui/mapTools.js';
 import { buildPlaceList, buildSidebar } from '../ui/sidebar/buildSidebar.js';
+import { setupEmpirePanel } from '../ui/sidebar/empirePanel.js';
 import { setupStarSearch } from '../ui/starSearch.js';
 
 const FONT_TIMEOUT_MS = 3000;
@@ -103,13 +106,9 @@ function createContext(form, maps, sidebar, requestRender) {
       sidebar.update(result);
       updateStarCount(result);
       ctx.markPlace?.(state.selectedPlace);
+      Object.values(maps).forEach(map => showTitle(ctx, map));
       // Details of a star that is no longer on the maps would point at nothing.
       if (state.selectedStarData && !result.stars.includes(state.selectedStarData)) selectStar(ctx, null);
-    },
-
-    /** A selected star shows all of the space around it, if that is shown at all. */
-    updateTerritories() {
-      if (document.getElementById('show-territories').checked) ctx.applyFilters();
     },
 
     /** Moves the origin of all maps to a star, or back to the Sun with null. */
@@ -127,6 +126,49 @@ function createContext(form, maps, sidebar, requestRender) {
   return ctx;
 }
 
+/** Clicks on the maps add stars to an empire while that is switched on in its panel. */
+function setupEmpires(ctx) {
+  const panel = setupEmpirePanel({
+    onEdit: isEditing => {
+      // A selected star would hide all others.
+      if (isEditing && state.selectedStarData) selectStar(ctx, null);
+      ctx.syncControls();
+      ctx.applyFilters();
+    }
+  });
+  onEmpiresChange(ctx.applyFilters);
+
+  /** Adds a system to the active empire or takes it out. Returns false if clicks do something else now. */
+  ctx.editEmpire = ({ name, star }) => {
+    const empire = getActiveEmpire();
+    if (!panel.isEditing() || !empire) return false;
+    assignSystem(name, empire.systems.includes(name) ? null : empire.id, star.constellation);
+    return true;
+  };
+  ctx.isEditingEmpire = panel.isEditing;
+  ctx.stopEditingEmpire = panel.stopEditing;
+  /** What a click on a system would do, or null. */
+  ctx.getEmpireHint = system => {
+    const empire = panel.isEditing() ? getActiveEmpire() : null;
+    if (!empire) return null;
+    if (!system) return `Click on stars to add them to ${empire.name}`;
+    return empire.systems.includes(system.name) ? `Click to take ${system.name} out of ${empire.name}` : `Click to add ${system.name} to ${empire.name}`;
+  };
+  /** Buttons for a system in the bar on the maps and in the details of its star. */
+  ctx.getEmpireActions = ({ name, star }) => {
+    const [owner, active] = [getEmpireOf(name), getActiveEmpire()];
+    const showAll = () => {
+      document.getElementById('show-empires').checked = true;
+      ctx.syncControls();
+    };
+    if (owner) return [{ label: `Leave ${owner.name}`, run: () => assignSystem(name, null) }];
+    return [
+      ...(active ? [{ label: `Add to ${active.name}`, run: () => { showAll(); assignSystem(name, active.id, star.constellation); } }] : []),
+      { label: active ? 'New empire' : 'Found an empire', run: () => { showAll(); assignSystem(name, createEmpire().id, star.constellation); panel.open(); } }
+    ];
+  };
+}
+
 /** Everything that happens on the maps and in the header. */
 function setupInteractions(ctx, maps) {
   const systems = new Map();
@@ -139,7 +181,8 @@ function setupInteractions(ctx, maps) {
   setTooltipActions({
     onViewFrom: star => ctx.changeViewpoint(star),
     onSelect: star => revealStar(ctx, maps, star),
-    onClose: () => selectStar(ctx, null),
+    onClose: () => closeDetails(ctx),
+    getEmpireActions: star => ctx.getEmpireActions(getSystemOf(star)),
     getSystemStars: star => systems.get(getStarSystemName(star)) ?? []
   });
   maps.forEach(map => initStarInteractions(ctx, map));
@@ -192,6 +235,7 @@ export async function bootstrapApp() {
         logError('The seas and continents could not be loaded:', error);
         return [];
       }),
+      loadEmblems().catch(error => logError('The emblems could not be loaded:', error)),
       loadMapFonts()
     ]);
     if (!stars.length) throw new Error('no star data was found.');
@@ -204,6 +248,7 @@ export async function bootstrapApp() {
     state.cachedStars = stars;
     projectStars(stars);
     setTerritoryStars(stars);
+    loadEmpires();
 
     setProgress(0.8, 'Drawing the maps…');
     await yieldToUI();
@@ -232,6 +277,7 @@ export async function bootstrapApp() {
       selectPlace(ctx, mapList, places.find(place => place.name === name) ?? null, clickedMap)
     );
     ctx.markPlace = buildPlaceList(places, ctx.selectPlace);
+    setupEmpires(ctx);
     setupInteractions(ctx, mapList);
     setupExportBindings({ state, maps, yieldToUI });
     setProgress(1, 'Ready');

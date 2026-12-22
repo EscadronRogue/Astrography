@@ -13,7 +13,10 @@ import * as playwright from 'playwright';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const artifacts = join(root, 'artifacts', 'browser-smoke');
-const browserNames = (process.env.ASTROGRAPHY_BROWSERS || 'chromium').split(',').map(name => name.trim()).filter(Boolean);
+const readList = text => text.split(',').map(name => name.trim()).filter(Boolean);
+const browserNames = readList(process.env.ASTROGRAPHY_BROWSERS || 'chromium');
+/** Devices to test, so that they can run next to each other. All of them if there is no choice. */
+const targets = readList(process.env.ASTROGRAPHY_TARGETS || '');
 
 const CONTENT_TYPES = {
   '.html': 'text/html;charset=utf-8',
@@ -209,7 +212,6 @@ const TESTS = {
         await user.settle(() => user.get('cut-places').uncheck());
       },
       async 'shows the space around stars and selects one'(user) {
-        await user.openPanel('panel-territories');
         const map = user.get('map3D');
         await map.scrollIntoViewIfNeeded();
         const before = await map.screenshot();
@@ -219,11 +221,42 @@ const TESTS = {
         assert(!before.equals(await map.screenshot()), 'No cells on the 3D map');
         await user.checkMaps();
         await user.screenshot('territories');
+        // The details would hide the cell, so they only open on request.
         await user.get('star-search-input').fill('procyon');
         await user.settle(() => user.page.keyboard.press('Enter'));
-        await user.get('tooltip').waitFor();
+        const title = user.page.locator('.map-viewport:has(#map3D) .map-place');
+        assert(/^Procyon: \d+ cubic LY/.test(await title.innerText()), 'The map does not say what is selected');
+        assert(!await user.get('tooltip').isVisible(), 'The details hide the cell');
+        await title.getByRole('button', { name: 'Details' }).click();
         assert(/Space around it\s+\d+ cubic LY/.test(await user.get('tooltip').innerText()), 'The details do not say how much space it has');
         await user.page.keyboard.press('Escape');
+        assert(!await user.get('tooltip').isVisible() && await title.getByRole('button', { name: 'Details' }).isVisible(), 'Closing the details ends the selection');
+        await user.settle(() => user.page.keyboard.press('Escape'));
+        assert(!await title.getByRole('button', { name: 'Details' }).isVisible(), 'Still selected');
+      },
+      async 'founds an empire and keeps it'(user) {
+        await user.openPanel('panel-empires');
+        await user.settle(() => user.get('new-empire').click());
+        const read = () => user.page.evaluate(() => JSON.parse(localStorage.getItem('astrography-empires')).empires);
+        // Clicks on the globe add stars now, whoever they belong to.
+        const globe = user.get('sphereMap');
+        await globe.scrollIntoViewIfNeeded();
+        const { width, height } = await globe.boundingBox();
+        await user.settle(() => globe.click({ position: { x: width * 0.5, y: height * 0.45 } }));
+        assert((await read())[0].systems.length === 1, 'The click did not add a star');
+        await user.openPanel('panel-empires');
+        await user.page.getByLabel('Name of the empire').fill('Sirian League');
+        await user.settle(() => user.page.getByRole('button', { name: 'Corona Borealis', exact: true }).click());
+        await user.settle(() => user.page.getByRole('button', { name: 'Both', exact: true }).click());
+        const [{ name, emblem }] = await read();
+        assert(name === 'Sirian League' && emblem.constellation === 'CrB' && emblem.style === 'both', `Not kept: ${name}, ${JSON.stringify(emblem)}`);
+        await user.settle(() => user.page.getByRole('button', { name: 'Done with adding stars' }).click());
+        await user.checkMaps();
+        await user.screenshot('empire');
+        await user.openPanel('panel-empires');
+        await user.page.getByRole('button', { name: 'Dissolve this empire' }).click();
+        await user.settle(() => user.page.getByRole('button', { name: /^Really dissolve/ }).click());
+        assert((await read()).length === 0, 'The empire is still there');
         await user.openPanel('panel-territories');
         await user.settle(() => user.get('show-territories').uncheck());
       },
@@ -336,7 +369,7 @@ try {
       ...(browserName === 'firefox' && { firefoxUserPrefs: { 'webgl.force-enabled': true } })
     });
     try {
-      for (const target of Object.keys(TESTS)) await runTarget(browser, browserName, target, server.url);
+      for (const target of targets.length ? targets : Object.keys(TESTS)) await runTarget(browser, browserName, target, server.url);
     } finally {
       await browser.close();
     }

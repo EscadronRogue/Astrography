@@ -76,8 +76,14 @@ export function readFilterState(form) {
 
     showTerritories: isOn('show-territories'),
     territoryDistance: number('territory-distance', 15),
-    territoryBySize: isOn('territory-by-size'),
+    territoryView: data.get('territory-view') ?? 'map',
+    territoryColor: data.get('territory-color') ?? 'political',
+    territoryHeight: number('territory-height', 0),
+    territoryGap: percent('territory-gap', 0),
     territoryOpacity: percent('territory-opacity', 60),
+
+    showEmpires: isOn('show-empires'),
+    empireOpacity: percent('empire-opacity', 65),
 
     selectedDustClouds: data.getAll('dust-clouds'),
     showCloudNames: isOn('show-cloud-names'),

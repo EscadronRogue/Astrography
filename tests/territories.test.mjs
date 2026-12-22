@@ -1,25 +1,39 @@
-/** The space around each star: exact cells, and the same outer side of them on all maps. */
+/** The space around each star and of empires: exact cells, and the same regions on all maps. */
 import { test } from 'node:test';
-import { assert, assertClose, assertEqual } from './assertions.mjs';
+import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions.mjs';
 import { PLACE_FILTERS, createRandom, findStar, loadCatalogue } from './support.mjs';
+import { drawTerritories, getStarStrength, getTerritoryLegend } from '../src/features/filters/pipeline/drawTerritories.js';
 import { loadPlaces } from '../src/features/places/placeData.js';
 import {
-  buildTerritories, buildTerritoryBorders, buildTerritoryLines, createTerritoryFinder, describeTerritory, getTerritory, getTerritoryBody,
-  getTerritoryLegend, paintTerritories, setTerritoryStars
-} from '../src/features/territories/territoryLayer.js';
-import { buildCell, getSystems } from '../src/features/territories/territoryModel.js';
+  POLITICAL_COLORS, describeTerritory, getCell, getNeighbors, getSystemByName, getSystemOf, getTerritory, setTerritoryStars
+} from '../src/features/territories/territoryData.js';
+import { buildCell, getSystems, shrinkCell } from '../src/features/territories/territoryModel.js';
+import { createTerritoryCast, createTerritoryFinder, getEmpireMarks, getTerritoryAreas } from '../src/features/territories/territoryNames.js';
+import { getRegionBody, getRegionSlice, getTerritoryRegions } from '../src/features/territories/territoryRegions.js';
+import { buildRegionLines, getFaceOnSky, isSelectedOnSky, paintRegions } from '../src/features/territories/territorySky.js';
+import { buildGlassCell, buildGroundBorders, buildRegions } from '../src/features/territories/territorySpace.js';
 import { createProjector } from '../src/render/engine/screenSpace.js';
 import { FLAT } from '../src/render/projections/flat.js';
 import { GLOBE } from '../src/render/projections/globe.js';
 import { SPACE } from '../src/render/projections/space.js';
-import { equatorialToCartesian } from '../src/shared/celestialFrame.js';
+import { AreaText } from '../src/render/text/areaText.js';
+import { cartesianToEquatorial, equatorialToCartesian } from '../src/shared/celestialFrame.js';
 import { getViewpointPosition, setViewpointStar } from '../src/shared/viewpoint.js';
 import * as THREE from '../src/vendor/three.js';
 
 const stars = loadCatalogue();
 const systems = getSystems(stars);
 setTerritoryStars(stars);
-const RANGE = { minDistance: 0, maxDistance: 20, territoryDistance: 15, territoryBySize: true, territoryOpacity: 0.6 };
+const ALL = {
+  minDistance: 0, maxDistance: 20, showTerritories: true, territoryView: 'map', territoryDistance: 15, territoryColor: 'political',
+  territoryGap: 0, territoryHeight: 0, territoryOpacity: 0.6, showEmpires: true, empireOpacity: 0.65
+};
+const EMPIRES = [
+  { id: 'a', name: 'Sirian League', color: '#4576a6', emblem: { constellation: 'Leo' }, systems: ['Sirius', 'Procyon', "Luyten's Star", 'Ross 614', 'DX Cancri'] },
+  { id: 'b', name: 'Sol', color: '#a8514c', emblem: { constellation: 'Lyr' }, systems: ['Sol', 'Alpha Centauri', "Barnard's Star"] }
+];
+const getRegions = (changes = {}, { empires = [], star = null } = {}) => getTerritoryRegions({ ...ALL, ...changes }, empires, star);
+const GRAY = () => ({ r: 0.5, g: 0.5, b: 0.5 });
 const getDistance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
 /** All points below lie within 40 LY of the Sun, so nothing farther away can be the closest. */
 const near = systems.filter(({ position }) => Math.hypot(...position) < 50);
@@ -71,135 +85,234 @@ test('stars outside of the shown range count', () => {
   const edge = systems.find(({ name }) => name === 'Delta Pavonis');
   const alone = buildCell(edge, systems.filter(({ position }) => Math.hypot(...position) <= 20));
   assert(alone.volume > 3 * buildCell(edge, systems).volume, 'Without them it would look much lonelier than it is');
-  const { faces, shown } = getTerritoryBody(RANGE);
-  assert(faces.every(({ cell }) => shown.has(cell.system) && Math.hypot(...cell.system.position) <= 15), 'Only shown stars have cells');
-  assert(getTerritoryBody({ ...RANGE, maxDistance: 9 }).shown.size < shown.size, 'Never farther than the maps show');
+  const { regions } = getRegions();
+  assert(regions.length > 40 && regions.every(region => Math.hypot(...region.systems[0].position) <= 15), 'Only shown stars have regions');
+  assert(getRegions({ maxDistance: 9 }).regions.length < regions.length, 'Never farther than the maps show');
+  assertEqual(getRegions({ showTerritories: false }), null, 'Nothing without a reason');
 });
 
-test('the body is closed and its lines tell the cells apart', () => {
-  const body = getTerritoryBody(RANGE);
-  assert(body.lines.every(({ normals }) => normals.length === 2 || normals.length === 4), 'Two faces meet at every edge');
-  body.lines.filter(({ isBorder }) => isBorder).slice(0, 80).forEach(({ start, end }) => {
-    const middle = start.map((value, axis) => (value + end[axis]) / 2);
-    const distances = systems.map(({ position }) => getDistance(position, middle)).sort((left, right) => left - right);
-    assertClose(distances[0], distances[2], 1e-5, 'Three stars are equally close to a line');
+test('neighbors never have the same color, and keep theirs when more are shown', () => {
+  const few = new Map(getRegions({ territoryDistance: 10 }).regions.map(({ name, color }) => [name, color]));
+  const { regions, regionOf } = getRegions({ territoryDistance: 20 });
+  regions.forEach(({ name, color, systems: [system] }) => {
+    assert(POLITICAL_COLORS.includes(color), color);
+    getNeighbors(system).filter(other => regionOf.has(other)).forEach(other => assert(regionOf.get(other).color !== color, `${name} and ${other.name}`));
+    if (few.has(name)) assertEqual(color, few.get(name), `${name} keeps its color`);
   });
-  const group = buildTerritories(body, RANGE);
-  assertEqual(group.children.length, 3, 'Faces, lines, and the end of the background');
-  assert(buildTerritories(getTerritoryBody({ ...RANGE, territoryDistance: 0.5, minDistance: 0.2 }), RANGE).children.length >= 1, 'Nothing to show');
 });
 
-const isShown = (body, { name }) => {
-  body.names ??= new Set([...body.shown].map(system => system.name));
-  return body.names.has(name);
-};
+test('the space of an empire is that of all its stars, without borders inside', () => {
+  const territories = getRegions({ showTerritories: false }, { empires: EMPIRES });
+  assertArrayEqual(territories.regions.map(({ name }) => name), ['Sirian League', 'Sol'], 'Nothing else is shown');
+  const { faces, lines } = getRegionBody(territories);
+  faces.forEach(({ region, other }) => assert(territories.regionOf.get(other) !== region, 'No face between two stars of an empire'));
+  // The faces around it hold as much as its cells together.
+  territories.regions.forEach(region => {
+    const inside = region.systems.reduce((sum, system) => sum + getCell(system).volume, 0);
+    const all = getRegionBody({ ...territories, regions: [region], regionOf: new Map(region.systems.map(system => [system, region])), bodies: new Map() }).faces;
+    const outside = all.reduce((sum, { points, normal, height }) => {
+      const area = points.slice(2).reduce((total, point, index) => {
+        const [a, b] = [points[index + 1], point].map(corner => corner.map((value, axis) => value - points[0][axis]));
+        return total + ((a[1] * b[2] - a[2] * b[1]) * normal[0] + (a[2] * b[0] - a[0] * b[2]) * normal[1] + (a[0] * b[1] - a[1] * b[0]) * normal[2]) / 2;
+      }, 0);
+      return sum + area * height / 3;
+    }, 0);
+    assertClose(outside, inside, 0.01 * inside, `Volume of ${region.name}`);
+  });
+  assert(lines.some(({ isSeam }) => isSeam) && lines.some(({ isSeam }) => !isSeam), 'Lines inside are told apart');
 
-/** The last of the shown stars whose space one crosses on the way outward. */
-function walkOutward(direction, body) {
+  const both = getRegions({}, { empires: EMPIRES });
+  assertEqual(both.regions.filter(({ name }) => name === 'Sirius').length, 0, 'A star of an empire has no country of its own');
+  assertEqual(getRegions({ showEmpires: false }, { empires: EMPIRES }).regions.filter(({ empire }) => empire).length, 0, 'Empires can be hidden');
+});
+
+test('gaps make cells smaller, and a slice is flat', () => {
+  const cell = getCell(getSystemByName('Procyon'));
+  const isOwn = other => other?.name === 'Sirius';
+  [() => false, isOwn].forEach(isSameRegion => shrinkCell(cell, isSameRegion, 0.3).forEach(({ points, other, offset }) => {
+    const before = cell.faces.find(face => face.other === other);
+    assertClose(offset, before.offset * (isSameRegion(other) ? 1 : 0.7), 1e-9, 'Only borders with others move');
+    points.forEach(point => assert(isInCell(cell, point.map(value => value)), 'It stays inside'));
+  }));
+
+  const territories = getRegions({ territoryDistance: 20 }, { empires: EMPIRES });
+  const { faces, seen, systems: cut } = getRegionSlice(territories, 3);
+  assert(faces.length > 20 && cut.size === faces.length && seen.length === 2 * faces.length, 'It can be seen from above and below');
+  faces.forEach(({ points, cell: { system } }) => {
+    const middle = [0, 1, 2].map(axis => points.reduce((sum, point) => sum + point[axis], 0) / points.length);
+    assertClose(middle[1], 3, 1e-6, 'At its height');
+    assertEqual(getClosest(middle).name, system.name, 'Cut through the right cell');
+  });
+});
+
+/** The last of the shown regions whose space one crosses on the way outward, without the cell around the viewpoint. */
+function walkOutward(direction, { regionOf }, isWanted = () => true) {
   const { x, y, z } = getViewpointPosition();
+  const own = getClosest([x, y, z]).name;
   let last = null;
-  for (let distance = 0; distance < 26; distance += 0.05) {
-    const system = getClosest([x + direction.x * distance, y + direction.y * distance, z + direction.z * distance]);
-    if (isShown(body, system)) last = system;
+  for (let distance = 0; distance < 28; distance += 0.1) {
+    const { name } = getClosest([x + direction.x * distance, y + direction.y * distance, z + direction.z * distance]);
+    const system = getSystemByName(name);
+    if (name !== own && regionOf.has(system) && isWanted(system)) last = regionOf.get(system);
   }
   return last;
 }
 
-/** How often one leaves the body in a direction. */
-const countExits = ({ x, y, z }, { faces }) => faces.filter(({ normal, height, points }) => {
-  const steepness = normal[0] * x + normal[1] * y + normal[2] * z;
-  if (steepness <= 0 || height <= 0) return false;
-  const hit = [x, y, z].map(value => value * height / steepness);
-  return points.every((point, index) => {
-    const next = points[(index + 1) % points.length];
-    const [side, inner] = [next, hit].map(other => other.map((value, axis) => value - point[axis]));
-    const across = [side[1] * inner[2] - side[2] * inner[1], side[2] * inner[0] - side[0] * inner[2], side[0] * inner[1] - side[1] * inner[0]];
-    return across[0] * normal[0] + across[1] * normal[1] + across[2] * normal[2] > 0;
-  });
-}).length;
-
-const WIDTH = 900;
-const HEIGHT = 600;
-const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: WIDTH, height: HEIGHT }) };
-
-test('all maps show the same outer side, and the pointer finds its stars', () => {
-  ['Sol', 'Sirius A'].forEach(name => {
+test('the sky maps show what lies farthest out in every direction', () => {
+  // Two empires far behind others, with nothing in between.
+  const far = [{ ...EMPIRES[0], id: 'c', name: 'Far south', systems: ['2MASS J1540-5101', 'WISE 1639-6847'] }, { ...EMPIRES[1], id: 'd', name: 'Far west', systems: ['Gliese 229'] }];
+  const alone = { showTerritories: false };
+  [
+    ['Sol', {}, EMPIRES], ['Sirius A', {}, EMPIRES], ['Sol', alone, EMPIRES], ['Sol', alone, [...EMPIRES, ...far]], ['Sol', alone, [...far, ...EMPIRES]]
+  ].forEach(([name, changes, empires]) => {
     setViewpointStar(name === 'Sol' ? null : findStar(stars, name));
-    const body = getTerritoryBody({ ...RANGE, territoryDistance: 13 });
-    const camera = new THREE.OrthographicCamera(-100, 100, 100 / 1.5, -100 / 1.5, -100, 100);
-    camera.position.set(0, 0, 10);
-    camera.updateMatrixWorld();
-    const project = createProjector(camera, WIDTH, HEIGHT);
-    const find = createTerritoryFinder(FLAT, body);
+    const territories = getRegions({ ...changes, territoryDistance: 13 }, { empires });
     const random = createRandom(3);
-    const directions = Array.from({ length: 500 }, () => {
-      const [ra, dec] = [random() * 2 * Math.PI, Math.asin(random() * 1.96 - 0.98)];
-      return { ra, dec, way: equatorialToCartesian(ra, dec) };
-    });
-    // Exactly at an edge of a face it can be none or two.
-    const once = directions.filter(({ way }) => countExits(way, body) === 1).length;
-    assert(once > 0.985 * directions.length, `The way outward leaves the body once (${once} of ${directions.length})`);
-    const right = directions.slice(0, 150).filter(({ ra, dec, way }) => {
-      const { x, y } = FLAT.toScene(FLAT.getSkyPoint(ra, dec));
-      const point = {};
-      project(x, y, 0, point);
-      return find({ canvas, camera }, point.x, point.y) === walkOutward(way, body).star;
-    }).length;
+    const isRight = ({ ra, dec }) => (getFaceOnSky(territories, { ra, dec })?.region ?? null) === walkOutward(equatorialToCartesian(ra, dec), territories);
+    const right = Array.from({ length: 100 }, () => ({ ra: random() * 2 * Math.PI, dec: Math.asin(random() * 1.96 - 0.98) })).filter(isRight).length;
     // At a border a pixel of the picture can belong to either side.
-    assert(right > 143, `Seen from ${name}, ${right} of 150 directions are right`);
+    assert(right > 94, `Seen from ${name}, ${right} of 100 directions are right`);
+    if (empires !== EMPIRES) {
+      const { ra, dec } = cartesianToEquatorial(...getSystemByName('Gliese 229').position);
+      const around = Array.from({ length: 40 }, () => ({ ra: ra + (random() - 0.5) * 0.3, dec: dec + (random() - 0.5) * 0.3 }));
+      const isNear = system => system.name !== 'Gliese 229';
+      const hiding = around.filter(at => walkOutward(equatorialToCartesian(at.ra, at.dec), territories, isNear)).filter(at => walkOutward(equatorialToCartesian(at.ra, at.dec), territories)?.name === 'Far west');
+      assert(hiding.length > 15, `The far empire lies behind another one in ${hiding.length} directions`);
+      assert(hiding.filter(isRight).length > 0.9 * hiding.length, 'And is the one that is shown');
+    }
+    [FLAT, GLOBE].forEach(projection => assert(buildRegionLines(projection, territories).geometry.instanceCount > 50, 'With borders'));
   });
   setViewpointStar(null);
+});
 
-  const body = getTerritoryBody(RANGE);
-  const camera = new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.1, 500);
-  camera.position.set(12, 17, 48);
-  camera.lookAt(0, 0, 0);
+const [WIDTH, HEIGHT] = [900, 600];
+const canvas = { getBoundingClientRect: () => ({ left: 0, top: 0, width: WIDTH, height: HEIGHT }) };
+function createCamera(projection) {
+  const camera = projection === FLAT
+    ? new THREE.OrthographicCamera(-100, 100, 100 / 1.5, -100 / 1.5, -100, 100)
+    : new THREE.PerspectiveCamera(50, WIDTH / HEIGHT, 0.1, 1000);
+  camera.position.set(...(projection === FLAT ? [0, 0, 10] : projection === GLOBE ? [80, 60, 230] : [12, 17, 48]));
+  if (projection !== FLAT) camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld();
-  const find = createTerritoryFinder(SPACE, body);
+  camera.updateProjectionMatrix();
+  return camera;
+}
+
+test('the pointer finds whose space it is on', () => {
+  const territories = getRegions();
+  const body = getRegionBody(territories);
+  const camera = createCamera(SPACE);
+  const find = createTerritoryFinder(SPACE, territories, body);
   for (let index = 0; index < 25; index += 1) {
     const [left, top] = [300 + 60 * (index % 5), 180 + 50 * Math.floor(index / 5)];
     const way = new THREE.Vector3(left / WIDTH * 2 - 1, 1 - top / HEIGHT * 2, 0.5).unproject(camera).sub(camera.position).normalize();
     let expected = null;
     for (let distance = 15; distance < 90 && !expected; distance += 0.02) {
       const { x, y, z } = camera.position.clone().addScaledVector(way, distance);
-      if (Math.hypot(x, y, z) < 30 && isShown(body, getClosest([x, y, z]))) expected = getClosest([x, y, z]).star;
+      const system = Math.hypot(x, y, z) < 30 ? getSystemByName(getClosest([x, y, z]).name) : null;
+      if (territories.regionOf.has(system)) expected = system;
     }
-    assertEqual(find({ canvas, camera }, left, top), expected, `Cell at ${left}, ${top}`);
+    assertEqual(find({ canvas, camera }, left, top)?.name ?? null, expected?.name ?? null, `Cell at ${left}, ${top}`);
   }
   assertEqual(find({ canvas, camera }, 2, 2), null, 'Nothing beside it');
 });
 
-test('a selected star shows all of its space', () => {
+test('names and emblems stand on the region they belong to', () => {
+  const text = () => new AreaText(({ text: name, size }) => ({
+    width: name.length * size * 0.6, height: size,
+    getQuads: () => [...name].map((_, index) => ({ x: index * size * 0.6, y: -size / 2, width: size * 0.6, height: size, cell: [0, 0, 1, 1], alpha: 1 }))
+  }));
+  [SPACE, GLOBE, FLAT].forEach(projection => {
+    const territories = getRegions({}, { empires: EMPIRES });
+    const createCast = createTerritoryCast(projection, territories, getRegionBody(territories));
+    const camera = createCamera(projection);
+    const areas = text();
+    areas.setAreas(getTerritoryAreas(territories), createCast);
+    const isFlat = projection === FLAT;
+    const project = createProjector(camera, WIDTH, HEIGHT);
+    areas.update({ now: 1000, width: WIDTH, height: HEIGHT, camera, viewer: camera.position, isFlat, round: isFlat ? 200 : 0, reserved: [], viewKey: 'a', project });
+    assert(areas.names.length >= 5, `${areas.names.length} names on the ${projection.name} map`);
+    const cast = createCast(camera, WIDTH, HEIGHT);
+    const out = {};
+    const isOn = (point, numbers) => { project(...point, out); cast(out.x, out.y, out, false); return numbers.has(out.number); };
+    areas.names.forEach(({ area, path }) => {
+      const share = path.filter(({ point }) => isOn(point, area.numbers)).length / path.length;
+      assert(share > 0.65, `${area.key} stands on its region (${share.toFixed(2)}, ${projection.name})`);
+    });
+    const emblems = areas.getEmblems();
+    assert(emblems.length >= 1, `An emblem on the ${projection.name} map`);
+    emblems.forEach(({ empire, net: { points, size } }) => {
+      const { number } = territories.regions.find(region => region.empire === empire);
+      assertEqual(points.length, size * size, 'A full net');
+      assert(points.every(point => point.every(Number.isFinite)), 'Without holes');
+      const middle = points[points.length >> 1];
+      assert(isOn(middle, new Set([number])), `The emblem of ${empire.name} is on its territory`);
+      // It is bent like the ground below it.
+      if (projection === GLOBE) points.forEach(point => assertClose(Math.hypot(...point), 100, 1.5, 'On the globe'));
+    });
+  });
+});
+
+test('a selected star shows all of its space and its neighbors', () => {
   const sirius = findStar(stars, 'Sirius A');
-  const body = getTerritoryBody(RANGE, sirius);
-  assertEqual(body.selected.cell, getTerritory(sirius), 'Its cell');
-  assertEqual(body.selected.faces.length, getTerritory(sirius).faces.length, 'With all sides');
+  const territories = getRegions({}, { star: sirius });
+  assertEqual(territories.selected.system, getSystemOf(sirius), 'Its cell');
+  assertEqual(territories.regions.length, 0, 'All others are gone');
+  assertEqual(territories.neighbors.length, getTerritory(sirius).faces.length, 'With everyone around it');
   assertEqual(getTerritory(findStar(stars, 'Sirius B')), getTerritory(sirius), 'Stars of a system share it');
-  const image = { data: new Uint8ClampedArray(1024 * 512 * 4) };
-  paintTerritories({ paintImage: (size, paint) => paint(image) }, body, RANGE);
-  const { ra, dec } = { ra: sirius.RA_in_radian, dec: sirius.DEC_in_radian };
-  const getLight = (right, up) => {
-    const index = Math.floor((0.5 - up / Math.PI) * 512) * 1024 + Math.floor((right / 2 / Math.PI % 1) * 1024);
-    return image.data[index * 4] + image.data[index * 4 + 1] + image.data[index * 4 + 2];
-  };
-  assert(getLight(ra, dec) > 1.5 * getLight(ra + Math.PI, -dec), 'It is brighter than the others');
-  [FLAT, GLOBE].forEach(projection => assert(buildTerritoryLines(projection, body).geometry.instanceCount > 20, 'It has an outline'));
-  // The Sun is in the middle of its own space, so there is no outline of it on the sky.
-  const own = getTerritoryBody(RANGE, findStar(stars, 'Sol'));
-  assert(buildTerritoryLines(FLAT, own).geometry.instanceCount > 200, 'All cells are shown then');
+  assert(isSelectedOnSky(territories, { ra: sirius.RA_in_radian, dec: sirius.DEC_in_radian }), 'On the sky, it is where the star is');
+  assert(!isSelectedOnSky(territories, { ra: sirius.RA_in_radian + Math.PI, dec: -sirius.DEC_in_radian }), 'And not on the other side');
+  assertEqual(buildGlassCell(territories).children.length, territories.neighbors.length + 2, 'Glass, its edges, and the outlines around it');
+  const strength = getStarStrength(SPACE, territories, ALL);
+  assertEqual(strength(sirius).star, 1, 'It is as strong as before');
+  assert(strength(findStar(stars, 'Delta Pavonis')).star < 0.5, 'Others step back');
+  // The Sun is in the middle of its own space, so on the sky that is everywhere.
+  assert(!isSelectedOnSky(getRegions({}, { star: findStar(stars, 'Sol') }), { ra: 1, dec: 0.5 }), 'No outline around the viewpoint');
+  assertEqual(getRegions({ territoryView: 'single' }).regions.length, 0, 'Before a star is selected there can be none');
 
   assert(/^\d+ cubic LY, \d\.\d times the average$/.test(describeTerritory(sirius)), describeTerritory(sirius));
   assert(/^[\d,]+ cubic LY$/.test(describeTerritory(stars.find(({ distance }) => distance > 60))), 'Not compared where stars are missing');
-  assertEqual(getTerritoryLegend(RANGE).length, 1, 'The colors are explained');
-  assertEqual(getTerritoryLegend({ ...RANGE, territoryBySize: false }).length, 0, 'Those of the stars are already');
 });
 
-test('on seas and continents the space of stars has borders', async () => {
+test('regions are drawn on every map and with every setting', async () => {
   await loadPlaces();
-  const body = getTerritoryBody({ ...RANGE, territoryDistance: 20 });
-  const count = changes => buildTerritoryBorders(body, { ...PLACE_FILTERS.BOTH, ...changes }).children
-    .reduce((sum, { geometry }) => sum + geometry.instanceCount, 0);
-  const [all, land] = [count({}), count({ showSeas: false })];
-  assert(all > land && land > 200, `On everything that is shown (${all}, ${land})`);
-  assert(count({ cutPlaces: true, placeHeight: 0 }) > 200, 'And where bodies are cut open');
+  const image = { data: new Uint8ClampedArray(1024 * 512 * 4) };
+  const territories = getRegions({}, { empires: EMPIRES });
+  paintRegions({ paintImage: (size, paint) => paint(image) }, territories, { getColor: GRAY, getOpacity: ({ empire }) => (empire ? 1 : 0.5) });
+  const alphas = new Set(Array.from({ length: 2000 }, (_, index) => image.data[index * 1021 * 4 % image.data.length - index * 1021 * 4 % image.data.length % 4 + 3]));
+  assert(alphas.has(255) && alphas.has(128), 'Empires are stronger than single stars');
+  assertEqual(buildRegions(getRegionBody(territories), { getColor: GRAY }).children.length, 3, 'Faces, lines, and the end of the background');
+
+  const layers = new Map();
+  const drawn = {};
+  const map = projection => ({
+    projection,
+    setLayer: (name, signature, build) => layers.set(name, signature ? build() : null),
+    setTerritories: value => { drawn.territories = value; },
+    setAreas: value => { drawn.areas = value; },
+    setEmblems: value => { drawn.emblems = value; },
+    setLabels: (name, value) => { drawn[name] = value; }
+  });
+  const count = object => { let sum = 0; object?.traverse(({ geometry }) => { sum += geometry?.instanceCount ?? geometry?.index?.count ?? 0; }); return sum; };
+  const settings = [{}, { territoryView: 'slice' }, { territoryView: 'single' }, { territoryGap: 0.3 }, { territoryColor: 'space' }, { territoryColor: 'star' }];
+  [SPACE, GLOBE, FLAT].forEach(projection => settings.forEach(changes => {
+    const filters = { ...PLACE_FILTERS.BOTH, ...ALL, ...changes };
+    drawTerritories(map(projection), getTerritoryRegions(filters, EMPIRES, null), filters, { arePlacesShown: false });
+    assert(count(layers.get('territories')) > 100, `${JSON.stringify(changes)} on the ${projection.name} map`);
+    assert(drawn.areas.length >= 2 && !drawn.emblems.length, 'Names are written across the regions');
+    assert(drawn.territories.buildOutline(getSystemByName('Procyon')), 'A cell can be outlined');
+  }));
+  // On seas and continents there are only borders, and small signs for empires.
+  const filters = { ...PLACE_FILTERS.BOTH, ...ALL, cutPlaces: true };
+  const own = getTerritoryRegions(filters, EMPIRES, null);
+  drawTerritories(map(SPACE), own, filters, { arePlacesShown: true });
+  assertEqual(drawn.emblems.length, 2, 'Both empires');
+  assertArrayEqual(drawn.empires.map(({ text }) => text), ['Sirian League', 'Sol'], 'With their names');
+  assert(count(buildGroundBorders(own, filters)) > 400, 'Borders on the ground and on the cut');
+  assertEqual(getEmpireMarks(own, FLAT).length, 2, 'Also on the sky');
+  drawTerritories(map(SPACE), null, filters, { arePlacesShown: false });
+  assert(drawn.territories === null && !drawn.areas.length && !drawn.emblems.length, 'Nothing is left when it is switched off');
+
+  assertEqual(getTerritoryLegend({ ...ALL, territoryColor: 'space' }).length, 1, 'Colors with a meaning are explained');
+  assertEqual(getTerritoryLegend(ALL).length, 0, 'Those of a political map have none');
 });

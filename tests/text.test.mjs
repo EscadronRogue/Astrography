@@ -31,7 +31,7 @@ function createSkyLayout(surface, count, seed) {
     const at = surface === 'globe'
       ? { x: -RADIUS * Math.cos(dec) * Math.cos(ra), y: RADIUS * Math.sin(dec), z: RADIUS * Math.cos(dec) * Math.sin(ra) }
       : { x: ra / Math.PI * 100 - 100, y: dec / Math.PI * 100, z: 0 };
-    return { ...at, text: `Star ${index}`, note: '12.3 LY', size: 12, growth: 0.15, radius: 0.3, star: {}, isMinor: index % 3 === 0 };
+    return { ...at, text: `Star ${index}`, note: '12.3 LY', size: 12, growth: 0.15, radius: 0.3, star: {}, isMinor: index % 3 === 0, mayCoverStars: index < 10 };
   });
   const layout = new SkyLayout(surface === 'globe' ? createGlobeSurface(RADIUS) : createFlatSurface(200, 100), layoutText);
   layout.reset({ groups: [labels.slice(0, 10), labels.slice(10)], discs: labels, unit: 0.2, minZoom: 1, getRadius: radius => radius });
@@ -54,6 +54,22 @@ function getMiddleLine(layout, { label, side }, zoom) {
     ) }))
   };
 }
+
+test('names of main stars cover other stars rather than be left out, wherever they are in the list', () => {
+  const named = { x: 0, y: 0, z: 0, text: 'Main star', size: 12, growth: 0, radius: 0.3, star: {} };
+  // Stars all around, so close that no side is free.
+  const others = Array.from({ length: 400 }, (_, index) => ({ x: index % 20 - 9.5, y: Math.floor(index / 20) - 9.5, z: 0, radius: 0.3 }));
+  const count = (label, groups) => {
+    const layout = new SkyLayout(createFlatSurface(200, 100), layoutText);
+    layout.reset({ groups: groups(label), discs: [label, ...others], unit: 0.2, minZoom: 1, getRadius: radius => radius });
+    layout.extendTo(1);
+    return layout.items.filter(({ appearsAt }) => appearsAt <= 1).length;
+  };
+  [label => [[label]], label => [[], [label]], label => [[], [], [label], []]].forEach(groups => {
+    assertEqual(count({ ...named, mayCoverStars: true }, groups), 1, 'A main star has its name');
+    assertEqual(count(named, groups), 0, 'Others wait for a closer look');
+  });
+});
 
 for (const surface of ['globe', 'flat map']) {
   test(`names on the ${surface} do not overlap at any zoom, and zooming in only adds some`, () => {

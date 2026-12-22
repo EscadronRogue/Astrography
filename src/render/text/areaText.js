@@ -35,10 +35,22 @@ const MAX_SLOPE = 1.9;
 const FACE_VALUE = 4;
 /** Scale of the text layouts from which the lengths of names are taken. */
 const LAYOUT_SIZE = 20;
+/** Letters of a row that is shorter than its text come this much closer at most. */
+const MIN_SPACING = 0.92;
 /** Letters are fainter the larger they are, so large names stay in the background: sizes in pixels and strengths. */
 const FADING = Object.freeze({ from: 12, to: 34, strengths: Object.freeze([0.88, 0.6]) });
 /** Rounds in which small dents of the surface below a name are evened out. */
 const SMOOTHING = 8;
+/** Points along each side of the net under an emblem, and how often it is smoothed. */
+const NET_SIZE = 9;
+const NET_SMOOTHING = 3;
+/** Largest size of an emblem in heights of a letter, its distance from the name as a share of that, smaller sizes, and places along the name. */
+const EMBLEM_SIZE = 3.6;
+const EMBLEM_LIFT = 0.06;
+const EMBLEM_SHARES = Object.freeze([1, 0.8, 0.64, 0.5]);
+const EMBLEM_PLACES = Object.freeze([0.5, 0.38, 0.62, 0.26, 0.74]);
+/** Points of an emblem that have to lie in its area. */
+const RIM = Object.freeze(Array.from({ length: 16 }, (_, index) => [Math.cos(index * Math.PI / 8), Math.sin(index * Math.PI / 8)]));
 
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const add = (a, b, share) => [a[0] + b[0] * share, a[1] + b[1] * share, a[2] + b[2] * share];
@@ -57,6 +69,9 @@ const clamp = (value, from, to) => Math.max(from, Math.min(to, value));
  * - `openNumbers`: the part of it that has no other name. It is named there. If there is no room, it is named
  *   across all of it, but only after its parts have their names.
  * - `rows`: ways to break the name into rows, such as [['Altair Strait'], ['Altair', 'Strait']]
+ * - `smoothing`: how smoothly it goes over edges of the surface, if that differs from the usual
+ * - `isStrong`: whether large letters are as strong as small ones
+ * - `emblemRows`: how many rows are left free above the name for an emblem, 0 if there is none
  * - `isRepeated`: whether other patches of it get a name too
  * - `isInside`: whether it is seen through everything in front of it. It always has a name.
  * Those that come first choose their place first.
@@ -182,7 +197,7 @@ export class AreaText {
   look(cast, { columns, rows, fieldSize }, { project, isFlat }) {
     const out = {};
     const count = columns * rows;
-    const seen = { numbers: new Uint8Array(count), layers: new Uint8Array(count), distances: new Float32Array(count) };
+    const seen = { numbers: new Uint16Array(count), layers: new Uint8Array(count), distances: new Float32Array(count) };
     for (let index = 0; index < count; index += 1) {
       cast((index % columns + 0.5) * fieldSize, (Math.floor(index / columns) + 0.5) * fieldSize, out, false);
       seen.numbers[index] = out.number;
@@ -245,6 +260,8 @@ export class AreaText {
       const inside = points.filter(isInside).length / CHECKS;
       // It may stand on another patch of the area.
       if (inside < MIN_INSIDE) return;
+      // Its emblem has to lie there as well.
+      if (name.emblem && !this.getNetRim(name.emblem, view).every(({ x, y }) => fields.has(Math.floor(y / fieldSize) * columns + Math.floor(x / fieldSize)))) return;
       if (!name.known) Object.assign(name, { known: true, ...this.describe(points, middle, extent) });
       const { offset, length, angle } = this.describe(points, middle, extent);
       const turned = Math.cos(angle - name.angle);
@@ -282,14 +299,16 @@ export class AreaText {
 
   /** Writes a new name across a patch. Returns null if there is no room for it. */
   writeName(area, patch, grid, view, cast) {
-    const layouts = area.rows.map(rows => rows.map(text => this.layoutText({ ...area, text, size: LAYOUT_SIZE })));
+    // Empty rows above the name leave room for an emblem.
+    const { emblemRows = 0 } = area;
+    const layouts = area.rows.map(rows => [...Array(emblemRows).fill(''), ...rows].map(text => this.layoutText({ ...area, text, size: LAYOUT_SIZE })));
     const line = findAreaLine(patch, grid, {
       ...area,
       widths: layouts.map(rows => Math.max(...rows.map(({ width }) => width)) / LAYOUT_SIZE),
       rows: layouts.map(({ length }) => length)
     }) ?? (area.isInside ? this.getEmergencyLine(patch, grid, area, layouts[0][0]) : null);
     if (!line) return null;
-    const path = this.layOnSurface(line.points, cast, view);
+    const path = this.layOnSurface(line.points, cast, view, area.smoothing);
     if (!path || !(area.isInside || this.isOnArea(path, area, cast, view))) return null;
 
     const lengths = [0];
@@ -306,12 +325,14 @@ export class AreaText {
     const letters = rows.flatMap((layout, row) => {
       const drop = ((rows.length - 1) / 2 - row) * ROW_HEIGHT * size;
       const scale = size / LAYOUT_SIZE;
+      const own = getRowPath(path, drop);
+      // The line is as long as the longest row on the screen. On the surface it can be longer.
+      const share = total * (line.size / LAYOUT_SIZE) * line.spread / line.length;
+      const spacing = share * clamp(own.length / (layout.width * share || 1), MIN_SPACING, 1);
       return layout.getQuads().map(quad => {
-        // The line is as long as the longest row on the screen. On the surface it can be longer.
-        const at = (quad.x + quad.width / 2 - layout.width / 2) * (line.size / LAYOUT_SIZE) * line.spread / line.length;
-        const { point, right, up } = getPathPoint(path, lengths, total * (0.5 + at));
+        const { point, right, up } = getPathPoint(own.path, own.lengths, own.middle + (quad.x + quad.width / 2 - layout.width / 2) * spacing);
         return {
-          point: add(point, up, drop),
+          point,
           right,
           up,
           box: [-quad.width / 2 * scale, quad.y * scale, quad.width * scale, quad.height * scale],
@@ -320,13 +341,89 @@ export class AreaText {
         };
       });
     });
-    const share = clamp((line.size - FADING.from) / (FADING.to - FADING.from), 0, 1);
+    const share = area.isStrong ? 0 : clamp((line.size - FADING.from) / (FADING.to - FADING.from), 0, 1);
     const strength = FADING.strengths[0] + (FADING.strengths[1] - FADING.strengths[0]) * share;
     // Around large letters a halo would look like a shadow.
     const halo = 1 - 0.7 * share;
-    const name = { area, alpha: 0, letters, path, strength, halo, shownSize: line.size, rowCount: rows.length, known: false };
+    const drop = (rows.length - emblemRows) / 2 * ROW_HEIGHT * size;
+    const emblem = emblemRows ? this.placeEmblem(share => getPathPoint(path, lengths, total * share), drop, EMBLEM_SIZE * size, area, cast, view) : null;
+    const name = { area, alpha: 0, letters, path, emblem, strength, halo, shownSize: line.size, rowCount: rows.length, known: false };
     this.names.push(name);
     return name;
+  }
+
+  /**
+   * Finds a place for an emblem above a name, as large as it fits into the area: above its middle or a little to the
+   * side. `getPoint` gives points of the path from 0 to 1, and `base` is how high the letters reach above it.
+   */
+  placeEmblem(getPoint, base, size, area, cast, view) {
+    const out = {};
+    const isInside = ({ point, right, up }, radius) => RIM.every(([x, y]) => {
+      if (!view.project(...add(add(point, right, x * radius), up, y * radius), out)) return false;
+      cast(out.x, out.y, out, false);
+      return area.numbers.has(out.number);
+    });
+    for (const share of EMBLEM_SHARES) {
+      for (const at of EMBLEM_PLACES) {
+        const radius = size * share / 2;
+        const place = getPoint(at);
+        place.point = add(place.point, place.up, base + EMBLEM_LIFT * size + radius);
+        if (isInside(place, radius * 1.08)) return this.layNet(place, radius, cast, view);
+      }
+    }
+    return null;
+  }
+
+  /**
+   * A net of points on the surface around a place of a path, for something that is to lie on it. It has as many `points`
+   * along each side as its `size`, row by row from below, and reaches `radius` far in units of the scene.
+   */
+  layNet({ point, right, up, normal }, radius, cast, { project, isFlat }) {
+    const out = {};
+    const guesses = Array.from({ length: NET_SIZE ** 2 }, (_, index) => {
+      const [x, y] = [index % NET_SIZE, Math.floor(index / NET_SIZE)].map(value => (value / (NET_SIZE - 1) * 2 - 1) * radius);
+      return add(add(point, right, x), up, y);
+    });
+    if (isFlat) return { points: guesses, size: NET_SIZE };
+    const heights = guesses.map(guess => {
+      if (!project(...guess, out)) return null;
+      out.point = null;
+      cast(out.x, out.y, out, true);
+      if (!out.point || out.isBack) return null;
+      const shift = add(out.point, guess, -1);
+      // What lies far behind or in front is another surface.
+      return Math.abs(dot(shift, normal)) < 1.5 * radius ? shift : null;
+    });
+    // Where there is no ground, the net goes on as high as it is on average.
+    const known = heights.filter(Boolean);
+    const mean = known.reduce((sum, shift) => sum + dot(shift, normal), 0) / (known.length || 1);
+    let points = guesses.map((guess, index) => (heights[index] ? add(guess, heights[index], 1) : add(guess, normal, mean)));
+    const smooth = step => points.map((own, index) => {
+      const position = Math.floor(index / step) % NET_SIZE;
+      return position === 0 || position === NET_SIZE - 1 ? own : own.map((value, axis) => (points[index - step][axis] + 2 * value + points[index + step][axis]) / 4);
+    });
+    for (let round = 0; round < NET_SMOOTHING; round += 1) {
+      points = smooth(1);
+      points = smooth(NET_SIZE);
+    }
+    return { points, size: NET_SIZE };
+  }
+
+  /** The outermost points of a net on the screen, in eight directions. */
+  getNetRim({ points, size }, { project, viewer, round }) {
+    const last = size - 1;
+    const at = (x, y) => points[Math.round((y + 1) / 2 * last) * size + Math.round((x + 1) / 2 * last)];
+    const shift = round ? Math.round((viewer.x - points[0][0]) / round) * round : 0;
+    return [[-1, 0], [1, 0], [0, -1], [0, 1], [-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]].flatMap(([x, y]) => {
+      const out = {};
+      const point = at(x, y);
+      return project(point[0] + shift, point[1], point[2], out) ? [{ x: out.x, y: out.y }] : [];
+    });
+  }
+
+  /** Emblems above the names as { empire, alpha, net }, see EmblemLayer.setEmblems(). */
+  getEmblems() {
+    return this.names.filter(({ emblem }) => emblem).map(({ area, alpha, emblem }) => ({ empire: area.empire, alpha: alpha * (area.alpha ?? 1), net: emblem }));
   }
 
   /** On a surface that is seen from the side, a name can end up beside its area. */
@@ -355,7 +452,7 @@ export class AreaText {
   }
 
   /** The points of the surface under a line on the screen, as { point, normal, right, up }, or null. */
-  layOnSurface(line, cast, { viewer, isFlat }) {
+  layOnSurface(line, cast, { viewer, isFlat }, smoothing = SMOOTHING) {
     const out = {};
     const hits = line.map(([x, y]) => {
       cast(x, y, out, true);
@@ -376,7 +473,7 @@ export class AreaText {
     const smooth = values => values.map((value, index) => (
       index && index < values.length - 1 ? value.map((own, axis) => (values[index - 1][axis] + 2 * own + values[index + 1][axis]) / 4) : value
     ));
-    for (let round = 0; round < SMOOTHING; round += 1) {
+    for (let round = 0; round < smoothing; round += 1) {
       points = smooth(points);
       normals = smooth(normals);
     }
@@ -412,6 +509,33 @@ export class AreaText {
     this.names = this.names.filter(({ isWanted }) => isWanted);
     this.names.forEach(name => { name.alpha = 1; });
   }
+}
+
+/**
+ * The line of one row, `drop` above the middle of a name. Where the surface bends, it is shorter or longer than the
+ * line in the middle, so its letters are spaced along itself. Otherwise they would run into each other.
+ */
+export function getRowPath(path, drop) {
+  const row = [];
+  let middle = 0;
+  const lengths = [];
+  path.forEach((place, index) => {
+    const point = add(place.point, place.up, drop);
+    const last = row.at(-1);
+    const step = last ? add(point, last.point, -1) : null;
+    // Inside of a narrow bend the line would turn back for a moment.
+    if (!last || dot(step, last.right) > 0 && dot(step, place.right) > 0) {
+      lengths.push(last ? lengths.at(-1) + getLength(step) : 0);
+      row.push({ ...place, point });
+    }
+    if (index === path.length >> 1) middle = lengths.at(-1);
+  });
+  const length = lengths.at(-1);
+  if (middle > 0 && middle < length) return { path: row, lengths, middle, length };
+  // In a bend narrower than the name too little is left of the line, so the row goes straight.
+  const center = path[path.length >> 1];
+  const point = add(center.point, center.up, drop);
+  return { path: [-1, 1].map(side => ({ ...center, point: add(point, center.right, side) })), lengths: [0, 2], middle: 1, length: 2 };
 }
 
 /** A place on a path at a distance from its beginning. Beyond its ends it goes on straight. */

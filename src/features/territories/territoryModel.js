@@ -124,3 +124,23 @@ export function buildCell(system, systems) {
     faces: faces.map(face => ({ ...face, points: face.points.map(point => point.map((value, axis) => value + position[axis])) }))
   };
 }
+
+/**
+ * The faces of a cell that is a little smaller: those toward other regions move in by a share `gap` of their
+ * distance from the star, and those toward cells of the same region stay.
+ */
+export function shrinkCell({ system: { position }, faces }, isSameRegion, gap) {
+  // Without neighbors of its own region it only gets smaller.
+  if (!faces.some(({ other }) => isSameRegion(other))) {
+    return faces.map(face => ({
+      ...face,
+      offset: face.offset * (1 - gap),
+      points: face.points.map(point => point.map((value, axis) => position[axis] + (value - position[axis]) * (1 - gap)))
+    }));
+  }
+  return faces
+    .map(face => ({ ...face, offset: face.offset * (isSameRegion(face.other) ? 1 : 1 - gap) }))
+    .sort((left, right) => left.offset - right.offset)
+    .reduce((rest, { normal, offset, other }) => cutFaces(rest, normal, offset, other), createCube(LIMIT))
+    .map(face => ({ ...face, points: face.points.map(point => point.map((value, axis) => value + position[axis])) }));
+}

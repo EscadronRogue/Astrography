@@ -9,7 +9,7 @@ import { FLAT } from '../src/render/projections/flat.js';
 import { GLOBE } from '../src/render/projections/globe.js';
 import { SPACE } from '../src/render/projections/space.js';
 import { findAreaLine, findPatches } from '../src/render/text/areaLines.js';
-import { AreaText } from '../src/render/text/areaText.js';
+import { AreaText, getRowPath } from '../src/render/text/areaText.js';
 import { getBodyNumber } from '../src/shared/volumeGrid.js';
 import * as THREE from '../src/vendor/three.js';
 
@@ -274,4 +274,29 @@ test('where bodies are cut open, names lie on the face', () => {
   const whole = createAreaView(SPACE, LAND);
   whole.look([12, 40, 48]);
   assert(!whole.getNames().some(name => PLACE_TYPES[getPlace(name).type].isCore), 'From outside there are no mountains');
+});
+
+test('rows of a name keep their letters apart where the surface bends', () => {
+  // A line around a corner of a surface that turns by a right angle, with a row on its inner side.
+  const bend = radius => Array.from({ length: 41 }, (_, index) => {
+    const angle = Math.max(0, Math.min(Math.PI / 2, (index - 10) / 20 * Math.PI / 2));
+    const straight = index < 10 ? (index - 10) / 4 : Math.max(0, index - 30) / 4;
+    const right = [Math.cos(angle), Math.sin(angle), 0];
+    return {
+      point: [radius * Math.sin(angle) + right[0] * straight, radius * (1 - Math.cos(angle)) + right[1] * straight, 0],
+      right, up: [-Math.sin(angle), Math.cos(angle), 0], normal: [0, 0, 1]
+    };
+  });
+  const getLength = (a, b) => Math.hypot(...a.map((value, axis) => value - b[axis]));
+  [[3, 0], [3, 1], [3, -2], [1, 2.5], [0.2, 1.5]].forEach(([radius, drop]) => {
+    const { path, lengths, middle, length } = getRowPath(bend(radius), drop);
+    assert(path.length > 1 && length > 0 && middle > 0 && middle < length, 'It has a length and a middle');
+    path.slice(1).forEach(({ point, right }, index) => {
+      const step = getLength(point, path[index].point);
+      assert(Math.abs(lengths[index + 1] - lengths[index] - step) < 1e-9, 'Lengths are measured along the row itself');
+      assert(right.reduce((sum, value, axis) => sum + value * (point[axis] - path[index].point[axis]), 0) > 0, 'It never turns back');
+    });
+  });
+  const { path, length } = getRowPath(bend(0).slice(10, 31), 4);
+  assert(path.length === 2 && length > 0, 'Where nothing is left of it, it goes on straight');
 });

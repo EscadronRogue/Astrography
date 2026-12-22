@@ -240,21 +240,54 @@
           <div class="filter-content">
             <label class="filter-item"><input type="checkbox" id="show-territories" name="show-territories" /><span>Show what is closest to each star</span></label>
             <fieldset class="dependent" data-needs="show-territories">
+            <label class="filter-item"><input type="radio" id="territory-view-map" name="territory-view" value="map" checked /><span>All together, like countries</span></label>
+            <label class="filter-item"><input type="radio" id="territory-view-slice" name="territory-view" value="slice" /><span>A slice through them in the 3D map</span></label>
+            <label class="filter-item"><input type="radio" id="territory-view-single" name="territory-view" value="single" /><span>Only of the star I point at or click</span></label>
             <div class="filter-item range-item">
               <label for="territory-distance-slider">Stars up to</label>
-              <span class="range-value"><input type="number" id="territory-distance-number" min="3" max="30" step="1" value="15" aria-label="Stars up to" /><span class="unit">LY</span></span>
-              <input type="range" id="territory-distance-slider" name="territory-distance" min="3" max="30" step="1" value="15" />
+              <span class="range-value"><input type="number" id="territory-distance-number" min="5" max="30" step="1" value="15" aria-label="Stars up to" /><span class="unit">LY</span></span>
+              <input type="range" id="territory-distance-slider" name="territory-distance" min="5" max="30" step="1" value="15" />
             </div>
-            <label class="filter-item"><input type="checkbox" id="territory-by-size" name="territory-by-size" checked /><span>Color by how much space it is</span></label>
+            <div class="filter-item range-item">
+              <label for="territory-height-slider">Height of the slice</label>
+              <span class="range-value"><input type="number" id="territory-height-number" min="-20" max="20" step="1" value="0" aria-label="Height of the slice" /><span class="unit">LY</span></span>
+              <input type="range" id="territory-height-slider" name="territory-height" min="-20" max="20" step="1" value="0" />
+            </div>
+            <div class="filter-item range-item">
+              <label for="territory-gap-slider">Gaps in the 3D map</label>
+              <span class="range-value"><input type="number" id="territory-gap-number" min="0" max="60" step="5" value="0" aria-label="Gaps in the 3D map" /><span class="unit">%</span></span>
+              <input type="range" id="territory-gap-slider" name="territory-gap" min="0" max="60" step="5" value="0" />
+            </div>
             <div class="filter-item range-item">
               <label for="territory-opacity-slider">Opacity</label>
               <span class="range-value"><input type="number" id="territory-opacity-number" min="0" max="100" step="1" value="60" aria-label="Opacity" /><span class="unit">%</span></span>
               <input type="range" id="territory-opacity-slider" name="territory-opacity" min="0" max="100" step="1" value="60" />
             </div>
+            <h4 class="filter-subhead">Colors</h4>
+            <label class="filter-item"><input type="radio" id="territory-color-political" name="territory-color" value="political" checked /><span>Different ones for all neighbors</span></label>
+            <label class="filter-item"><input type="radio" id="territory-color-space" name="territory-color" value="space" /><span>By how much space there is</span></label>
+            <label class="filter-item"><input type="radio" id="territory-color-star" name="territory-color" value="star" /><span>Color of the star</span></label>
             </fieldset>
-            <p class="hint">Every point belongs to the star system it is closest to (Voronoi cells). Lonely stars have much space around them, crowded ones little. Make the distance shorter to peel off the outer cells and see those inside. A click on a cell selects its star.</p>
-            <p class="hint">Together with seas and continents, only the borders are drawn, on the land and the water.</p>
-            <p class="hint">All stars of the catalogue count, also those outside the shown range or hidden.</p>
+            <p class="hint">Every point belongs to the star system it is closest to (Voronoi cells). All stars of the catalogue count, also those that are hidden. Click on a star or its space to see all of it, with the stars around it.</p>
+            <p class="hint">Stars whose space is not shown step back. Make the distance shorter to peel off the outer cells. Together with seas and continents, only the borders are drawn, on the land and the water.</p>
+          </div>
+        </details>
+
+        <details class="panel" id="panel-empires">
+          <summary>Star empires</summary>
+          <div class="filter-content">
+            <p class="hint">Join stars to an empire. The space around all of them becomes its territory.</p>
+            <label class="filter-item"><input type="checkbox" id="show-empires" name="show-empires" checked /><span>Show the empires</span></label>
+            <div class="filter-item range-item">
+              <label for="empire-opacity-slider">Opacity of empires</label>
+              <span class="range-value"><input type="number" id="empire-opacity-number" min="10" max="100" step="1" value="65" aria-label="Opacity of empires" /><span class="unit">%</span></span>
+              <input type="range" id="empire-opacity-slider" name="empire-opacity" min="10" max="100" step="1" value="65" />
+            </div>
+            <div id="empire-list" class="empire-list"></div>
+            <div class="filter-item filter-button-row"><button type="button" id="new-empire">Found a new empire</button></div>
+            <div id="empire-editor" class="empire-editor" hidden></div>
+            <p class="hint">Your empires are kept in this browser, and so are your pictures. Nothing is sent anywhere.</p>
+            <p class="hint">Emblems: star figures from d3-celestial by Olaf Frohn, most drawings from <a href="https://game-icons.net" target="_blank" rel="noopener noreferrer">game-icons.net</a> (CC BY 3.0).</p>
           </div>
         </details>
 

@@ -172,12 +172,12 @@ export function getSkinBorders({ points, indices }, weights, count, areApart) {
  * @param {Function} accepts - Whether something is shown at a point.
  * @param {boolean} [options.isDashed] - Borders inside of a sea or continent are, the coast is not.
  */
-export function buildBorders(lines, accepts, { alpha = 1, isDashed = true, renderOrder }) {
+export function buildBorders(lines, accepts, { color = COLOR, width = WIDTH, alpha = 1, isDashed = true, renderOrder }) {
   const origin = getViewpointPosition();
   const segments = new SegmentBuffer();
   const split = isDashed ? line => cutDashes(line, DASHES.space) : line => line.slice(1).map((point, index) => [line[index], point]);
   lines.flatMap(split).filter(dash => dash.every(accepts)).forEach(dash => {
-    segments.pushPolyline(dash.map(([x, y, z]) => new THREE.Vector3(x, y, z).sub(origin)), { color: COLOR, width: WIDTH, alpha: ALPHA * alpha });
+    segments.pushPolyline(dash.map(([x, y, z]) => new THREE.Vector3(x, y, z).sub(origin)), { color, width, alpha: Math.min(1, ALPHA * alpha) });
   });
   return createLineLayer(segments, { renderOrder });
 }

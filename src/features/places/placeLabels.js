@@ -22,7 +22,7 @@ const MIN_STEEPNESS = 0.25;
 const MIN_FACING = 0.3;
 
 /** Ways to break a name into up to three rows that are about equally long. */
-function getRows(name) {
+export function getRows(name) {
   const words = name.split(' ');
   const join = (from, to) => words.slice(from, to).join(' ');
   const pairs = words.slice(1).map((_, index) => [join(0, index + 1), join(index + 1)]);

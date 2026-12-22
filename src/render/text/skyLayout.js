@@ -104,7 +104,8 @@ export class SkyLayout {
   }
 
   /**
-   * @param {Object[][]} groups - Labels, most important group and label first.
+   * @param {Object[][]} groups - Labels, most important group and label first. Those marked `mayCoverStars` cover stars rather
+   *   than be left out.
    * @param {Object[]} discs - Stars as { x, y, z, radius }, which names should not cover.
    * @param {number} unit - Scene units per pixel at zoom 1.
    * @param {number} minZoom - The smallest zoom of the map.
@@ -117,8 +118,6 @@ export class SkyLayout {
     this.triedAt = new Map();
     this.discNumbers = new Map();
     this.crowding = getCrowding(discs.length);
-    /** Text that may cover stars rather than be left out. */
-    this.main = new Set(groups[0]);
     /** Text with a place: { label, side, appearsAt }. */
     this.items = [];
     /** The step being worked on. */
@@ -272,7 +271,7 @@ export class SkyLayout {
     if (label.centered) return isFree(CENTERED, null) ? CENTERED : null;
     const sides = Object.values(SIDES);
     return sides.find(side => isFree(side, step.discs)) ??
-      (this.main.has(label) ? sides.find(side => isFree(side, null)) : null) ?? null;
+      (label.mayCoverStars ? sides.find(side => isFree(side, null)) : null) ?? null;
   }
 
   /** Moves a label to the first of its places that is free, at best also of stars. */
