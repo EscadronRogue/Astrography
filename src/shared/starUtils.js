@@ -1,14 +1,12 @@
-import * as THREE from '../vendor/three.js';
-import { cachedRadToSphere, degToRad } from './geometryUtils.js';
-import { GLOBE_RADIUS, SOL_STAR_NAME } from './constants.js';
+import { radToSphere } from './geometryUtils.js';
+import { SOL_STAR_NAME } from './constants.js';
 
 export function getStarId(star) {
   return (
     star.starId ||
     star.Common_name_of_the_star ||
     star.Common_name_of_the_star_system ||
-    star.HD ||
-    `${star.RA_in_degrees}_${star.DEC_in_degrees}`
+    `${star.RA_in_radian}_${star.DEC_in_radian}`
   );
 }
 
@@ -21,49 +19,19 @@ export function isSolStar(star) {
   );
 }
 
+/** Direction of a star on the sky, as seen from the current viewpoint. */
 export function getStarCoordinates(star) {
-  // When viewing from a non-Sol viewpoint, reprojectAllStars() stores the
-  // apparent RA/DEC as seen from the viewpoint star.  Prefer these so that
-  // all downstream projections (UV map, equirect, etc.) use the viewpoint
-  // frame rather than the original heliocentric coordinates.
-  if (star._apparentRA !== undefined && star._apparentDec !== undefined) {
-    return { ra: star._apparentRA, dec: star._apparentDec };
-  }
-  if (star.RA_in_radian !== undefined && star.DEC_in_radian !== undefined) {
-    return { ra: star.RA_in_radian, dec: star.DEC_in_radian };
-  }
-  if (star.RA_in_degrees !== undefined && star.DEC_in_degrees !== undefined) {
-    return {
-      ra: degToRad(star.RA_in_degrees),
-      dec: degToRad(star.DEC_in_degrees)
-    };
-  }
-  return { ra: 0, dec: 0 };
+  return star.apparentCoordinates ?? { ra: star.RA_in_radian ?? 0, dec: star.DEC_in_radian ?? 0 };
 }
 
-export function getStarDistance(star, fallback = 0) {
-  return Number.isFinite(star.distance) ? star.distance : fallback;
+/** Name of the system a star belongs to. Single stars are their own system. */
+export function getStarSystemName(star) {
+  return star.Common_name_of_the_star_system || star.Common_name_of_the_star || getStarId(star);
 }
 
+/** Position of a star in light-years around the viewpoint. */
 export function getStarTruePosition(star) {
-  if (star.truePosition) {
-    return star.truePosition.clone ? star.truePosition.clone() : star.truePosition;
-  }
-  if (
-    star.x_coordinate !== undefined &&
-    star.y_coordinate !== undefined &&
-    star.z_coordinate !== undefined
-  ) {
-    return new THREE.Vector3(star.x_coordinate, star.y_coordinate, star.z_coordinate);
-  }
+  if (star.truePosition) return star.truePosition.clone();
   const { ra, dec } = getStarCoordinates(star);
-  return cachedRadToSphere(ra, dec, getStarDistance(star));
-}
-
-export function getStarGlobePosition(star, radius = GLOBE_RADIUS) {
-  if (star.spherePosition && radius === GLOBE_RADIUS) {
-    return star.spherePosition.clone ? star.spherePosition.clone() : star.spherePosition;
-  }
-  const { ra, dec } = getStarCoordinates(star);
-  return cachedRadToSphere(ra, dec, radius);
+  return radToSphere(ra, dec, Number.isFinite(star.distance) ? star.distance : 0);
 }

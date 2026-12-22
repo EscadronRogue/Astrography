@@ -12,14 +12,14 @@
  *   Tube diameter = 4 mm, radius = 2 mm = 0.4 LY-units
  */
 
-import { getPrimaryClass } from '../../shared/stellarClassUtils.js';
+import { getStarSystemName } from '../../shared/starUtils.js';
+import { isMoreProminentStar } from '../../shared/stellarClassUtils.js';
 import { downloadBlob } from './downloadUtils.js';
-import { logInfo, logWarn } from '../../shared/logger.js';
+import { logInfo } from '../../shared/logger.js';
 import { validateBinarySTL } from './stlValidation.js';
 import {
   STL_MM_PER_LY,
   STL_STANDARD_STAR_DIAMETER_MM,
-  STL_STANDARD_STAR_RADIUS_MM,
   STL_TUBE_RADIUS_MM,
   getSTLStarRadius
 } from './stlScale.js';
@@ -33,9 +33,6 @@ export const MM_PER_LY = STL_MM_PER_LY;
 
 /** Standard star (G-class) diameter in mm. */
 const STANDARD_DIAMETER_MM = STL_STANDARD_STAR_DIAMETER_MM;
-
-/** Standard star radius in mm (all geometry is built in mm). */
-export const STANDARD_RADIUS = STL_STANDARD_STAR_RADIUS_MM;
 
 /** Connection tube radius in mm. */
 export const TUBE_RADIUS = STL_TUBE_RADIUS_MM;
@@ -52,39 +49,14 @@ export function getExportRadius(star) {
 // Main-star-per-system filter
 // ---------------------------------------------------------------------------
 
-/**
- * Keep only one star per system — the one with the highest spectral
- * hierarchy (lowest hierarchy number = most luminous class).  Among ties,
- * pick the brightest (lowest absolute magnitude).
- */
+/** Keeps one star per system: the most luminous one. */
 export function filterMainStars(stars) {
-  const HIERARCHY = { O: 1, B: 2, A: 3, D: 4, F: 5, G: 6, K: 7, M: 8, L: 9, T: 10, Y: 11, Other: 12 };
-
   const systemMap = new Map();
-  for (let i = 0; i < stars.length; i++) {
-    const star = stars[i];
-    const system = star.Common_name_of_the_star_system || star.Common_name_of_the_star || star.starId;
-    if (!system) continue;
-
+  for (const star of stars) {
+    const system = getStarSystemName(star);
     const existing = systemMap.get(system);
-    if (!existing) {
-      systemMap.set(system, star);
-      continue;
-    }
-
-    const curH = HIERARCHY[getPrimaryClass(star)] ?? 12;
-    const exH  = HIERARCHY[getPrimaryClass(existing)] ?? 12;
-    if (curH < exH) {
-      systemMap.set(system, star);
-    } else if (curH === exH) {
-      const curMag = star.absoluteMagnitude ?? star.Absolute_magnitude ?? 99;
-      const exMag  = existing.absoluteMagnitude ?? existing.Absolute_magnitude ?? 99;
-      if (curMag < exMag) {
-        systemMap.set(system, star);
-      }
-    }
+    if (!existing || isMoreProminentStar(star, existing)) systemMap.set(system, star);
   }
-
   return Array.from(systemMap.values());
 }
 
@@ -266,8 +238,7 @@ export function trianglesToBinarySTL(triangles) {
  */
 export function exportTrueCoordinatesSTL(stars, connections) {
   if (!stars || stars.length === 0) {
-    logWarn('STL export: no stars to export.');
-    return;
+    throw new Error('There are no stars on the 3D map to export.');
   }
 
   // Keep only main star per system

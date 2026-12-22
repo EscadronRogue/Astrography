@@ -1,145 +1,54 @@
-import * as THREE from '../../vendor/three.js';
-import { lightenColor } from './densityColorScale.js';
-import { buildDistanceQueryIndex, populateCellDistanceCaches, sumWeightedDistancesWithinRadius } from '../../shared/cellDistanceCache.js';
-import { InstancedCellLayer, createCellVisualState } from '../overlays/instancedCellLayer.js';
+/**
+ * @file Marks the most crowded and the emptiest places between the stars.
+ */
+export const CROWDED_COLOR = Object.freeze({ r: 1, g: 0.32, b: 0.26 });
+export const EMPTY_COLOR = Object.freeze({ r: 0.27, g: 0.5, b: 1 });
 
-// Pre-allocated reusable objects to avoid per-cell allocations in hot loops
-const _tempColor = new THREE.Color();
-const _tempColorA = new THREE.Color();
+const FAINTEST_ALPHA = 0.12;
+const STRONGEST_ALPHA = 0.5;
 
-class DensityGridOverlay {
-  constructor(minDistance, maxDistance, gridSize = 2) {
-    this.minDistance = parseFloat(minDistance);
-    this.maxDistance = parseFloat(maxDistance);
-    this.gridSize = gridSize;
-    this.cubesData = [];
-    this.adjacentLines = [];
-    this.maxDensity = 0;
-    this.opacityFactor = 1.0;
-    this.revision = 0;
-    this.tcCellLayer = null;
-  }
-
-  createGrid(stars) {
-    const halfExt = Math.ceil(this.maxDistance / this.gridSize) * this.gridSize;
-    this.cubesData = [];
-
-    for (let x = -halfExt; x <= halfExt; x += this.gridSize) {
-      for (let y = -halfExt; y <= halfExt; y += this.gridSize) {
-        for (let z = -halfExt; z <= halfExt; z += this.gridSize) {
-          const posTC = new THREE.Vector3(
-            x + this.gridSize / 2,
-            y + this.gridSize / 2,
-            z + this.gridSize / 2
-          );
-          const distFromCenter = posTC.length();
-          if (distFromCenter < this.minDistance || distFromCenter > this.maxDistance) continue;
-
-          const cubeTC = createCellVisualState(posTC, 0xff0000, 0);
-          const cell = {
-            tcMesh: cubeTC,
-            tcPos: posTC,
-            grid: {
-              ix: Math.round(x / this.gridSize),
-              iy: Math.round(y / this.gridSize),
-              iz: Math.round(z / this.gridSize)
-            },
-            active: false,
-            density: 0
-          };
-          cell.id = this.cubesData.length;
-          this.cubesData.push(cell);
-        }
-      }
-    }
-
-    this.tcCellLayer = new InstancedCellLayer({
-      geometry: new THREE.BoxGeometry(this.gridSize, this.gridSize, this.gridSize),
-      count: this.cubesData.length
-    });
-    populateCellDistanceCaches(this.cubesData, this.getExtendedStars(stars));
-  }
-
-  getSceneObjects() {
-    return {
-      tc: this.tcCellLayer ? [this.tcCellLayer.mesh] : [],
-      globe: []
-    };
-  }
-
-  dispose() {
-    this.tcCellLayer?.dispose();
-  }
-
-  getExtendedStars(stars) {
-    return stars.filter(star => {
-      const distance = star.distance;
-      return distance >= Math.max(0, this.minDistance - 10) && distance <= this.maxDistance + 10;
-    });
-  }
-
-  computeCellDensity(cell, radius = 10, tolerance = 0, queryIndex = null) {
-    cell.density = sumWeightedDistancesWithinRadius(cell, radius, tolerance, queryIndex);
-  }
-
-  update(stars, sceneTC, sceneGlobe, options = {}) {
-    const radius = Number.isFinite(options.density) ? options.density : 10;
-    const tolerance = Number.isFinite(options.densityTolerance) ? options.densityTolerance : 0;
-    const bottomPct = Number.isFinite(options.densityBottomPercent) ? options.densityBottomPercent : 10;
-    const topPct = Number.isFinite(options.densityTopPercent) ? options.densityTopPercent : 10;
-    this.opacityFactor = Number.isFinite(options.densityOpacity) ? options.densityOpacity : 1.0;
-
-    const queryIndex = buildDistanceQueryIndex(this.cubesData[0]?.distanceCache, radius);
-    this.cubesData.forEach(cell => {
-      this.computeCellDensity(cell, radius, tolerance, queryIndex);
-    });
-
-    const densities = this.cubesData.map(c => c.density);
-    const sorted = densities.slice().sort((a, b) => a - b);
-    const bottomIdx = Math.floor(sorted.length * (bottomPct / 100));
-    const topIdx = Math.floor(sorted.length * (1 - topPct / 100));
-    const minD = sorted[0];
-    const maxD = sorted[sorted.length - 1];
-    const bottomThr = sorted[Math.min(bottomIdx, sorted.length - 1)];
-    const topThr = sorted[Math.max(topIdx, 0)];
-
-    // Pre-compute the lightened red color once for the top-density branch
-    const _lightRedBase = lightenColor(new THREE.Color(0xff0000), 0.4);
-
-    this.cubesData.forEach(cell => {
-      let alpha = 0;
-      if (cell.density <= bottomThr) {
-        const t = bottomThr === minD ? 0 : (cell.density - minD) / (bottomThr - minD);
-        _tempColor.set(0x0000ff).lerp(_tempColorA.set(0xffffff), t);
-        alpha = 0.5 * (1 - t);
-        cell.active = true;
-      } else if (cell.density >= topThr) {
-        const t = topThr === maxD ? 0 : (cell.density - topThr) / (maxD - topThr);
-        _tempColor.copy(_lightRedBase).lerp(_tempColorA.set(0xff0000), t);
-        alpha = 0.5 * t;
-        cell.active = true;
-      } else {
-        _tempColor.set(0xffffff);
-        cell.active = false;
-      }
-
-      const finalAlpha = alpha * this.opacityFactor;
-      cell.tcMesh.material.opacity = finalAlpha;
-      cell.tcMesh.material.color.copy(_tempColor);
-      cell.tcMesh.visible = cell.active;
-    });
-    this.tcCellLayer?.update(this.cubesData, cell => cell.tcMesh);
-    this.revision += 1;
-  }
+/**
+ * Crowdedness of a place: every star within `radius` counts by how close it is.
+ * The `ignored` closest stars do not count.
+ */
+export function getDensity(cell, starIndex, radius, ignored = 0) {
+  const distances = starIndex.getDistancesWithin(cell.x, cell.y, cell.z, radius);
+  if (ignored > 0) distances.sort((left, right) => left - right).splice(0, ignored);
+  return distances.reduce((sum, distance) => sum + 1 - distance / radius, 0);
 }
 
-export function initDensityFilter(minDistance, maxDistance, starArray, gridSize = 2) {
-  const overlay = new DensityGridOverlay(minDistance, maxDistance, gridSize);
-  overlay.createGrid(starArray);
-  return overlay;
+/** Position of a value between a threshold (0) and the extreme value (1). */
+function getStrength(value, threshold, extreme) {
+  return threshold === extreme ? 1 : (value - threshold) / (extreme - threshold);
 }
 
-export function updateDensityFilter(starArray, overlay, sceneTC, sceneGlobe, options = {}) {
-  if (!overlay) return;
-  overlay.update(starArray, sceneTC, sceneGlobe, options);
+/** Returns the cells to draw as { x, y, z, color, alpha }. */
+export function getDensityCells(cells, starIndex, { radius, ignored, topPercent, bottomPercent }) {
+  if (!cells.length) return [];
+  const densities = cells.map(cell => getDensity(cell, starIndex, radius, ignored));
+  const sorted = Float64Array.from(densities).sort();
+  const lastIndex = sorted.length - 1;
+  const lowThreshold = sorted[Math.min(lastIndex, Math.floor(sorted.length * bottomPercent / 100))];
+  const highThreshold = sorted[Math.max(0, Math.min(lastIndex, Math.floor(sorted.length * (1 - topPercent / 100))))];
+  const lowest = sorted[0];
+  const highest = sorted[lastIndex];
+  if (lowest === highest) return [];
+
+  const result = [];
+  cells.forEach((cell, index) => {
+    const density = densities[index];
+    const isCrowded = density >= highThreshold;
+    if (!isCrowded && density > lowThreshold) return;
+    const strength = isCrowded
+      ? getStrength(density, highThreshold, highest)
+      : getStrength(density, lowThreshold, lowest);
+    result.push({
+      x: cell.x,
+      y: cell.y,
+      z: cell.z,
+      color: isCrowded ? CROWDED_COLOR : EMPTY_COLOR,
+      alpha: FAINTEST_ALPHA + (STRONGEST_ALPHA - FAINTEST_ALPHA) * strength
+    });
+  });
+  return result;
 }

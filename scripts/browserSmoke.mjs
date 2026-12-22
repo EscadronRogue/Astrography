@@ -1,393 +1,266 @@
+/**
+ * @file Uses the page in real browsers: draws the maps, changes settings, finds a star, exports.
+ *
+ * ASTROGRAPHY_BROWSERS  Browsers to use, separated by commas (default: chromium). A missing browser is an error.
+ * ASTROGRAPHY_URL       Test a published page instead of the files of this folder.
+ */
 import { createServer } from 'node:http';
-import { readFile, mkdir, writeFile } from 'node:fs/promises';
-import { createWriteStream, existsSync } from 'node:fs';
-import { basename, extname, join, resolve, sep } from 'node:path';
-import { pipeline } from 'node:stream/promises';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { inflateSync } from 'node:zlib';
+import * as playwright from 'playwright';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-const artifactsDir = join(root, 'artifacts', 'browser-smoke');
+const artifacts = join(root, 'artifacts', 'browser-smoke');
+const browserNames = (process.env.ASTROGRAPHY_BROWSERS || 'chromium').split(',').map(name => name.trim()).filter(Boolean);
 
-const contentTypes = new Map([
-  ['.html', 'text/html;charset=utf-8'],
-  ['.js', 'text/javascript;charset=utf-8'],
-  ['.css', 'text/css;charset=utf-8'],
-  ['.json', 'application/json;charset=utf-8'],
-  ['.png', 'image/png'],
-  ['.jpg', 'image/jpeg'],
-  ['.jpeg', 'image/jpeg'],
-  ['.svg', 'image/svg+xml;charset=utf-8'],
-  ['.wasm', 'application/wasm']
-]);
-
-const viewportMatrix = [
-  { name: 'desktop', viewport: { width: 1440, height: 1000 } },
-  { name: 'phone', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }
+const CONTENT_TYPES = {
+  '.html': 'text/html;charset=utf-8',
+  '.js': 'text/javascript;charset=utf-8',
+  '.css': 'text/css;charset=utf-8',
+  '.json': 'application/json;charset=utf-8',
+  '.svg': 'image/svg+xml;charset=utf-8',
+  '.txt': 'text/plain;charset=utf-8',
+  '.woff2': 'font/woff2'
+};
+const MAPS = ['map3D', 'uvMap', 'sphereMap'];
+/** Button, start of the file, smallest believable size. */
+const EXPORTS = [
+  ['export-true-png', '\x89PNG', 200_000],
+  ['export-uv-png', '\x89PNG', 200_000],
+  ['export-globe-pdf', '%PDF', 100_000],
+  ['export-stl', '', 100_000],
+  ['export-stl-kit', 'PK', 100_000]
 ];
+/** Far more than needed; the first version of the app took minutes here, or crashed. */
+const ALL_STARS_LIMIT_MS = 20_000;
 
-const canvasIds = ['map3D', 'uvMap', 'sphereMap'];
-const defaultExports = ['export-true-png', 'export-true-pdf', 'export-stl', 'export-uv-png', 'export-globe-png'];
-
-function getRequestedList(envName, fallback) {
-  return (process.env[envName] || fallback.join(','))
-    .split(',')
-    .map(value => value.trim())
-    .filter(Boolean);
+function assert(condition, message) {
+  if (!condition) throw new Error(message);
 }
 
-async function loadPlaywright() {
-  try {
-    return await import('playwright');
-  } catch {
-    throw new Error('Playwright is required for browser smoke tests. Install it locally, then run npm run test:browser.');
-  }
-}
-
-function isPathInsideRoot(filePath) {
-  const relative = filePath.slice(root.length);
-  return filePath === root || (filePath.startsWith(root) && relative.startsWith(sep));
-}
-
-function startStaticServer() {
+function startServer() {
   const server = createServer(async (request, response) => {
+    const { pathname } = new URL(request.url, 'http://localhost');
+    const path = resolve(root, `.${decodeURIComponent(pathname === '/' ? '/index.html' : pathname)}`);
     try {
-      const url = new URL(request.url || '/', 'http://127.0.0.1');
-      const pathname = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-      const filePath = resolve(root, `.${pathname}`);
-      if (!isPathInsideRoot(filePath) || !existsSync(filePath)) {
-        response.writeHead(404);
-        response.end('Not found');
-        return;
-      }
-
-      const bytes = await readFile(filePath);
-      response.writeHead(200, {
-        'content-type': contentTypes.get(extname(filePath).toLowerCase()) || 'application/octet-stream'
-      });
+      if (!path.startsWith(root + sep)) throw new Error('Outside of the project');
+      const bytes = await readFile(path);
+      response.writeHead(200, { 'content-type': CONTENT_TYPES[extname(path)] ?? 'application/octet-stream' });
       response.end(bytes);
-    } catch (error) {
-      response.writeHead(500);
-      response.end(error?.message || String(error));
+    } catch {
+      response.writeHead(404);
+      response.end('Not found');
     }
   });
-
-  return new Promise(resolveServer => {
-    server.listen(0, '127.0.0.1', () => {
-      const { port } = server.address();
-      resolveServer({
-        url: `http://127.0.0.1:${port}/index.html`,
-        close: () => new Promise(resolveClose => server.close(resolveClose))
-      });
-    });
+  return new Promise(done => {
+    server.listen(0, '127.0.0.1', () => done({ url: `http://127.0.0.1:${server.address().port}/`, close: () => server.close() }));
   });
 }
 
-async function waitForAppReady(page) {
-  await page.waitForFunction(() => {
-    const progress = document.getElementById('progress-bar-container');
-    const label = document.getElementById('progress-bar-label');
-    return progress?.classList.contains('hidden') || label?.textContent?.includes('Ready');
-  }, null, { timeout: 120000 });
-}
-
-function paethPredictor(left, above, upperLeft) {
-  const p = left + above - upperLeft;
-  const pa = Math.abs(p - left);
-  const pb = Math.abs(p - above);
-  const pc = Math.abs(p - upperLeft);
-  if (pa <= pb && pa <= pc) return left;
-  if (pb <= pc) return above;
-  return upperLeft;
-}
-
-function decodePngPixels(buffer) {
-  const signature = '89504e470d0a1a0a';
-  if (buffer.subarray(0, 8).toString('hex') !== signature) {
-    throw new Error('Screenshot is not a PNG');
-  }
-
-  let offset = 8;
-  let width = 0;
-  let height = 0;
-  let bitDepth = 0;
-  let colorType = 0;
-  const idatChunks = [];
-
-  while (offset < buffer.length) {
-    const length = buffer.readUInt32BE(offset);
-    const type = buffer.subarray(offset + 4, offset + 8).toString('ascii');
-    const data = buffer.subarray(offset + 8, offset + 8 + length);
-    if (type === 'IHDR') {
-      width = data.readUInt32BE(0);
-      height = data.readUInt32BE(4);
-      bitDepth = data[8];
-      colorType = data[9];
-      const interlace = data[12];
-      if (bitDepth !== 8 || interlace !== 0 || (colorType !== 2 && colorType !== 6)) {
-        throw new Error(`Unsupported PNG format bitDepth=${bitDepth} colorType=${colorType} interlace=${interlace}`);
+/** Everything a test needs to use the page like a person. */
+function createUser(page, label) {
+  const get = id => page.locator(`#${id}`);
+  const isReady = () => page.waitForFunction(() => document.getElementById('progress-bar-container').classList.contains('hidden'));
+  const user = {
+    page,
+    get,
+    async open(url) {
+      await page.goto(url);
+      await isReady();
+    },
+    async reload() {
+      await page.reload();
+      await isReady();
+    },
+    getCount: async () => Number((await get('star-count').innerText()).match(/^[\d,]+/)[0].replaceAll(',', '')),
+    getValue: id => get(id).inputValue(),
+    screenshot: name => page.screenshot({ path: join(artifacts, `${label}-${name}.png`) }),
+    /** Waits until the maps show what the settings say. */
+    async settle(change) {
+      const getUpdates = () => page.evaluate(() => globalThis.__astrographyPerformance.filter(({ name }) => name === 'filters.apply').length);
+      const before = await getUpdates();
+      await change();
+      await page.waitForFunction(count => (
+        globalThis.__astrographyPerformance.filter(({ name }) => name === 'filters.apply').length > count
+      ), before, { timeout: 60_000 });
+      await page.waitForTimeout(300);
+    },
+    openPanel: id => page.evaluate(panel => { document.getElementById(panel).open = true; }, id),
+    async setNumber(id, value) {
+      await get(id).fill(String(value));
+      await get(id).press('Enter');
+    },
+    /** How many different colors a map shows. An empty map has one. */
+    async countColors(id) {
+      const picture = await get(id).screenshot({ path: join(artifacts, `${label}-${id}.png`) });
+      return page.evaluate(async base64 => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+        const canvas = document.createElement('canvas');
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext('2d');
+        context.drawImage(image, 0, 0);
+        return new Set(new Uint32Array(context.getImageData(0, 0, image.width, image.height).data.buffer)).size;
+      }, picture.toString('base64'));
+    },
+    async checkMaps() {
+      for (const id of MAPS) {
+        const colors = await user.countColors(id);
+        assert(colors > 200, `#${id} looks empty: ${colors} colors`);
       }
-    } else if (type === 'IDAT') {
-      idatChunks.push(data);
-    } else if (type === 'IEND') {
-      break;
     }
-    offset += length + 12;
-  }
-
-  const bytesPerPixel = colorType === 6 ? 4 : 3;
-  const stride = width * bytesPerPixel;
-  const inflated = inflateSync(Buffer.concat(idatChunks));
-  const pixels = Buffer.alloc(height * stride);
-  let inputOffset = 0;
-
-  for (let y = 0; y < height; y += 1) {
-    const filter = inflated[inputOffset];
-    inputOffset += 1;
-    const rowStart = y * stride;
-    const prevRowStart = rowStart - stride;
-
-    for (let x = 0; x < stride; x += 1) {
-      const raw = inflated[inputOffset + x];
-      const left = x >= bytesPerPixel ? pixels[rowStart + x - bytesPerPixel] : 0;
-      const above = y > 0 ? pixels[prevRowStart + x] : 0;
-      const upperLeft = y > 0 && x >= bytesPerPixel ? pixels[prevRowStart + x - bytesPerPixel] : 0;
-      let value;
-      if (filter === 0) value = raw;
-      else if (filter === 1) value = raw + left;
-      else if (filter === 2) value = raw + above;
-      else if (filter === 3) value = raw + Math.floor((left + above) / 2);
-      else if (filter === 4) value = raw + paethPredictor(left, above, upperLeft);
-      else throw new Error(`Unsupported PNG filter ${filter}`);
-      pixels[rowStart + x] = value & 255;
-    }
-    inputOffset += stride;
-  }
-
-  return { width, height, bytesPerPixel, pixels };
-}
-
-function measurePngVariation(buffer) {
-  const { width, height, bytesPerPixel, pixels } = decodePngPixels(buffer);
-  if (width < 2 || height < 2) {
-    return { ok: false, reason: `tiny screenshot ${width}x${height}` };
-  }
-
-  const firstR = pixels[0];
-  const firstG = pixels[1];
-  const firstB = pixels[2];
-  const firstA = bytesPerPixel === 4 ? pixels[3] : 255;
-  let alphaPixels = 0;
-  let variedPixels = 0;
-
-  for (let index = 0; index < pixels.length; index += bytesPerPixel) {
-    const alpha = bytesPerPixel === 4 ? pixels[index + 3] : 255;
-    if (alpha > 0) alphaPixels += 1;
-    if (
-      alpha > 0 &&
-      (pixels[index] !== firstR ||
-        pixels[index + 1] !== firstG ||
-        pixels[index + 2] !== firstB ||
-        alpha !== firstA)
-    ) {
-      variedPixels += 1;
-    }
-  }
-
-  return {
-    ok: alphaPixels > 0 && variedPixels > 0,
-    reason: `alpha=${alphaPixels}, varied=${variedPixels}, screenshot=${width}x${height}`
   };
+  return user;
 }
 
-async function assertCanvasNonblank(page, canvasId, label) {
-  const canvasInfo = await page.evaluate(id => {
-    const canvas = document.getElementById(id);
-    if (!canvas) {
-      return { ok: true, skipped: true, reason: 'canvas is not present in the current projection layout' };
-    }
-    const rect = canvas.getBoundingClientRect();
-    const style = getComputedStyle(canvas);
-    const isVisible = rect.width >= 2 && rect.height >= 2 && style.display !== 'none' && style.visibility !== 'hidden';
-    if (!isVisible) {
-      return { ok: true, skipped: true, reason: 'canvas is not visible in the current projection layout' };
-    }
-    if (canvas.width < 2 || canvas.height < 2) {
-      return { ok: false, reason: 'zero-sized drawing buffer' };
-    }
-    return {
-      ok: true,
-      width: canvas.width,
-      height: canvas.height
-    };
-  }, canvasId);
-
-  if (!canvasInfo.ok) {
-    throw new Error(`${canvasId} canvas appears blank (${canvasInfo.reason}).`);
-  }
-  if (canvasInfo.skipped) return false;
-
-  const screenshotPath = join(artifactsDir, `${label}-${canvasId}.png`);
-  const screenshot = await page.locator(`#${canvasId}`).screenshot({ path: screenshotPath });
-  const result = measurePngVariation(screenshot);
-  if (!result.ok) {
-    throw new Error(`${canvasId} canvas appears blank (${result.reason}, canvas=${canvasInfo.width}x${canvasInfo.height}).`);
-  }
-  return true;
-}
-
-async function verifyDownload(page, buttonId, label) {
-  const button = await page.$(`#${buttonId}`);
-  if (!button) return null;
-  const isVisible = await button.evaluate(element => {
-    const rect = element.getBoundingClientRect();
-    const style = getComputedStyle(element);
-    return rect.width >= 2 && rect.height >= 2 && style.display !== 'none' && style.visibility !== 'hidden';
-  });
-  if (!isVisible) return null;
-
-  const downloadPromise = page.waitForEvent('download', { timeout: 90000 });
-  await page.evaluate(id => document.getElementById(id)?.click(), buttonId);
-  const download = await downloadPromise;
-  const suggested = download.suggestedFilename();
-  const outputPath = join(artifactsDir, `${label}-${suggested}`);
-  await pipeline(await download.createReadStream(), createWriteStream(outputPath));
-  if (!existsSync(outputPath)) throw new Error(`Download did not save: ${suggested}`);
-  return basename(outputPath);
-}
-
-async function enableDensityFilter(page) {
-  await page.evaluate(() => {
-    const checkbox = document.getElementById('enable-density-filter');
-    if (!checkbox) throw new Error('Missing density filter checkbox');
-    if (!checkbox.checked) {
-      checkbox.checked = true;
-      checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-  });
-  await page.waitForFunction(() => document.getElementById('enable-density-filter')?.checked === true, null, { timeout: 5000 });
-  await page.waitForTimeout(1500);
-}
-
-async function capturePerformanceMeasures(page, label) {
-  const entries = await page.evaluate(() => globalThis.__astrographyPerformance || []);
-  const outputPath = join(artifactsDir, `${label}-performance.json`);
-  await writeFile(outputPath, `${JSON.stringify(entries, null, 2)}\n`);
-
-  const names = new Set(entries.map(entry => entry.name));
-  ['app.bootstrap', 'data.loadStarData', 'filters.apply'].forEach(name => {
-    if (!names.has(name)) {
-      throw new Error(`${label} did not record required performance measure: ${name}`);
-    }
-  });
-  return basename(outputPath);
-}
-
-async function runTarget(browserType, browserName, target, baseUrl, exportButtons) {
-  let browser;
-  let context;
-  let page;
-  try {
-    browser = await browserType.launch({ headless: true });
-    context = await browser.newContext({
-      viewport: target.viewport,
-      isMobile: Boolean(target.isMobile),
-      hasTouch: Boolean(target.hasTouch),
-      acceptDownloads: true
-    });
-    page = await context.newPage();
-  } catch (error) {
-    await browser?.close?.();
-    error.browserUnavailable = true;
-    throw error;
-  }
-  const consoleErrors = [];
-  page.on('console', message => {
-    if (message.type() === 'error') consoleErrors.push(message.text());
-  });
-  page.on('pageerror', error => consoleErrors.push(error.message));
-
-  await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
-  await waitForAppReady(page);
-  await page.screenshot({ path: join(artifactsDir, `${browserName}-${target.name}.png`), fullPage: true });
-
-  let validatedCanvases = 0;
-  for (const canvasId of canvasIds) {
-    if (await assertCanvasNonblank(page, canvasId, `${browserName}-${target.name}`)) {
-      validatedCanvases += 1;
-    }
-  }
-  if (validatedCanvases === 0) {
-    throw new Error(`${browserName}/${target.name} did not expose any visible canvases to validate.`);
-  }
-
-  if (target.isMobile) {
-    await enableDensityFilter(page);
-    await page.screenshot({ path: join(artifactsDir, `${browserName}-${target.name}-density.png`), fullPage: true });
-    let densityValidatedCanvases = 0;
-    for (const canvasId of canvasIds) {
-      if (await assertCanvasNonblank(page, canvasId, `${browserName}-${target.name}-density`)) {
-        densityValidatedCanvases += 1;
-      }
-    }
-    if (densityValidatedCanvases === 0) {
-      throw new Error(`${browserName}/${target.name} density toggle did not expose any visible canvases to validate.`);
-    }
-  }
-
-  const savedDownloads = [];
-  for (const buttonId of exportButtons) {
-    const savedDownload = await verifyDownload(page, buttonId, `${browserName}-${target.name}`);
-    if (savedDownload) savedDownloads.push(savedDownload);
-  }
-  if (!savedDownloads.length) {
-    throw new Error(`${browserName}/${target.name} did not expose any requested export buttons.`);
-  }
-  savedDownloads.push(await capturePerformanceMeasures(page, `${browserName}-${target.name}`));
-
-  await browser.close();
-  if (consoleErrors.length) {
-    throw new Error(`${browserName}/${target.name} console errors:\n${consoleErrors.join('\n')}`);
-  }
-  return savedDownloads;
-}
-
-async function main() {
-  const playwright = await loadPlaywright();
-  await mkdir(artifactsDir, { recursive: true });
-
-  const server = process.env.ASTROGRAPHY_URL
-    ? { url: process.env.ASTROGRAPHY_URL, close: async () => {} }
-    : await startStaticServer();
-  const browserNames = getRequestedList('ASTROGRAPHY_BROWSERS', ['chromium', 'firefox', 'webkit']);
-  const exportButtons = getRequestedList('ASTROGRAPHY_EXPORTS', defaultExports);
-  if (process.env.ASTROGRAPHY_INCLUDE_STL_KIT === '1' && !exportButtons.includes('export-stl-kit')) {
-    exportButtons.push('export-stl-kit');
-  }
-
-  try {
-    for (const browserName of browserNames) {
-      const browserType = playwright[browserName];
-      if (!browserType) throw new Error(`Unknown Playwright browser: ${browserName}`);
-      for (const target of viewportMatrix) {
-        try {
-          const downloads = await runTarget(browserType, browserName, target, server.url, exportButtons);
-          console.log(`${browserName}/${target.name}: canvases nonblank, downloads=${downloads.join(', ')}`);
-        } catch (error) {
-          if (error?.browserUnavailable) {
-            console.warn(`${browserName}/${target.name}: skipped, browser engine unavailable (${error.message})`);
-            continue;
-          }
-          throw error;
+const TESTS = {
+  desktop: {
+    options: { viewport: { width: 1440, height: 1000 } },
+    steps: {
+      async 'draws the maps'(user) {
+        await user.checkMaps();
+        assert(await user.getCount() > 100, 'Too few stars');
+        await user.screenshot('start');
+      },
+      async 'shows the whole catalogue'(user) {
+        await user.openPanel('panel-distance');
+        const start = Date.now();
+        await user.settle(() => user.setNumber('max-distance-number', 100));
+        const duration = Date.now() - start;
+        assert(await user.getCount() > 9000, 'Stars are missing');
+        assert(duration < ALL_STARS_LIMIT_MS, `Took ${duration} ms`);
+        await user.checkMaps();
+        await user.screenshot('all-stars');
+        await user.settle(() => user.setNumber('max-distance-number', 20));
+      },
+      async 'draws every overlay'(user) {
+        for (const [panel, id] of [
+          ['panel-connections', 'enable-connections'], ['panel-density', 'enable-density-filter'],
+          ['panel-isolation', 'enable-isolation-filter'], ['panel-clouds', 'toggle-all-dust-clouds'],
+          ['panel-constellations', 'show-constellation-overlay'], ['panel-planes', 'show-galactic-plane']
+        ]) {
+          await user.openPanel(panel);
+          await user.settle(() => user.get(id).click());
+        }
+        await user.checkMaps();
+        await user.screenshot('overlays');
+      },
+      async 'finds a star and looks at the sky from there'(user) {
+        await user.get('star-search-input').fill('gliese581');
+        await user.page.keyboard.press('Enter');
+        await user.get('tooltip').waitFor();
+        assert((await user.get('tooltip').innerText()).includes('Gliese 581'), 'Wrong star');
+        await user.settle(() => user.get('tooltip-viewpoint').click());
+        assert((await user.get('viewpoint-banner-text').innerText()).includes('Gliese 581'), 'Wrong viewpoint');
+        await user.checkMaps();
+        await user.settle(() => user.get('viewpoint-banner-reset').click());
+        assert(!await user.get('viewpoint-banner').isVisible(), 'Still at the other star');
+      },
+      async 'remembers and resets the settings'(user) {
+        const { page } = user;
+        await user.openPanel('panel-settings');
+        await user.get('enable-save-presets').check();
+        await user.openPanel('panel-classes');
+        await page.locator('[aria-controls="class-G-list"]').click();
+        const before = await user.getCount();
+        await user.settle(() => page.locator('#class-G-list .star-row input').first().uncheck());
+        assert(await user.getCount() === before - 1, 'Hiding one star changes the count by one');
+        await user.settle(() => user.setNumber('max-distance-number', 25));
+        const count = await user.getCount();
+        await user.reload();
+        assert(await user.getCount() === count, 'Not the same stars after a reload');
+        assert(await user.getValue('max-distance-slider') === '25', 'The distance is lost');
+        await user.openPanel('panel-settings');
+        await user.settle(() => user.get('reset-filters').click());
+        assert(await user.getValue('max-distance-number') === '20', 'Not reset');
+        assert(!await user.get('enable-connections').isChecked(), 'Connections are still on');
+      },
+      async 'exports files'(user) {
+        const { page } = user;
+        await user.openPanel('panel-connections');
+        await user.settle(() => user.get('enable-connections').check());
+        for (const [id, start, minSize] of EXPORTS) {
+          const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), user.get(id).click()]);
+          const path = join(artifacts, download.suggestedFilename());
+          await download.saveAs(path);
+          const { size } = await stat(path);
+          assert(size >= minSize, `${id}: only ${size} bytes`);
+          assert((await readFile(path)).subarray(0, start.length).toString('latin1') === start, `${id}: wrong kind of file`);
         }
       }
     }
-  } finally {
-    await server.close();
+  },
+  phone: {
+    options: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    steps: {
+      async 'fits on the screen'(user) {
+        await user.screenshot('start');
+        const width = await user.page.evaluate(() => document.documentElement.scrollWidth);
+        assert(width <= 390, `The page is ${width} pixels wide`);
+        await user.checkMaps();
+      },
+      async 'opens the settings'(user) {
+        await user.get('menu-toggle').tap();
+        await user.openPanel('panel-density');
+        await user.get('enable-density-filter').waitFor();
+        await user.settle(() => user.get('enable-density-filter').tap());
+        await user.screenshot('settings');
+        await user.get('menu-toggle').tap();
+        await user.checkMaps();
+      }
+    }
   }
+};
+
+/** Firefox cannot imitate a phone, but shows the page in the same width. */
+function getOptions(browserName, options) {
+  return browserName === 'firefox' ? { ...options, isMobile: undefined } : options;
 }
 
-main().catch(error => {
-  console.error(error?.stack || error?.message || String(error));
-  process.exit(1);
-});
+async function runTarget(browser, browserName, target, url) {
+  const { options, steps } = TESTS[target];
+  const context = await browser.newContext({ ...getOptions(browserName, options), acceptDownloads: true });
+  const page = await context.newPage();
+  const errors = [];
+  page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('crash', () => errors.push('The page crashed'));
+
+  const label = `${browserName}-${target}`;
+  const user = createUser(page, label);
+  await user.open(url);
+  for (const [name, step] of Object.entries(steps)) {
+    const start = Date.now();
+    try {
+      await step(user);
+      assert(!errors.length, `Errors on the page:\n${errors.join('\n')}`);
+    } catch (error) {
+      await user.screenshot('failure').catch(() => {});
+      throw new Error(`${label}, "${name}": ${error.message}`, { cause: error });
+    }
+    console.log(`${label}: ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
+  }
+  const measures = await page.evaluate(() => globalThis.__astrographyPerformance);
+  await writeFile(join(artifacts, `${label}-performance.json`), `${JSON.stringify(measures, null, 2)}\n`);
+  await context.close();
+}
+
+await mkdir(artifacts, { recursive: true });
+const server = process.env.ASTROGRAPHY_URL ? { url: process.env.ASTROGRAPHY_URL, close() {} } : await startServer();
+try {
+  for (const browserName of browserNames) {
+    assert(playwright[browserName]?.launch, `Unknown browser: ${browserName}`);
+    const browser = await playwright[browserName].launch();
+    try {
+      for (const target of Object.keys(TESTS)) await runTarget(browser, browserName, target, server.url);
+    } finally {
+      await browser.close();
+    }
+  }
+} catch (error) {
+  console.error(error.message);
+  process.exitCode = 1;
+} finally {
+  server.close();
+}

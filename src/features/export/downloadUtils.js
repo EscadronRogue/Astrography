@@ -71,18 +71,6 @@ export function blobToDataUrl(blob, options = {}) {
   });
 }
 
-export async function canvasToPngDataUrl(canvas, options = {}) {
-  try {
-    const blob = await canvasToBlob(canvas, 'image/png');
-    return await blobToDataUrl(blob, options);
-  } catch (error) {
-    if (typeof canvas?.toDataURL === 'function') {
-      return canvas.toDataURL('image/png');
-    }
-    throw error;
-  }
-}
-
 export async function downloadCanvasAsPng(canvas, filename) {
   const blob = await canvasToBlob(canvas, 'image/png');
   downloadBlob(blob, filename);

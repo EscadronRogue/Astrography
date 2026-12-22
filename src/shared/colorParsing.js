@@ -47,6 +47,10 @@ export function clamp01(value) {
   return Math.min(1, Math.max(0, number));
 }
 
+export function lerp(start, end, t) {
+  return start + (end - start) * t;
+}
+
 export function rgbToHex(r, g, b) {
   const toHex = c => {
     const value = Number(c);
@@ -56,24 +60,15 @@ export function rgbToHex(r, g, b) {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-export function normalizeInterpolationFactor(factor) {
-  return clamp01(factor);
-}
-
 export function interpolateHexColor(color1, color2, factor) {
   const c1 = hexToRgb255(color1, '#ffffff');
   const c2 = hexToRgb255(color2, '#ffffff');
-  const t = normalizeInterpolationFactor(factor);
+  const t = clamp01(factor);
   return rgbToHex(
     c1.r + t * (c2.r - c1.r),
     c1.g + t * (c2.g - c1.g),
     c1.b + t * (c2.b - c1.b)
   );
-}
-
-export function interpolateColorNumber(color1, color2, factor) {
-  const { r, g, b } = hexToRgb255(interpolateHexColor(color1, color2, factor));
-  return (r << 16) + (g << 8) + b;
 }
 
 export function hexToRgbaString(hex, opacity) {

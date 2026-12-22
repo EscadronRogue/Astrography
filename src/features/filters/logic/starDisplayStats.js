@@ -1,4 +1,6 @@
 import { EPSILON } from '../../../shared/constants.js';
+import { getGalacticHeight } from '../../../shared/celestialFrame.js';
+import { getDrawingMagnitude } from '../../../shared/stellarClassUtils.js';
 import { getDisplayDistance } from './displayMetrics.js';
 
 export function needsDisplayStats(filters) {
@@ -7,11 +9,16 @@ export function needsDisplayStats(filters) {
     filters?.opacity === 'absolute-magnitude';
 }
 
+/** Height above the galactic plane through the current viewpoint, in light-years. */
+export function getStarGalacticHeight(star) {
+  return getGalacticHeight(star?.truePosition);
+}
+
 export function computeDisplayStats(stars) {
   const stats = {
     distanceMin: Infinity,
     distanceMax: -Infinity,
-    maxAbsZ: EPSILON,
+    maxAbsGalacticHeight: EPSILON,
     absoluteMagnitudeMin: Infinity,
     absoluteMagnitudeMax: -Infinity
   };
@@ -24,14 +31,12 @@ export function computeDisplayStats(stars) {
       if (distance > stats.distanceMax) stats.distanceMax = distance;
     }
 
-    const absZ = Math.abs(Number.isFinite(star.z_coordinate) ? star.z_coordinate : 0);
-    if (absZ > stats.maxAbsZ) stats.maxAbsZ = absZ;
+    const height = Math.abs(getStarGalacticHeight(star));
+    if (height > stats.maxAbsGalacticHeight) stats.maxAbsGalacticHeight = height;
 
-    const magnitude = star.absoluteMagnitude;
-    if (Number.isFinite(magnitude)) {
-      if (magnitude < stats.absoluteMagnitudeMin) stats.absoluteMagnitudeMin = magnitude;
-      if (magnitude > stats.absoluteMagnitudeMax) stats.absoluteMagnitudeMax = magnitude;
-    }
+    const magnitude = getDrawingMagnitude(star);
+    if (magnitude < stats.absoluteMagnitudeMin) stats.absoluteMagnitudeMin = magnitude;
+    if (magnitude > stats.absoluteMagnitudeMax) stats.absoluteMagnitudeMax = magnitude;
   }
 
   if (stats.distanceMin === Infinity) {

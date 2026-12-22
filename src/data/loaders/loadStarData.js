@@ -1,5 +1,6 @@
 import { fetchWithTimeout } from '../fetchWithTimeout.js';
 import { validateManifestFiles, validateStarBatch } from '../dataValidation.js';
+import { dropDuplicateStars, normalizeConstellationName, repairSourceRecord, tidyStarName } from '../starCorrections.js';
 import { logError, logWarn } from '../../shared/logger.js';
 import { endPerformanceMeasure, startPerformanceMeasure } from '../../shared/performanceMetrics.js';
 
@@ -11,13 +12,13 @@ function normalizeNumber(value) {
   return Number.isFinite(num) ? num : undefined;
 }
 
-function buildStableStarId(star) {
-  return (
-    star.Source_id ||
-    star.HIP_number ||
-    star.HD_catalogue_identifier ||
-    `${star.Common_name_of_the_star || 'star'}|${star.RA_in_degrees}|${star.DEC_in_degrees}`
-  );
+function normalizeText(value) {
+  const text = String(value ?? '').trim();
+  return /^(unknown|n\/a|~|\?)?$/i.test(text) ? '' : text;
+}
+
+function buildStableStarId(name, ra, dec) {
+  return `${name || 'star'}|${(ra * 180 / Math.PI).toFixed(4)}|${(dec * 180 / Math.PI).toFixed(4)}`;
 }
 
 function getCoordinateRadians(star) {
@@ -32,45 +33,70 @@ function getCoordinateRadians(star) {
   };
 }
 
-function deriveCartesianCoordinates(star, distance) {
-  const { ra, dec } = getCoordinateRadians(star);
-  if (!Number.isFinite(distance) || !Number.isFinite(ra) || !Number.isFinite(dec)) {
-    return { x: undefined, y: undefined, z: undefined };
-  }
-  return {
-    x: -distance * Math.cos(dec) * Math.cos(ra),
-    y: distance * Math.sin(dec),
-    z: -distance * Math.cos(dec) * Math.sin(ra)
-  };
+/**
+ * Mass and size come as text. "85 %" means 85 % of the Sun; a plain size such
+ * as "2.9" is an estimate from the spectral type, in tenths of a solar radius
+ * (it is ten times smaller than the percentage for every spectral type).
+ */
+function parseSolarRatio(value) {
+  const text = String(value ?? '').trim();
+  const percent = text.match(/^([\d.]+)\s*%$/);
+  if (percent) return { ratio: Number(percent[1]) / 100, estimated: false };
+  if (/^[\d.]+$/.test(text)) return { ratio: Number(text) / 10, estimated: true };
+  return { ratio: undefined, estimated: false };
 }
 
-export function normalizeStarRecord(star) {
-  const distance = normalizeNumber(star.distance ?? star.Distance_from_the_Sun);
-  const apparentMagnitude = normalizeNumber(star.apparentMagnitude ?? star.Apparent_magnitude);
-  const absoluteMagnitude = normalizeNumber(star.absoluteMagnitude ?? star.Absolute_magnitude);
-  const stellarClass = star.stellarClass ?? star.Stellar_class ?? '';
-  const constellation = star.constellation ?? star.Constellation ?? '';
-  let x = normalizeNumber(star.x_coordinate);
-  let y = normalizeNumber(star.y_coordinate);
-  let z = normalizeNumber(star.z_coordinate);
-  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) {
-    const derivedCoordinates = deriveCartesianCoordinates(star, distance);
-    x = Number.isFinite(x) ? x : derivedCoordinates.x;
-    y = Number.isFinite(y) ? y : derivedCoordinates.y;
-    z = Number.isFinite(z) ? z : derivedCoordinates.z;
-  }
-  return {
-    ...star,
+function omitEmpty(record) {
+  return Object.fromEntries(
+    Object.entries(record).filter(([, value]) =>
+      value !== undefined && value !== '' && value !== false && !(Array.isArray(value) && value.length === 0)
+    )
+  );
+}
+
+function normalizeDesignations(value, names) {
+  if (!Array.isArray(value)) return [];
+  const known = new Set(names);
+  return [...new Set(value.map(item => String(item ?? '').trim()))].filter(item => item && !known.has(item));
+}
+
+/**
+ * Turns a source record into the only shape the app uses. Records that are
+ * already normalised pass through unchanged, so the prebuilt files and the raw
+ * files give the same result.
+ */
+export function normalizeStarRecord(source) {
+  const raw = repairSourceRecord(source);
+  const sourceName = String(raw.Common_name_of_the_star ?? '').trim();
+  const name = tidyStarName(sourceName);
+  const system = tidyStarName(String(raw.Common_name_of_the_star_system ?? '').trim()) || name;
+  const { ra, dec } = getCoordinateRadians(raw);
+  const distance = normalizeNumber(raw.distance ?? raw.Distance_from_the_Sun);
+  const stellarClass = normalizeText(raw.stellarClass ?? raw.Stellar_class);
+  const mass = parseSolarRatio(raw.Mass);
+  const radius = parseSolarRatio(raw.Size);
+
+  return omitEmpty({
+    starId: raw.starId || buildStableStarId(name, ra, dec),
+    Common_name_of_the_star: name,
+    Common_name_of_the_star_system: system,
+    constellation: normalizeConstellationName(raw.constellation ?? raw.Constellation, sourceName),
+    RA_in_radian: ra,
+    DEC_in_radian: dec,
     distance,
-    apparentMagnitude,
-    absoluteMagnitude,
     stellarClass,
-    constellation,
-    x_coordinate: x,
-    y_coordinate: y,
-    z_coordinate: z,
-    starId: star.starId || buildStableStarId(star)
-  };
+    // The type the source gives in words. Only kept where there is no spectral class,
+    // because for companions it often repeats the type of the primary star.
+    sourceType: stellarClass ? undefined : normalizeText(raw.sourceType ?? raw.Color),
+    massSolar: normalizeNumber(raw.massSolar) ?? mass.ratio,
+    radiusSolar: normalizeNumber(raw.radiusSolar) ?? radius.ratio,
+    radiusEstimated: raw.radiusEstimated ?? radius.estimated,
+    apparentMagnitude: normalizeNumber(raw.apparentMagnitude ?? raw.Apparent_magnitude),
+    absoluteMagnitude: normalizeNumber(raw.absoluteMagnitude ?? raw.Absolute_magnitude),
+    parallaxMas: normalizeNumber(raw.parallaxMas ?? raw.Parallax) || undefined,
+    Catalog_link: raw.Catalog_link,
+    designations: normalizeDesignations([...(raw.designations ?? raw['Other designations'] ?? []), sourceName], [name, system])
+  });
 }
 
 function validatePreprocessedManifestFiles(manifest, source = PREPROCESSED_MANIFEST_URL) {
@@ -89,35 +115,32 @@ function validatePreprocessedManifestFiles(manifest, source = PREPROCESSED_MANIF
     });
 }
 
-async function loadStarFiles({ fileNames, baseUrl, sourceLabel, onProgress, onBatchReady }) {
+async function loadStarFiles({ fileNames, baseUrl, sourceLabel, onProgress }) {
   const total = fileNames.length;
-  const allStars = [];
+  let settled = 0;
 
-  for (let i = 0; i < total; i++) {
-    const entry = fileNames[i];
+  const batches = await Promise.all(fileNames.map(async entry => {
     const name = typeof entry === 'string' ? entry : entry.file;
     try {
       const resp = await fetchWithTimeout(`${baseUrl}/${name}`);
-      if (!resp.ok) {
-        logWarn(`Missing star data file: ${baseUrl}/${name} (HTTP ${resp.status})`);
-      } else {
-        const batch = validateStarBatch(await resp.json(), `${baseUrl}/${name}`);
-        const normalized = batch.map(normalizeStarRecord);
-        allStars.push(...normalized);
-      }
+      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+      return validateStarBatch(await resp.json(), `${baseUrl}/${name}`).map(normalizeStarRecord);
     } catch (fileErr) {
       logWarn(`Error loading ${baseUrl}/${name}:`, fileErr);
+      return null;
+    } finally {
+      settled += 1;
+      onProgress?.(settled, total);
     }
+  }));
 
-    if (onProgress) onProgress(i + 1, total);
-    if (onBatchReady) onBatchReady(allStars);
-  }
-
-  if (!allStars.length && total) {
+  const stars = dropDuplicateStars(batches.filter(Boolean).flat());
+  if (!stars.length && total) {
     throw new Error(`${sourceLabel} did not produce any valid star records.`);
   }
 
-  return allStars;
+  const failed = fileNames.length - batches.filter(Boolean).length;
+  return { stars, failedFiles: failed };
 }
 
 async function tryLoadPreprocessedStarData(options) {
@@ -127,12 +150,17 @@ async function tryLoadPreprocessedStarData(options) {
     const manifest = await manifestResp.json();
     const fileNames = validatePreprocessedManifestFiles(manifest);
     if (!fileNames.length) return null;
-    return await loadStarFiles({
+    const result = await loadStarFiles({
       ...options,
       fileNames,
       baseUrl: 'data/preprocessed',
       sourceLabel: PREPROCESSED_MANIFEST_URL
     });
+    if (result.failedFiles > 0) {
+      logWarn(`${result.failedFiles} preprocessed star file(s) unavailable, falling back to raw data.`);
+      return null;
+    }
+    return result.stars;
   } catch (error) {
     logWarn('Preprocessed star data unavailable, falling back to raw data:', error);
     return null;
@@ -140,21 +168,19 @@ async function tryLoadPreprocessedStarData(options) {
 }
 
 /**
- * Loads star data from all manifest files.
+ * Loads star data from all manifest files, in parallel.
  *
  * @param {Object} [options]
  * @param {function(loaded: number, total: number): void} [options.onProgress]
- *   Called after each file finishes loading. `loaded` is the number of files
- *   loaded so far, `total` is the total file count.
- * @param {function(stars: Array): void} [options.onBatchReady]
- *   Called after each file is loaded and normalized, with the cumulative star
- *   array so far. Enables progressive rendering before all data is available.
+ *   Called after each file settles.
+ * @param {function(count: number, total: number): void} [options.onMissingFiles]
+ *   Called when some star files could not be loaded, so the gap can be shown.
  * @returns {Promise<Array>} All loaded and normalized star records.
  */
-export async function loadStarData({ onProgress, onBatchReady } = {}) {
+export async function loadStarData({ onProgress, onMissingFiles } = {}) {
   const timer = startPerformanceMeasure('data.loadStarData');
   try {
-    const preprocessedStars = await tryLoadPreprocessedStarData({ onProgress, onBatchReady });
+    const preprocessedStars = await tryLoadPreprocessedStarData({ onProgress });
     if (preprocessedStars) {
       endPerformanceMeasure(timer, { source: 'preprocessed', stars: preprocessedStars.length });
       return preprocessedStars;
@@ -167,16 +193,15 @@ export async function loadStarData({ onProgress, onBatchReady } = {}) {
       return [];
     }
 
-    const manifest = await manifestResp.json();
-    const fileNames = validateManifestFiles(manifest, RAW_MANIFEST_URL);
-    const stars = await loadStarFiles({
+    const fileNames = validateManifestFiles(await manifestResp.json(), RAW_MANIFEST_URL);
+    const { stars, failedFiles } = await loadStarFiles({
       fileNames,
       baseUrl: 'data',
       sourceLabel: RAW_MANIFEST_URL,
-      onProgress,
-      onBatchReady
+      onProgress
     });
-    endPerformanceMeasure(timer, { source: 'raw', stars: stars.length });
+    if (failedFiles > 0) onMissingFiles?.(failedFiles, fileNames.length);
+    endPerformanceMeasure(timer, { source: 'raw', stars: stars.length, failedFiles });
     return stars;
   } catch (error) {
     endPerformanceMeasure(timer, { failed: true });

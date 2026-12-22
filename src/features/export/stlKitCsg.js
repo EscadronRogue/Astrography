@@ -1,5 +1,5 @@
 import { CSG } from '../../vendor/csg.js';
-import { buildTubeTriangles } from './stlExporter.js';
+import { buildSphereTriangles, buildTubeTriangles } from './stlExporter.js';
 import { STL_TUBE_RADIUS_MM } from './stlScale.js';
 import {
   DIGIT_WIDTH_UNITS,
@@ -53,13 +53,9 @@ const STAR_ENGRAVE_DEPTH = 0.5;
 const STAR_ENGRAVE_BLEED = 0.25;
 const STAR_ENGRAVE_WIDTH_FACTOR = 0.8;
 const STAR_ENGRAVE_HEIGHT_FACTOR = 0.72;
+
 export function unionAllCSG(solids) {
-  if (!Array.isArray(solids) || solids.length === 0) return CSG.fromPolygons([]);
-  let result = solids[0];
-  for (let i = 1; i < solids.length; i += 1) {
-    result = result.union(solids[i]);
-  }
-  return result;
+  return solids.reduce((result, solid) => result.union(solid), new CSG());
 }
 
 // ---------------------------------------------------------------------------
@@ -186,7 +182,7 @@ function buildStrokeSegmentCSG(startPt, endPt, strokeWidth, right, up, forward, 
   const dx = endPt[0] - startPt[0];
   const dy = endPt[1] - startPt[1];
   const length = Math.sqrt(dx * dx + dy * dy);
-  if (length < 1e-8) return CSG.fromPolygons([]);
+  if (length < 1e-8) return new CSG();
 
   const centre = makePointOnFacet(
     right, up, forward,
@@ -243,7 +239,7 @@ function buildStrokeNodeCSG(point, strokeWidth, right, up, forward, forwardOffse
  * @param {string[]} [lines]         Pre-split lines; defaults to single line.
  */
 function buildTextCSG(text, right, up, forward, surfaceOffset, maxWidth, maxHeight, strokeWidthU, engraveDepth, engraveBleed, lines) {
-  if (!text) return CSG.fromPolygons([]);
+  if (!text) return new CSG();
 
   if (!lines) lines = [text];
 
@@ -260,7 +256,7 @@ function buildTextCSG(text, right, up, forward, surfaceOffset, maxWidth, maxHeig
   const totalHeightMM = totalHeightUnits * unitScale;
   const topLineCentreY = totalHeightMM / 2 - (DIGIT_HEIGHT_UNITS * unitScale) / 2;
 
-  let result = CSG.fromPolygons([]);
+  let result = new CSG();
 
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex += 1) {
     const line = lines[lineIndex];

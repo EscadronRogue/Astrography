@@ -1,66 +1,46 @@
-const NOTIFICATION_REGION_ID = 'app-notification-region';
-const DEFAULT_DURATION_MS = 10000;
+/**
+ * @file Short messages in the corner of the page.
+ */
+const REGION_ID = 'app-notification-region';
+const SUCCESS_DURATION_MS = 5000;
+const ERROR_DURATION_MS = 12000;
 
-export function formatUserError(title, error) {
-  const message = error?.message || String(error || 'Unknown error');
-  return title ? `${title}: ${message}` : message;
-}
-
-function removeNotification(item) {
-  if (!item?.parentNode) return;
-  item.parentNode.removeChild(item);
-}
-
-function ensureNotificationRegion() {
-  const doc = globalThis.document;
-  if (!doc?.body) return null;
-
-  let region = doc.getElementById(NOTIFICATION_REGION_ID);
-  if (region) return region;
-
-  region = doc.createElement('div');
-  region.id = NOTIFICATION_REGION_ID;
-  region.setAttribute('aria-live', 'assertive');
-  region.setAttribute('aria-relevant', 'additions');
-  doc.body.appendChild(region);
+function getRegion() {
+  let region = document.getElementById(REGION_ID);
+  if (!region) {
+    region = document.createElement('div');
+    region.id = REGION_ID;
+    // Inside the fullscreen element, or it would not be visible there.
+    (document.fullscreenElement ?? document.body).append(region);
+  }
   return region;
 }
 
-export function notifyError(title, error, options = {}) {
-  const message = formatUserError(title, error);
-  const region = ensureNotificationRegion();
-  if (!region) {
-    globalThis.alert?.(message);
-    return null;
-  }
+/** @param {'success'|'error'} [type] */
+export function notify(title, message = '', { type = 'success', durationMs } = {}) {
+  const item = document.createElement('div');
+  item.className = `app-notification app-notification-${type}`;
+  item.setAttribute('role', type === 'error' ? 'alert' : 'status');
 
-  const doc = region.ownerDocument;
-  const item = doc.createElement('div');
-  item.className = 'app-notification app-notification-error';
-  item.setAttribute('role', 'alert');
-
-  const titleEl = doc.createElement('div');
-  titleEl.className = 'app-notification-title';
-  titleEl.textContent = title || 'Error';
-
-  const messageEl = doc.createElement('div');
-  messageEl.className = 'app-notification-message';
-  messageEl.textContent = error?.message || String(error || 'Unknown error');
-
-  const closeButton = doc.createElement('button');
+  const titleElement = document.createElement('div');
+  titleElement.className = 'app-notification-title';
+  titleElement.textContent = title;
+  const messageElement = document.createElement('div');
+  messageElement.className = 'app-notification-message';
+  messageElement.textContent = message;
+  const closeButton = document.createElement('button');
   closeButton.type = 'button';
   closeButton.className = 'app-notification-close';
-  closeButton.setAttribute('aria-label', 'Dismiss notification');
-  closeButton.textContent = 'x';
-  closeButton.addEventListener('click', () => removeNotification(item), { once: true });
+  closeButton.setAttribute('aria-label', 'Close the message');
+  closeButton.textContent = '×';
+  closeButton.addEventListener('click', () => item.remove());
 
-  item.append(titleEl, messageEl, closeButton);
-  region.appendChild(item);
-
-  const durationMs = Number.isFinite(options.durationMs) ? options.durationMs : DEFAULT_DURATION_MS;
-  if (durationMs > 0) {
-    globalThis.setTimeout(() => removeNotification(item), durationMs);
-  }
-
+  item.append(titleElement, messageElement, closeButton);
+  getRegion().append(item);
+  setTimeout(() => item.remove(), durationMs ?? (type === 'error' ? ERROR_DURATION_MS : SUCCESS_DURATION_MS));
   return item;
+}
+
+export function notifyError(title, error) {
+  return notify(title, error?.message || String(error ?? ''), { type: 'error' });
 }

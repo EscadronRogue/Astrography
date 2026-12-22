@@ -1,329 +1,114 @@
+/**
+ * @file The two maps with a rotating camera: the 3D star map and the globe.
+ */
 import * as THREE from '../vendor/three.js';
-import { createConnectionLines, mergeConnectionLines } from '../features/connections/connectionPairs.js';
-import { clearObject3DChildren, disposeObject3D } from '../render/engine/renderUtils.js';
-import { getConnectionLineParams } from '../features/connections/connectionSettings.js';
+import { MapView } from './mapView.js';
 import { ThreeDControls } from '../render/interactions/cameraControls.js';
-import { LabelManager } from '../features/labels/labelManager.js';
-import { requestRenderIfAvailable } from '../shared/renderScheduler.js';
-import { createInstancedStarMaterial } from './mapStarMaterials.js';
-import { addTrueCoordinateDistanceLabels } from './mapConnectionLabels.js';
-import { getViewpointStarId } from '../shared/viewpoint.js';
-import { configureRendererForCanvas } from '../shared/canvasSizing.js';
-import { clamp01, writeUnitRgb } from '../shared/colorParsing.js';
-import { addWebGLContextLossHandlers, assertWebGLAvailable } from '../shared/webglSupport.js';
-import {
-  buildConnectionVisualSignature,
-  getConnectionPairKey,
-  haveSameKeys,
-  resetConnectionDistanceBoundsCache
-} from '../features/connections/connectionRenderState.js';
+import { GLOBE_RADIUS } from '../shared/constants.js';
 
-export class MapManager {
-  constructor({ canvasId, mapType, state }) {
-    this.canvas = document.getElementById(canvasId);
-    this.mapType = mapType;
-    this.state = state;
-    this.scene = new THREE.Scene();
-    assertWebGLAvailable();
-    this.renderer = new THREE.WebGLRenderer({
-      canvas: this.canvas,
-      antialias: true
-    });
-    this.renderer.setClearColor(0x070a12, 1);
+const FIELD_OF_VIEW = 60;
+const GLOBE_CAMERA_DISTANCE = 245;
+/** Just inside the globe's lines and stars, so the opaque ball never cuts them. */
+const GLOBE_SURFACE_RADIUS = 99;
+/** Between the surface and the lines. */
+const SKY_OVERLAY_RADIUS = 99.6;
+const FAR_SIDE_VISIBILITY = 0.35;
 
-    const initialSize = configureRendererForCanvas(this.renderer, this.canvas);
-    const initialAspect = initialSize.width / initialSize.height;
-    this.starOpacity = 1.0;
-    this.connectionOpacity = 0.5;
-    this.labelOpacity = 1.0;
-    this.instancedMesh = null;
-    this.connectionGroup = null;
-    this.connectionPairKeys = [];
-    this.connectionParamSignature = '';
-    this.connectionVisualSignature = '';
-    this.connectionObjects = [];
-    this.starObjects = [];
-    this.renderDirty = true;
+/** Camera distance at which a sphere around the origin fills the shorter side of the view. */
+function getFittingDistance(radius, aspect) {
+  const halfHeight = THREE.MathUtils.degToRad(FIELD_OF_VIEW / 2);
+  const halfWidth = Math.atan(Math.tan(halfHeight) * aspect);
+  return radius / Math.sin(Math.min(halfHeight, halfWidth));
+}
 
-    this.camera = new THREE.PerspectiveCamera(72, initialAspect, 0.1, 10000);
-    this.camera.position.set(0, 0, mapType === 'TrueCoordinates' ? 70 : 220);
+export class MapManager extends MapView {
+  constructor(options) {
+    super(options);
+    this.isGlobe = this.mapType === 'Globe';
+    this.isSurfaceOpaque = this.isGlobe;
+    this.contentRadius = this.isGlobe ? GLOBE_RADIUS : 20;
+    this.camera = new THREE.PerspectiveCamera(FIELD_OF_VIEW, this.size.width / this.size.height, 0.1, 10000);
     this.scene.add(this.camera);
-
-    this.scene.add(new THREE.AmbientLight(0xffffff, mapType === 'Globe' ? 0.72 : 0.5));
-    const pointLight = new THREE.PointLight(0xffffff, mapType === 'Globe' ? 0.8 : 1);
-    pointLight.position.set(140, 160, 220);
-    this.scene.add(pointLight);
-
-    this.controls = new ThreeDControls(this.camera, this.renderer.domElement, {
-      requestRender: () => requestRenderIfAvailable(this),
-      minDistance: mapType === 'Globe' ? 115 : 5,
-      maxDistance: mapType === 'Globe' ? 700 : 2000,
-      target: new THREE.Vector3(0, 0, 0)
+    this.controls = new ThreeDControls(this.camera, this.canvas, {
+      requestRender: () => this.requestRender(),
+      minDistance: this.isGlobe ? 115 : 1,
+      maxDistance: this.isGlobe ? 700 : 1000
     });
-
-    this.labelManager = new LabelManager(mapType, this.scene);
-    this.labelManager.setLabelOpacity(this.labelOpacity);
-    this.starGroup = new THREE.Group();
-    this.scene.add(this.starGroup);
-    this.debouncedResize = () => this.onResize();
-    window.addEventListener('resize', this.debouncedResize, false);
-    this.webglContextDisposer = addWebGLContextLossHandlers(this.canvas, {
-      onLost: () => {
-        this.renderDirty = false;
-      },
-      onRestored: () => {
-        this.renderDirty = true;
-        requestRenderIfAvailable(this);
-      }
-    });
+    if (this.isGlobe) this.addSkySurface();
+    this.resetView();
   }
 
-  clearStarGroup() {
-    clearObject3DChildren(this.starGroup);
-    this.instancedMesh = null;
+  addSkySurface() {
+    this.skySurface = new THREE.Mesh(
+      new THREE.SphereGeometry(SKY_OVERLAY_RADIUS, 96, 64),
+      new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide })
+    );
+    this.skySurface.renderOrder = 0;
+    this.scene.add(this.skySurface);
   }
 
-  addStars(stars) {
-    const count = stars.length;
-    if (!this.instancedMesh || this.instancedMesh.count !== count) {
-      this.clearStarGroup();
-      if (count === 0) {
-        this.starObjects = [];
-        return;
-      }
-      const baseGeometry = new THREE.SphereGeometry(1, 12, 12);
-      const vertexCount = baseGeometry.attributes.position.count;
-      const dummyColors = new Float32Array(vertexCount * 3);
-      for (let i = 0; i < vertexCount; i += 1) {
-        dummyColors[i * 3] = 1;
-        dummyColors[i * 3 + 1] = 1;
-        dummyColors[i * 3 + 2] = 1;
-      }
-      baseGeometry.setAttribute('color', new THREE.BufferAttribute(dummyColors, 3));
-      baseGeometry.setAttribute('instanceOpacity', new THREE.InstancedBufferAttribute(new Float32Array(count), 1));
-      this.instancedMesh = new THREE.InstancedMesh(baseGeometry, createInstancedStarMaterial(this.starOpacity), count);
-      this.instancedMesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(count * 3), 3);
-      this.instancedMesh.renderOrder = 4;
-      this.starGroup.add(this.instancedMesh);
+  getStarPosition(star) {
+    return this.isGlobe ? star.spherePosition : star.truePosition;
+  }
+
+  getVisibility(x, y, z, depth, camera = this.camera) {
+    if (this.isGlobe) {
+      // Points beyond the horizon seen from the camera are on the far side.
+      const facing = x * camera.position.x + y * camera.position.y + z * camera.position.z;
+      if (facing >= GLOBE_SURFACE_RADIUS * GLOBE_SURFACE_RADIUS) return 1;
+      return this.isSurfaceOpaque ? 0 : FAR_SIDE_VISIBILITY;
     }
-    this.updateStarPositions(stars);
+    // Names farther from the camera are fainter, which gives the cloud of names some depth.
+    const middle = camera.position.length();
+    return THREE.MathUtils.clamp(1 - 0.45 * (depth - middle) / (this.contentRadius || 1), 0.45, 1);
   }
 
-  updateStarPositions(stars) {
-    if (!this.instancedMesh) return;
-
-    const dummy = new THREE.Object3D();
-    const colors = this.instancedMesh.instanceColor.array;
-    const instanceOpacity = this.instancedMesh.geometry.getAttribute('instanceOpacity');
-    const opacities = instanceOpacity?.array;
-    const isTrueCoordinates = this.mapType === 'TrueCoordinates';
-
-    for (let i = 0; i < stars.length; i += 1) {
-      const star = stars[i];
-      if (isTrueCoordinates) {
-        const pos = star.truePosition;
-        if (pos) {
-          dummy.position.copy(pos);
-        } else {
-          dummy.position.set(star.x_coordinate, star.y_coordinate, star.z_coordinate);
-        }
-      } else {
-        const pos = star.spherePosition;
-        if (pos) dummy.position.copy(pos);
-        else dummy.position.set(0, 0, 0);
-      }
-
-      const size = star.displaySize !== undefined ? star.displaySize : 1;
-      const scale = size * 0.2;
-      dummy.scale.set(scale, scale, scale);
-      dummy.updateMatrix();
-      this.instancedMesh.setMatrixAt(i, dummy.matrix);
-      if (opacities) opacities[i] = Number.isFinite(star.displayOpacity) ? clamp01(star.displayOpacity) : 1;
-      writeUnitRgb(colors, i * 3, star.displayColor, '#ffffff');
-    }
-
-    this.instancedMesh.instanceMatrix.needsUpdate = true;
-    this.instancedMesh.instanceColor.needsUpdate = true;
-    if (instanceOpacity) instanceOpacity.needsUpdate = true;
-    this.starObjects = stars;
-    requestRenderIfAvailable(this);
+  updateStarSize() {
+    if (this.isGlobe) this.starLayer.setSizeFactor(this.getCrowdingFactor());
   }
 
-  getConnectionParamSignature() {
-    const { connectionMaxWidth, connectionFadePower, connectionLabelSize } = getConnectionLineParams();
-    return `${connectionMaxWidth}|${connectionFadePower}|${connectionLabelSize}`;
-  }
-
-  clearConnectionGroup() {
-    if (!this.connectionGroup) return;
-    this.scene.remove(this.connectionGroup);
-    disposeObject3D(this.connectionGroup);
-    this.connectionGroup = null;
-    this.connectionPairKeys = [];
-    this.connectionParamSignature = '';
-    this.connectionVisualSignature = '';
-    this.connectionObjects = [];
-    resetConnectionDistanceBoundsCache();
-  }
-
-  storeConnectionState(connectionObjs) {
-    this.connectionPairKeys = connectionObjs.map(getConnectionPairKey);
-    this.connectionParamSignature = this.getConnectionParamSignature();
-    this.connectionVisualSignature = buildConnectionVisualSignature(connectionObjs, getViewpointStarId());
-  }
-
-  captureConnectionOpacityScales(globalOpacity) {
-    if (!this.connectionGroup) return;
-    const safeOpacity = clamp01(globalOpacity);
-    const opacityDivisor = safeOpacity > 0 ? safeOpacity : 1;
-    this.connectionGroup.traverse(obj => {
-      if (Number.isFinite(obj.userData?.connectionOpacityScale)) return;
-      const uniformOpacity = obj.material?.uniforms?.opacityFactor?.value;
-      if (Number.isFinite(uniformOpacity)) {
-        obj.userData.connectionOpacityScale = uniformOpacity / opacityDivisor;
-        return;
-      }
-      if (obj.material && Number.isFinite(obj.material.opacity)) {
-        obj.userData.connectionOpacityScale = obj.material.opacity / opacityDivisor;
-      }
+  setSurfaceOpaque(isOpaque) {
+    this.isSurfaceOpaque = isOpaque;
+    this.setLayer('surface', String(isOpaque), () => {
+      if (!isOpaque) return null;
+      const surface = new THREE.Mesh(
+        new THREE.SphereGeometry(GLOBE_SURFACE_RADIUS, 96, 64),
+        new THREE.MeshBasicMaterial({ color: 0x0b1122 })
+      );
+      surface.renderOrder = 0;
+      return surface;
     });
   }
 
-  applyConnectionOpacity(opacity) {
-    const safeOpacity = clamp01(opacity);
-    this.connectionOpacity = safeOpacity;
-    if (!this.connectionGroup) return;
-
-    this.connectionGroup.traverse(obj => {
-      const opacityScale = obj.userData?.connectionOpacityScale;
-      if (!Number.isFinite(opacityScale) || !obj.material) return;
-
-      const nextOpacity = clamp01(opacityScale * safeOpacity);
-      if (obj.material.uniforms?.opacityFactor) {
-        obj.material.uniforms.opacityFactor.value = nextOpacity;
-        obj.material.needsUpdate = true;
-      } else if (obj.material.opacity !== undefined) {
-        obj.material.opacity = nextOpacity;
-        obj.material.needsUpdate = true;
-      }
-    });
+  /** Adapts the 3D view to a new distance range, unless the user has moved the camera. */
+  setContentRadius(radius) {
+    if (this.isGlobe || radius === this.contentRadius) return;
+    this.contentRadius = radius;
+    if (!this.controls.hasUserMoved) this.resetView();
   }
 
-  rebuildConnectionLayer(stars, connectionObjs, opacity) {
-    this.clearConnectionGroup();
-    if (!connectionObjs || connectionObjs.length === 0) return false;
-    const safeOpacity = clamp01(opacity);
-
-    this.connectionGroup = new THREE.Group();
-    if (this.mapType === 'Globe') {
-      createConnectionLines(stars, connectionObjs, 'Globe', safeOpacity).forEach(line => this.connectionGroup.add(line));
-    } else {
-      this.connectionGroup.add(mergeConnectionLines(connectionObjs, this.mapType, safeOpacity));
-      if (this.mapType === 'TrueCoordinates') {
-        addTrueCoordinateDistanceLabels(this.connectionGroup, connectionObjs, safeOpacity);
-      }
-    }
-
-    this.scene.add(this.connectionGroup);
-    this.storeConnectionState(connectionObjs);
-    this.captureConnectionOpacityScales(safeOpacity);
-    return true;
+  resetView() {
+    const distance = this.isGlobe
+      ? Math.max(GLOBE_CAMERA_DISTANCE, getFittingDistance(GLOBE_RADIUS * 1.04, this.camera.aspect))
+      : getFittingDistance(Math.max(1, this.contentRadius) * 1.02, this.camera.aspect);
+    this.controls.setView(new THREE.Vector3(0.25, 0.35, 1).setLength(distance));
   }
 
-  updateConnections(stars, connectionObjs, opacity = 0.5) {
-    const safeOpacity = clamp01(opacity);
-    const safeConnections = Array.isArray(connectionObjs) ? connectionObjs : [];
-    this.connectionObjects = safeConnections;
-    const nextPairKeys = safeConnections.map(getConnectionPairKey);
-    const nextParamSignature = this.getConnectionParamSignature();
-    const nextVisualSignature = buildConnectionVisualSignature(safeConnections, getViewpointStarId());
+  /** Factors above 1 zoom in. */
+  zoomBy(factor) {
+    this.controls.zoomByFactor(1 / factor);
+  }
 
-    if (safeConnections.length === 0) {
-      this.clearConnectionGroup();
-      requestRenderIfAvailable(this);
+  /** Turns the camera so that a star faces the viewer. */
+  focusStar(star) {
+    const position = this.getStarPosition(star);
+    if (!position || position.lengthSq() < 1e-12) {
+      this.resetView();
       return;
     }
-
-    const canReuseLayer =
-      this.connectionGroup &&
-      haveSameKeys(this.connectionPairKeys, nextPairKeys) &&
-      this.connectionParamSignature === nextParamSignature &&
-      this.connectionVisualSignature === nextVisualSignature;
-
-    if (!canReuseLayer) {
-      if (this.rebuildConnectionLayer(stars, safeConnections, safeOpacity)) {
-        requestRenderIfAvailable(this);
-      }
-      return;
-    }
-
-    this.applyConnectionOpacity(safeOpacity);
-    requestRenderIfAvailable(this);
-  }
-
-  updateConnectionPositions(stars, connectionObjs) {
-    this.updateConnections(stars, connectionObjs, this.connectionOpacity);
-  }
-
-  setStarOpacity(opacity) {
-    const safeOpacity = clamp01(opacity);
-    this.starOpacity = safeOpacity;
-    if (this.instancedMesh) {
-      if (this.instancedMesh.material.uniforms?.opacity) {
-        this.instancedMesh.material.uniforms.opacity.value = safeOpacity;
-      }
-      this.instancedMesh.material.needsUpdate = true;
-    }
-  }
-
-  setConnectionOpacity(opacity) {
-    this.applyConnectionOpacity(opacity);
-    requestRenderIfAvailable(this);
-  }
-
-  setLabelOpacity(opacity) {
-    const safeOpacity = clamp01(opacity);
-    this.labelOpacity = safeOpacity;
-    this.labelManager.setLabelOpacity(safeOpacity);
-  }
-
-  updateMap(stars, connectionObjs) {
-    this.addStars(stars);
-    this.updateConnections(stars, connectionObjs, this.connectionOpacity);
-  }
-
-  onResize() {
-    const { width, height } = configureRendererForCanvas(this.renderer, this.canvas);
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
-    requestRenderIfAvailable(this);
-  }
-
-  render() {
-    if (!this.canvas.isConnected) return;
-    this.labelManager.render?.(this.camera);
-    this.renderer.render(this.scene, this.camera);
-  }
-
-  dispose() {
-    window.removeEventListener('resize', this.debouncedResize, false);
-    this.starInteractionDisposer?.();
-    this.controls?.dispose?.();
-    this.labelManager?.removeAllLabels?.();
-    this.clearConnectionGroup();
-    this.webglContextDisposer?.();
-
-    if (this.starGroup) {
-      this.scene.remove(this.starGroup);
-      disposeObject3D(this.starGroup);
-      this.starGroup = null;
-    }
-
-    this.scene.children.slice().forEach(child => {
-      this.scene.remove(child);
-      disposeObject3D(child);
-    });
-
-    this.renderer.dispose();
+    const distance = this.isGlobe
+      ? Math.min(this.camera.position.length(), GLOBE_CAMERA_DISTANCE)
+      : Math.max(this.camera.position.length(), position.length() * 1.6);
+    this.controls.setView(position.clone().setLength(distance), { byUser: true });
   }
 }

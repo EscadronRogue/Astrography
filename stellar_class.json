@@ -14,29 +14,29 @@
     "size": 7.3,
     "hierarchy": 3
   },
-  "D": {
-    "color": "#F4F7FF",
-    "size": 2.3,
-    "hierarchy": 4
-  },
   "F": {
     "color": "#F5F8E7",
     "size": 6,
-    "hierarchy": 5
+    "hierarchy": 4
   },
   "G": {
     "color": "#FFEFA1",
     "size": 4.7,
-    "hierarchy": 6
+    "hierarchy": 5
   },
   "K": {
     "color": "#FFC074",
     "size": 4,
-    "hierarchy": 7
+    "hierarchy": 6
   },
   "M": {
     "color": "#FF7259",
     "size": 3.3,
+    "hierarchy": 7
+  },
+  "D": {
+    "color": "#F4F7FF",
+    "size": 2.3,
     "hierarchy": 8
   },
   "L": {
@@ -50,7 +50,7 @@
     "hierarchy": 10
   },
   "Y": {
-    "color": "#3B2717",
+    "color": "#A8683F",
     "size": 2,
     "hierarchy": 11
   },

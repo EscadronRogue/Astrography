@@ -1,14 +1,11 @@
 import * as THREE from '../../vendor/three.js';
 
 import {
-  cachedRadToSphere,
+  radToSphere,
   vectorToRaDecRad
 } from '../../shared/geometryUtils.js';
-import {
-  getConstellationBoundaries,
-  getConstellationCenters,
-  getConstellationFullNames
-} from './constellationDataService.js';
+import { getConstellationCenters, getConstellationFullNames } from './constellationDataService.js';
+import { getConstellationOutlines } from './constellationOutlines.js';
 import { measureConstellationLabelWorldSize } from './constellationStyle.js';
 
 const R = 100;
@@ -19,109 +16,34 @@ const MIN_LABEL_SEARCH_STEP = 0.18;
 const LABEL_PADDING_FLOOR = 0.12;
 const LABEL_SEARCH_EPSILON = 1e-6;
 
-function buildConstellationGroups() {
-  const groups = {};
-  getConstellationBoundaries().forEach(seg => {
-    const c1 = seg.const1 ? seg.const1.toUpperCase() : null;
-    const c2 = seg.const2 ? seg.const2.toUpperCase() : null;
-    if (c1) {
-      if (!groups[c1]) groups[c1] = [];
-      groups[c1].push(seg);
-    }
-    if (c2 && c2 !== c1) {
-      if (!groups[c2]) groups[c2] = [];
-      groups[c2].push(seg);
-    }
-  });
-  return groups;
-}
-
-function orderConstellationVertices(segs) {
-  if (!Array.isArray(segs) || segs.length === 0) return [];
-  const ordered = [];
-  const used = new Array(segs.length).fill(false);
-  const adjacency = new Map();
-  const getPoint = (seg, endpoint) => cachedRadToSphere(
-    endpoint === 0 ? seg.ra1 : seg.ra2,
-    endpoint === 0 ? seg.dec1 : seg.dec2,
-    R
-  );
-  const getKey = (seg, endpoint) => {
-    if (endpoint === 0) return seg.key1 || `${seg.ra1}|${seg.dec1}`;
-    return seg.key2 || `${seg.ra2}|${seg.dec2}`;
-  };
-
-  segs.forEach((seg, index) => {
-    const key1 = getKey(seg, 0);
-    const key2 = getKey(seg, 1);
-    if (!adjacency.has(key1)) adjacency.set(key1, []);
-    if (!adjacency.has(key2)) adjacency.set(key2, []);
-    adjacency.get(key1).push(index);
-    adjacency.get(key2).push(index);
-  });
-
-  const startSeg = segs[0];
-  const startKey = getKey(startSeg, 0);
-  let currentKey = getKey(startSeg, 1);
-  ordered.push(getPoint(startSeg, 0).clone());
-  ordered.push(getPoint(startSeg, 1).clone());
-  used[0] = true;
-
-  let iteration = 1;
-  while (iteration < segs.length) {
-    const candidates = (adjacency.get(currentKey) || []).filter(index => !used[index]);
-    if (candidates.length === 0) break;
-
-    const nextSeg = segs[candidates[0]];
-    const key1 = getKey(nextSeg, 0);
-    const key2 = getKey(nextSeg, 1);
-    used[candidates[0]] = true;
-
-    if (key1 === currentKey) {
-      ordered.push(getPoint(nextSeg, 1).clone());
-      currentKey = key2;
-    } else if (key2 === currentKey) {
-      ordered.push(getPoint(nextSeg, 0).clone());
-      currentKey = key1;
-    } else {
-      return [];
-    }
-
-    iteration++;
-  }
-
-  if (ordered.length !== segs.length + 1) return [];
-  if (currentKey !== startKey) return [];
-  ordered.pop();
-  return ordered;
-}
-
+/**
+ * Flat coordinates around the middle of a constellation, seen from outside the
+ * globe: x points east (right), y points north (up), like the painted name.
+ */
 function computeLocalBasis(vertices) {
   const normal = new THREE.Vector3();
   vertices.forEach(v => normal.add(v));
   if (normal.lengthSq() < 1e-8) return null;
   normal.normalize();
 
-  let up = new THREE.Vector3(0, 1, 0);
-  if (Math.abs(normal.dot(up)) > 0.95) up = new THREE.Vector3(1, 0, 0);
-
-  const tangent = up.clone().sub(normal.clone().multiplyScalar(normal.dot(up))).normalize();
-  const bitangent = new THREE.Vector3().crossVectors(normal, tangent).normalize();
-  return { normal, tangent, bitangent };
+  const north = new THREE.Vector3(0, 1, 0).addScaledVector(normal, -normal.y);
+  if (north.lengthSq() < 1e-6) north.set(1, 0, 0);
+  north.normalize();
+  const east = new THREE.Vector3().crossVectors(north, normal);
+  return { normal, east, north };
 }
 
 function projectToLocal2D(point, basis) {
-  return new THREE.Vector2(point.dot(basis.tangent), point.dot(basis.bitangent));
+  return new THREE.Vector2(point.dot(basis.east), point.dot(basis.north));
 }
 
 function pointToSphere(x, y, basis) {
-  const radialSq = Math.max(0, R * R - x * x - y * y);
-  const z = Math.sqrt(radialSq);
-  return basis.tangent.clone().multiplyScalar(x)
-    .add(basis.bitangent.clone().multiplyScalar(y))
-    .add(basis.normal.clone().multiplyScalar(z))
-    .normalize()
-    .multiplyScalar(R);
+  const z = Math.sqrt(Math.max(0, R * R - x * x - y * y));
+  return new THREE.Vector3()
+    .addScaledVector(basis.east, x)
+    .addScaledVector(basis.north, y)
+    .addScaledVector(basis.normal, z)
+    .setLength(R);
 }
 
 function pointInPolygon(point, polygon) {
@@ -185,7 +107,7 @@ function polylabel(polygon, precision = 0.25) {
     return { x, y, h, d, max: d + h * Math.SQRT2 };
   };
 
-  let cellSize = Math.max(width, height);
+  const cellSize = Math.max(width, height);
   let h = cellSize / 2;
   const cells = [];
   for (let x = minX; x < maxX; x += cellSize) {
@@ -217,19 +139,8 @@ function polylabel(polygon, precision = 0.25) {
   return new THREE.Vector2(bestCell.x, bestCell.y);
 }
 
-function getCenterAnchor(abbrev) {
-  return getConstellationCenters().find(entry => {
-    const key = (entry.abbrev || entry.key || entry.code || '').toUpperCase();
-    if (key && key === abbrev) return true;
-    const name = (entry.name || '').toUpperCase();
-    return name === abbrev;
-  });
-}
-
-function fallbackAnchor(abbrev) {
-  const center = getCenterAnchor(abbrev);
-  if (center) return { ra: center.ra, dec: center.dec, name: center.name || abbrev };
-  return null;
+function getListedCenter(abbrev) {
+  return getConstellationCenters().find(center => center.abbrev?.toUpperCase() === abbrev);
 }
 
 function computeLabelPadding(width, height) {
@@ -566,97 +477,46 @@ function findBestLabelPlacement(polygon, preferred, width, height) {
   ).point;
 }
 
-let cachedAnchors = null;
-
-export function getConstellationLabelAnchors() {
-  if (cachedAnchors) {
-    return cachedAnchors.map(anchor => ({ ...anchor }));
+/** Where to look first for a place inside the outline: the listed centre, else the roomiest spot. */
+function getPreferredPoint(abbrev, polygon, basis) {
+  const center = getListedCenter(abbrev);
+  if (center) {
+    const point = projectToLocal2D(radToSphere(center.ra, center.dec, R), basis);
+    if (signedDistance(point, polygon) > LABEL_SEARCH_EPSILON) return point;
   }
-
-  const fullNames = getConstellationFullNames();
-  const groups = buildConstellationGroups();
-  const anchors = [];
-
-  Object.entries(groups).forEach(([abbrev, segs]) => {
-    const displayName = fullNames[abbrev] || abbrev;
-    const preferredCenter = getCenterAnchor(abbrev);
-    const ordered3D = orderConstellationVertices(segs);
-    if (ordered3D.length < 3) {
-      const fallback = fallbackAnchor(abbrev);
-      if (fallback) anchors.push(fallback);
-      return;
-    }
-
-    const basis = computeLocalBasis(ordered3D);
-    if (!basis) {
-      const fallback = fallbackAnchor(abbrev);
-      if (fallback) anchors.push(fallback);
-      return;
-    }
-
-    const polygon2D = ordered3D.map(p => projectToLocal2D(p, basis));
-    const polylabel2D = polylabel(polygon2D, 0.15);
-    const centroid2D = polygon2D
-      .reduce((sum, p) => sum.add(p.clone()), new THREE.Vector2())
-      .multiplyScalar(1 / polygon2D.length);
-
-    let preferred2D = null;
-    if (preferredCenter) {
-      const center3D = cachedRadToSphere(preferredCenter.ra, preferredCenter.dec, R);
-      const center2D = projectToLocal2D(center3D, basis);
-      if (signedDistance(center2D, polygon2D) > LABEL_SEARCH_EPSILON) {
-        preferred2D = center2D;
-      }
-    }
-
-    if (!preferred2D && polylabel2D && signedDistance(polylabel2D, polygon2D) > LABEL_SEARCH_EPSILON) {
-      preferred2D = polylabel2D;
-    }
-
-    if (!preferred2D) {
-      preferred2D = pointInPolygon(centroid2D, polygon2D) ? centroid2D : polylabel(polygon2D, 0.5);
-    }
-
-    if (!preferred2D) {
-      preferred2D = centroid2D.clone();
-    }
-
-    let best2D = null;
-    let fontSize = BASE_CONSTELLATION_FONT_SIZE;
-    for (let scale = 1; scale >= MIN_CONSTELLATION_FONT_SCALE - LABEL_SEARCH_EPSILON; scale -= FONT_SCALE_STEP) {
-      fontSize = Math.round(BASE_CONSTELLATION_FONT_SIZE * scale);
-      const labelSize = measureConstellationLabelWorldSize(displayName, fontSize);
-      const candidate = findBestLabelPlacement(polygon2D, preferred2D, labelSize.width, labelSize.height);
-      if (candidate) {
-        best2D = candidate;
-        break;
-      }
-    }
-
-    if (!best2D) {
-      return;
-    }
-
-    const best3D = pointToSphere(best2D.x, best2D.y, basis);
-    const { ra, dec } = vectorToRaDecRad(best3D, R);
-    anchors.push({
-      ra,
-      dec,
-      name: displayName,
-      fontSize,
-      abbrev
-    });
-  });
-
-  if (anchors.length === 0) {
-    cachedAnchors = getConstellationCenters().map(center => ({ ...center }));
-  } else {
-    cachedAnchors = anchors.sort((a, b) => a.name.localeCompare(b.name));
-  }
-
-  return cachedAnchors.map(anchor => ({ ...anchor }));
+  return polylabel(polygon, 0.15);
 }
 
-export function invalidateConstellationLabelAnchors() {
-  cachedAnchors = null;
+function placeName(abbrev, name, outline) {
+  const vertices = outline.map(({ ra, dec }) => radToSphere(ra, dec, R));
+  const basis = computeLocalBasis(vertices);
+  if (!basis) return null;
+  const polygon = vertices.map(vertex => projectToLocal2D(vertex, basis));
+  const preferred = getPreferredPoint(abbrev, polygon, basis);
+
+  // Small constellations get smaller names. If even the smallest does not fit, it may cross the boundary.
+  let fontSize = BASE_CONSTELLATION_FONT_SIZE;
+  let place = null;
+  for (let scale = 1; scale >= MIN_CONSTELLATION_FONT_SCALE - LABEL_SEARCH_EPSILON; scale -= FONT_SCALE_STEP) {
+    fontSize = Math.round(BASE_CONSTELLATION_FONT_SIZE * scale);
+    const { width, height } = measureConstellationLabelWorldSize(name, fontSize);
+    place = findBestLabelPlacement(polygon, preferred, width, height);
+    if (place) break;
+  }
+
+  const { x, y } = place ?? preferred;
+  const { ra, dec } = vectorToRaDecRad(pointToSphere(x, y, basis));
+  return { ra, dec, up: basis.north, name, fontSize, abbrev, fitsInside: Boolean(place) };
+}
+
+let cachedAnchors = null;
+
+/** Position, direction and font size of every constellation name. */
+export function getConstellationLabelAnchors() {
+  if (cachedAnchors) return cachedAnchors;
+  const names = getConstellationFullNames();
+  cachedAnchors = [...getConstellationOutlines()]
+    .map(([abbrev, outline]) => placeName(abbrev, names[abbrev] || abbrev, outline))
+    .filter(Boolean);
+  return cachedAnchors;
 }

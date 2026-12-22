@@ -64,7 +64,7 @@ export function computeTubeLabelLayout(text, flatLayout) {
 }
 
 export function buildSegmentLabelBasis(direction, preferredUp = [0, 0, 1]) {
-  let axisX = vecNormalise(...direction);
+  const axisX = vecNormalise(...direction);
   let axisZ = vecSub(preferredUp, vecScale(axisX, vecDot(preferredUp, axisX)));
 
   if (vecLength(axisZ) < 1e-5) {

@@ -1,342 +1,248 @@
 /**
- * @file Minimal BSP-tree Constructive Solid Geometry (CSG) library.
+ * @file Constructive solid geometry: unions and differences of closed meshes.
  *
- * Implements the subtract operation needed to bore cylindrical holes through
- * spheres for 3D-printable star-map kits.
+ * Used for the holes, numbers and branches of the 3D-printable star kit.
  *
- * Based on the algorithm by Evan Wallace (MIT licence):
- *   https://evanw.github.io/csg.js/
- *
- * All geometry is represented as arrays of convex polygons.  A BSP tree is
- * used to split polygons by planes so that boolean operations can keep or
- * discard fragments that lie inside / outside a solid.
+ * Based on csg.js by Evan Wallace (MIT licence, https://evanw.github.io/csg.js/).
+ * A BSP tree sorts the faces of one solid into those inside and outside of the
+ * other one. Differences from the original:
+ *   - faces outside of the other solid's bounding box are not looked at;
+ *   - a face that turns out to be kept completely is not left in pieces;
+ *   - pieces keep the plane of their face, which is exact even for thin slivers;
+ *   - solids that do not touch are simply put together.
+ * This makes both the calculation and the files several times smaller.
  */
 
-// ---------------------------------------------------------------------------
-// Vertex
-// ---------------------------------------------------------------------------
-
-class Vertex {
-  constructor(x, y, z) {
-    this.x = x;
-    this.y = y;
-    this.z = z;
-  }
-
-  clone() {
-    return new Vertex(this.x, this.y, this.z);
-  }
-
-  flip() {
-    // Vertices don't carry normals in this minimal implementation.
-  }
-
-  interpolate(other, t) {
-    return new Vertex(
-      this.x + (other.x - this.x) * t,
-      this.y + (other.y - this.y) * t,
-      this.z + (other.z - this.z) * t
-    );
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Plane
-// ---------------------------------------------------------------------------
-
 const EPSILON = 1e-5;
-const COPLANAR = 0;
 const FRONT = 1;
 const BACK = 2;
 const SPANNING = 3;
 
-class Plane {
-  constructor(normal, w) {
-    this.normal = normal;
-    this.w = w;
-  }
-
-  clone() {
-    return new Plane({ x: this.normal.x, y: this.normal.y, z: this.normal.z }, this.w);
-  }
-
-  flip() {
-    this.normal.x = -this.normal.x;
-    this.normal.y = -this.normal.y;
-    this.normal.z = -this.normal.z;
-    this.w = -this.w;
-  }
-
-  /**
-   * Split `polygon` by this plane.  Pushes fragments into the four provided
-   * arrays depending on which side they fall on.
-   */
-  splitPolygon(polygon, coplanarFront, coplanarBack, front, back) {
-    let polygonType = 0;
-    const types = [];
-    const n = this.normal;
-
-    for (let i = 0; i < polygon.vertices.length; i++) {
-      const v = polygon.vertices[i];
-      const t = n.x * v.x + n.y * v.y + n.z * v.z - this.w;
-      const type = t < -EPSILON ? BACK : t > EPSILON ? FRONT : COPLANAR;
-      polygonType |= type;
-      types.push(type);
-    }
-
-    switch (polygonType) {
-      case COPLANAR: {
-        const dot = n.x * polygon.plane.normal.x + n.y * polygon.plane.normal.y + n.z * polygon.plane.normal.z;
-        (dot > 0 ? coplanarFront : coplanarBack).push(polygon);
-        break;
-      }
-      case FRONT:
-        front.push(polygon);
-        break;
-      case BACK:
-        back.push(polygon);
-        break;
-      case SPANNING: {
-        const f = [];
-        const b = [];
-        for (let i = 0; i < polygon.vertices.length; i++) {
-          const j = (i + 1) % polygon.vertices.length;
-          const ti = types[i];
-          const tj = types[j];
-          const vi = polygon.vertices[i];
-          const vj = polygon.vertices[j];
-
-          if (ti !== BACK) f.push(vi);
-          if (ti !== FRONT) b.push(vi);
-
-          if ((ti | tj) === SPANNING) {
-            const denom = n.x * (vj.x - vi.x) + n.y * (vj.y - vi.y) + n.z * (vj.z - vi.z);
-            const t = denom !== 0 ? (this.w - (n.x * vi.x + n.y * vi.y + n.z * vi.z)) / denom : 0;
-            const v = vi.interpolate(vj, t);
-            f.push(v);
-            b.push(v.clone());
-          }
-        }
-        if (f.length >= 3) front.push(new Polygon(f));
-        if (b.length >= 3) back.push(new Polygon(b));
-        break;
-      }
-    }
-  }
-
-  static fromPoints(a, b, c) {
-    const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
-    const vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const len = Math.sqrt(nx * nx + ny * ny + nz * nz);
-    if (len < 1e-12) {
-      // Degenerate polygon — return a placeholder plane.
-      return new Plane({ x: 0, y: 0, z: 1 }, 0);
-    }
-    nx /= len; ny /= len; nz /= len;
-    return new Plane({ x: nx, y: ny, z: nz }, nx * a.x + ny * a.y + nz * a.z);
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Polygon (convex, ≥3 vertices)
-// ---------------------------------------------------------------------------
-
+/** A convex face: vertices [x, y, z] and the plane { x, y, z, w } they lie in. */
 class Polygon {
-  constructor(vertices) {
+  constructor(vertices, plane) {
     this.vertices = vertices;
-    this.plane = Plane.fromPoints(vertices[0], vertices[1], vertices[2]);
+    this.plane = plane;
   }
 
-  clone() {
-    return new Polygon(this.vertices.map(v => v.clone()));
-  }
-
-  flip() {
-    this.vertices.reverse();
-    this.plane.flip();
+  flipped() {
+    const { x, y, z, w } = this.plane;
+    return new Polygon(this.vertices.slice().reverse(), { x: -x, y: -y, z: -z, w: -w });
   }
 }
 
-// ---------------------------------------------------------------------------
-// BSP Node
-// ---------------------------------------------------------------------------
+/** Returns null for a triangle without an area. */
+function createPlane(a, b, c) {
+  const [ux, uy, uz] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const [vx, vy, vz] = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+  const x = uy * vz - uz * vy;
+  const y = uz * vx - ux * vz;
+  const z = ux * vy - uy * vx;
+  const length = Math.hypot(x, y, z);
+  if (length < 1e-12) return null;
+  return { x: x / length, y: y / length, z: z / length, w: (x * a[0] + y * a[1] + z * a[2]) / length };
+}
 
-class Node {
+function getSide(plane, vertex) {
+  const distance = plane.x * vertex[0] + plane.y * vertex[1] + plane.z * vertex[2] - plane.w;
+  return distance < -EPSILON ? BACK : distance > EPSILON ? FRONT : 0;
+}
+
+/** On which side of a plane a face is: FRONT, BACK, SPANNING (both) or 0 (in the plane). */
+function classify(plane, { vertices }) {
+  let side = 0;
+  for (let index = 0; index < vertices.length; index += 1) {
+    side |= getSide(plane, vertices[index]);
+    if (side === SPANNING) break;
+  }
+  return side;
+}
+
+function isSameDirection(a, b) {
+  return a.x * b.x + a.y * b.y + a.z * b.z > 0;
+}
+
+/** Cuts a face along a plane. A part can be missing, if it would be too thin. */
+function split(plane, polygon) {
+  const front = [];
+  const back = [];
+  const { vertices } = polygon;
+  vertices.forEach((from, index) => {
+    const to = vertices[(index + 1) % vertices.length];
+    const fromSide = getSide(plane, from);
+    if (fromSide !== BACK) front.push(from);
+    if (fromSide !== FRONT) back.push(from);
+    if ((fromSide | getSide(plane, to)) !== SPANNING) return;
+    const start = plane.x * from[0] + plane.y * from[1] + plane.z * from[2];
+    const end = plane.x * to[0] + plane.y * to[1] + plane.z * to[2];
+    const t = (plane.w - start) / (end - start);
+    const vertex = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t, from[2] + (to[2] - from[2]) * t];
+    front.push(vertex);
+    back.push(vertex);
+  });
+  return {
+    front: front.length >= 3 ? new Polygon(front, polygon.plane) : null,
+    back: back.length >= 3 ? new Polygon(back, polygon.plane) : null
+  };
+}
+
+/** Space divided by the planes of a solid's faces. In front of the last one is outside, behind it is inside. */
+class Tree {
   constructor(polygons) {
-    this.plane = null;
+    this.plane = polygons[0].plane;
     this.front = null;
     this.back = null;
-    this.polygons = [];
-    if (polygons && polygons.length) this.build(polygons);
-  }
-
-  clone() {
-    const node = new Node();
-    node.plane = this.plane ? this.plane.clone() : null;
-    node.front = this.front ? this.front.clone() : null;
-    node.back = this.back ? this.back.clone() : null;
-    node.polygons = this.polygons.map(p => p.clone());
-    return node;
-  }
-
-  /** Flip every polygon and swap front/back trees. */
-  invert() {
-    for (let i = 0; i < this.polygons.length; i++) this.polygons[i].flip();
-    if (this.plane) this.plane.flip();
-    if (this.front) this.front.invert();
-    if (this.back) this.back.invert();
-    const tmp = this.front;
-    this.front = this.back;
-    this.back = tmp;
-  }
-
-  /** Remove polygons that are inside `bsp`. */
-  clipPolygons(polygons) {
-    if (!this.plane) return polygons.slice();
-    let front = [];
-    let back = [];
-    for (let i = 0; i < polygons.length; i++) {
-      this.plane.splitPolygon(polygons[i], front, back, front, back);
+    // Convex solids give one long branch, so it is followed in a loop and not by recursion.
+    let node = this;
+    let rest = polygons;
+    while (rest.length) {
+      const front = [];
+      const back = [];
+      rest.forEach(polygon => {
+        const side = classify(node.plane, polygon);
+        if (side === FRONT) front.push(polygon);
+        else if (side === BACK) back.push(polygon);
+        else if (side === SPANNING) {
+          const parts = split(node.plane, polygon);
+          if (parts.front) front.push(parts.front);
+          if (parts.back) back.push(parts.back);
+        }
+      });
+      if (front.length && back.length) node.front = new Tree(front);
+      rest = back.length ? back : front;
+      if (!rest.length) break;
+      const next = Object.create(Tree.prototype);
+      Object.assign(next, { plane: rest[0].plane, front: null, back: null });
+      if (back.length) node.back = next;
+      else node.front = next;
+      node = next;
     }
-    if (this.front) front = this.front.clipPolygons(front);
-    back = this.back ? this.back.clipPolygons(back) : [];
-    return front.concat(back);
   }
 
-  /** Remove polygons in this tree that are inside `bsp`. */
-  clipTo(bsp) {
-    this.polygons = bsp.clipPolygons(this.polygons);
-    if (this.front) this.front.clipTo(bsp);
-    if (this.back) this.back.clipTo(bsp);
+  /** Adds the parts of a face that are outside to `kept`. Returns true if that is all of it. */
+  collectOutside(polygon, kept) {
+    let node = this;
+    let piece = polygon;
+    let isComplete = true;
+    for (;;) {
+      let side = classify(node.plane, piece);
+      if (side === 0) side = isSameDirection(node.plane, piece.plane) ? FRONT : BACK;
+      if (side === SPANNING) {
+        const { front, back } = split(node.plane, piece);
+        if (front) {
+          if (!node.front) kept.push(front);
+          else if (!node.front.collectOutside(front, kept)) isComplete = false;
+        }
+        if (!back) return isComplete;
+        piece = back;
+        side = BACK;
+      }
+      const next = side === FRONT ? node.front : node.back;
+      if (!next) {
+        if (side === BACK) return false;
+        kept.push(piece);
+        return isComplete;
+      }
+      node = next;
+    }
   }
 
-  /** Collect all polygons from this tree. */
-  allPolygons() {
-    let polys = this.polygons.slice();
-    if (this.front) polys = polys.concat(this.front.allPolygons());
-    if (this.back) polys = polys.concat(this.back.allPolygons());
-    return polys;
-  }
-
-  /** Insert new polygons into this tree. */
-  build(polygons) {
-    if (!polygons.length) return;
-    if (!this.plane) this.plane = polygons[0].plane.clone();
-    const front = [];
-    const back = [];
-    for (let i = 0; i < polygons.length; i++) {
-      this.plane.splitPolygon(polygons[i], this.polygons, this.polygons, front, back);
-    }
-    if (front.length) {
-      if (!this.front) this.front = new Node();
-      this.front.build(front);
-    }
-    if (back.length) {
-      if (!this.back) this.back = new Node();
-      this.back.build(back);
-    }
+  /** What is left of some faces after everything inside of the solid is taken away. */
+  clip(polygons) {
+    const result = [];
+    polygons.forEach(polygon => {
+      const kept = [];
+      if (this.collectOutside(polygon, kept)) result.push(polygon);
+      else result.push(...kept);
+    });
+    return result;
   }
 }
 
-// ---------------------------------------------------------------------------
-// CSG solid — public API
-// ---------------------------------------------------------------------------
+function createBox() {
+  return { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+}
+
+function extendBox({ min, max }, { vertices }) {
+  vertices.forEach(vertex => {
+    for (let axis = 0; axis < 3; axis += 1) {
+      if (vertex[axis] < min[axis]) min[axis] = vertex[axis];
+      if (vertex[axis] > max[axis]) max[axis] = vertex[axis];
+    }
+  });
+}
+
+function isTouching(a, b) {
+  return [0, 1, 2].every(axis => a.min[axis] <= b.max[axis] + EPSILON && b.min[axis] <= a.max[axis] + EPSILON);
+}
+
+const flipAll = polygons => polygons.map(polygon => polygon.flipped());
 
 export class CSG {
-  constructor() {
-    this.polygons = [];
+  constructor(polygons = []) {
+    this.polygons = polygons;
   }
 
-  clone() {
-    const csg = new CSG();
-    csg.polygons = this.polygons.map(p => p.clone());
-    return csg;
+  getBox() {
+    if (!this.box) {
+      this.box = createBox();
+      this.polygons.forEach(polygon => extendBox(this.box, polygon));
+    }
+    return this.box;
   }
 
-  /**
-   * Return a new CSG solid representing this solid with `csg` removed.
-   *   A.subtract(B) = A ∖ B
-   */
-  subtract(csg) {
-    const a = new Node(this.polygons);
-    const b = new Node(csg.polygons);
-    a.invert();
-    a.clipTo(b);
-    b.clipTo(a);
-    b.invert();
-    b.clipTo(a);
-    b.invert();
-    a.build(b.allPolygons());
-    a.invert();
-    const result = new CSG();
-    result.polygons = a.allPolygons();
-    return result;
+  /** Faces that may touch another solid, and those that are certainly outside of it. */
+  separate(box) {
+    const near = [];
+    const far = [];
+    this.polygons.forEach(polygon => {
+      const own = createBox();
+      extendBox(own, polygon);
+      (isTouching(own, box) ? near : far).push(polygon);
+    });
+    return { near, far };
   }
 
-  /**
-   * Return a new CSG solid representing the union of this solid and `csg`.
-   *   A.union(B) = A ∪ B
-   */
-  union(csg) {
-    const a = new Node(this.polygons);
-    const b = new Node(csg.polygons);
-    a.clipTo(b);
-    b.clipTo(a);
-    b.invert();
-    b.clipTo(a);
-    b.invert();
-    a.build(b.allPolygons());
-    const result = new CSG();
-    result.polygons = a.allPolygons();
-    return result;
+  /** This solid without the other one. */
+  subtract(other) {
+    if (!this.polygons.length || !other.polygons.length || !isTouching(this.getBox(), other.getBox())) return this;
+    const { near, far } = this.separate(other.getBox());
+    const inverse = new Tree(flipAll(this.polygons));
+    const outer = new Tree(other.polygons).clip(flipAll(near));
+    // What the other solid leaves behind: the walls of the hole. Twice, so faces in the same plane are not doubled.
+    const walls = inverse.clip(flipAll(inverse.clip(other.separate(this.getBox()).near)));
+    return new CSG([...far, ...flipAll(outer), ...walls]);
   }
 
-  /** Build a CSG from an array of Polygon instances. */
-  static fromPolygons(polygons) {
-    const csg = new CSG();
-    csg.polygons = polygons;
-    return csg;
+  /** Both solids as one, without what is inside. */
+  union(other) {
+    if (!other.polygons.length) return this;
+    if (!this.polygons.length) return other;
+    if (!isTouching(this.getBox(), other.getBox())) return new CSG([...this.polygons, ...other.polygons]);
+    const mine = this.separate(other.getBox());
+    const others = other.separate(this.getBox());
+    const tree = new Tree(this.polygons);
+    return new CSG([
+      ...mine.far,
+      ...others.far,
+      ...new Tree(other.polygons).clip(mine.near),
+      ...flipAll(tree.clip(flipAll(tree.clip(others.near))))
+    ]);
   }
 
-  // -----------------------------------------------------------------------
-  // Conversion helpers — arrays of {a, b, c} triangle objects
-  // -----------------------------------------------------------------------
-
-  /**
-   * Create a CSG from an array of triangle objects {a, b, c} where each
-   * vertex is [x, y, z].
-   */
+  /** @param {Array<{ a: number[], b: number[], c: number[] }>} triangles */
   static fromTriangles(triangles) {
     const polygons = [];
-    for (let i = 0; i < triangles.length; i++) {
-      const { a, b, c } = triangles[i];
-      const va = new Vertex(a[0], a[1], a[2]);
-      const vb = new Vertex(b[0], b[1], b[2]);
-      const vc = new Vertex(c[0], c[1], c[2]);
-      polygons.push(new Polygon([va, vb, vc]));
-    }
-    return CSG.fromPolygons(polygons);
+    triangles.forEach(({ a, b, c }) => {
+      const plane = createPlane(a, b, c);
+      if (plane) polygons.push(new Polygon([a, b, c], plane));
+    });
+    return new CSG(polygons);
   }
 
-  /**
-   * Extract an array of {a, b, c} triangle objects from this CSG.
-   * Polygons with more than 3 vertices are fan-tessellated.
-   */
   toTriangles() {
-    const triangles = [];
-    for (let i = 0; i < this.polygons.length; i++) {
-      const verts = this.polygons[i].vertices;
-      if (verts.length < 3) continue;
-      const a = [verts[0].x, verts[0].y, verts[0].z];
-      for (let j = 1; j < verts.length - 1; j++) {
-        const b = [verts[j].x, verts[j].y, verts[j].z];
-        const c = [verts[j + 1].x, verts[j + 1].y, verts[j + 1].z];
-        triangles.push({ a, b, c });
-      }
-    }
-    return triangles;
+    return this.polygons.flatMap(({ vertices }) => (
+      vertices.slice(2).map((vertex, index) => ({ a: vertices[0], b: vertices[index + 1], c: vertex }))
+    ));
   }
 }

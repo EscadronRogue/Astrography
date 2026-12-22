@@ -1,93 +1,19 @@
 /**
- * @file Owns all mutable application state and the filterRuntimeState object.
- * Centralizes state declarations that were previously scattered across createApp.js
- * module-level variables.
- *
- * Exports a factory that builds a state proxy via createAppState(),
- * plus direct accessors for state that other modules need.
+ * @file What the app currently shows. Shared by the filters, maps, tooltip and exports.
  */
-import { createAppState } from './appState.js';
-
-// ---------------------------------------------------------------------------
-// Module-level mutable state stored in a single object
-// ---------------------------------------------------------------------------
-const _state = {
+export const state = {
+  /** All stars of the catalogue. */
   cachedStars: null,
-  viewpointStar: null,      // current viewpoint star (null = Sol)
+  /** Star the maps are seen from; null is the Sun. */
+  viewpointStar: null,
+  /** Star with the ring around it and its tooltip pinned. */
   selectedStarData: null,
-  selectedHighlightTrue: null,
-  selectedHighlightGlobe: null,
-  selectedHighlightUv: null,
-  globeSurfaceSphere: null,
-  cloudDensityOverlays: [],
-  constellationLinesGlobe: [],
-  constellationLabelsGlobe: [],
-  constellationOverlayGlobe: [],
-  galacticPlaneTrue: null,
-  eclipticPlaneTrue: null,
-  celestialEquatorTrue: null,
-  galacticPlaneGlobe: null,
-  eclipticPlaneGlobe: null,
-  celestialEquatorGlobe: null,
-  galacticDirectionLabelsTrue: [],
-  galacticDirectionLabelsGlobe: []
-};
-
-const filterRuntimeState = {
+  /** Settings of the latest filter run. */
+  filters: null,
+  /** Stars and connections on the 3D map. */
   currentFilteredStars: [],
   currentConnections: [],
+  /** The same without the viewpoint star, which has no direction on the sky. */
   currentGlobeFilteredStars: [],
-  currentGlobeConnections: [],
-  isolationOverlay: null,
-  densityOverlay: null,
-  cloudDensitySignature: '',
-  cloudDensityRenderSignature: '',
-  cloudDensityUpdateRequestId: 0,
-  showConstellationBoundariesFlag: false,
-  showConstellationNamesFlag: false,
-  showConstellationOverlayFlag: false,
-  enableIsolationFilterFlag: false,
-  enableDensityFilterFlag: false,
-  showCloudsFlag: false,
-  showCloudDensityFlag: false,
-  showGalacticPlaneFlag: false,
-  showEclipticPlaneFlag: false,
-  showCelestialEquatorFlag: false
+  currentGlobeConnections: []
 };
-
-// ---------------------------------------------------------------------------
-// Helper: build accessor descriptor targeting the correct backing store
-// ---------------------------------------------------------------------------
-function buildAccessor(key) {
-  if (key in filterRuntimeState) {
-    return { get: () => filterRuntimeState[key], set: v => { filterRuntimeState[key] = v; } };
-  }
-  return { get: () => _state[key], set: v => { _state[key] = v; } };
-}
-
-// ---------------------------------------------------------------------------
-// All field names that feed the proxy
-// ---------------------------------------------------------------------------
-const stateFields = [
-  ...Object.keys(_state),
-  ...Object.keys(filterRuntimeState)
-];
-
-// ---------------------------------------------------------------------------
-// State proxy built via createAppState
-// ---------------------------------------------------------------------------
-const accessors = {};
-for (const key of stateFields) {
-  accessors[key] = buildAccessor(key);
-}
-
-export const state = createAppState(accessors);
-
-// ---------------------------------------------------------------------------
-// Direct accessors for values that other modules need by reference
-// ---------------------------------------------------------------------------
-export function getCachedStars() { return _state.cachedStars; }
-export function setCachedStars(v) { _state.cachedStars = v; }
-
-export function getGlobeSurfaceSphere() { return _state.globeSurfaceSphere; }
-export function setGlobeSurfaceSphere(v) { _state.globeSurfaceSphere = v; }

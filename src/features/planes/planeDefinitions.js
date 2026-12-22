@@ -1,18 +1,13 @@
 export const DEG2RAD = Math.PI / 180;
 
-// Galactic to equatorial conversion constants (J2000)
-export const alphaGP = 192.85948 * DEG2RAD;
-export const deltaGP = 27.12825 * DEG2RAD;
-export const lOmega = 32.93192 * DEG2RAD;
-
 // Obliquity of the ecliptic
 export const epsilon = 23.43928 * DEG2RAD;
 
 // J2000 Galactic -> Equatorial rotation matrix (IAU, transpose of equatorial to galactic matrix)
 export const GAL_TO_EQ_MATRIX = [
   [-0.0548755604162154, 0.4941094278755837, -0.8676661490190047],
-  [-0.8734370902348850, -0.4448296299600112, -0.1980763734312015],
-  [-0.4838350155487132, 0.7469822444972189, 0.4559837761750669]
+  [-0.873437090234885, -0.4448296299600112, -0.1980763734312015],
+  [-0.4838350155487132, 0.746982244497219, 0.4559837761750669]
 ];
 
 export function galacticToEquatorial(l, b) {

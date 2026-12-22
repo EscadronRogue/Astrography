@@ -1,27 +1,24 @@
-function getStarId(star) {
-  return (
-    star?.starId ||
-    star?.Common_name_of_the_star ||
-    star?.Common_name_of_the_star_system ||
-    star?.HD ||
-    `${star?.RA_in_degrees}_${star?.DEC_in_degrees}`
-  );
+/**
+ * @file Finds the nearest neighbouring systems with a bucket grid.
+ */
+import { getStarId, getStarSystemName } from '../../shared/starUtils.js';
+import { isMoreProminentStar } from '../../shared/stellarClassUtils.js';
+
+/** Keeps the most prominent star for every key, in the order the keys first appear. */
+export function pickMainStars(stars, getKey) {
+  const mainStars = new Map();
+  stars.forEach(star => {
+    const key = getKey(star);
+    const current = mainStars.get(key);
+    if (!current || isMoreProminentStar(star, current)) mainStars.set(key, star);
+  });
+  return Array.from(mainStars.values());
 }
 
-function getSystemName(star) {
-  return star?.Common_name_of_the_star_system
-      || star?.Common_name_of_the_star
-      || star?.starId
-      || 'Unknown';
-}
-
-function getPosition(star) {
-  const source = star?.truePosition || star;
-  const x = Number(source?.x ?? source?.x_coordinate);
-  const y = Number(source?.y ?? source?.y_coordinate);
-  const z = Number(source?.z ?? source?.z_coordinate);
-  if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z)) return null;
-  return { x, y, z };
+export function createPairKey(starA, starB) {
+  const idA = getStarId(starA);
+  const idB = getStarId(starB);
+  return idA < idB ? `${idA}|${idB}` : `${idB}|${idA}`;
 }
 
 function getDistance(left, right) {
@@ -29,12 +26,6 @@ function getDistance(left, right) {
   const dy = left.y - right.y;
   const dz = left.z - right.z;
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
-}
-
-function createPairKey(starA, starB) {
-  const idA = getStarId(starA);
-  const idB = getStarId(starB);
-  return idA < idB ? `${idA}|${idB}` : `${idB}|${idA}`;
 }
 
 function getGridCoordinates(position, cellSize) {
@@ -168,18 +159,12 @@ export function findKNearestSystemNeighbours(systems, currentIndex, spatialIndex
   return neighbours;
 }
 
+/** Connects every system to its `k` nearest systems. Each system is represented by its main star. */
 export function computeKNearestPairs(stars, k) {
   if (!Array.isArray(stars) || stars.length < 2 || !(k > 0)) return [];
 
-  const systemMap = new Map();
-  for (const star of stars) {
-    const sys = getSystemName(star);
-    const position = getPosition(star);
-    if (!position || systemMap.has(sys)) continue;
-    systemMap.set(sys, { star, position });
-  }
-
-  const systems = Array.from(systemMap.values());
+  const systems = pickMainStars(stars.filter(star => star.truePosition), getStarSystemName)
+    .map(star => ({ star, position: star.truePosition }));
   if (systems.length < 2) return [];
 
   const spatialIndex = buildSystemSpatialIndex(systems);

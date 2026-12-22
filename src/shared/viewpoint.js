@@ -9,6 +9,7 @@
  */
 
 import * as THREE from '../vendor/three.js';
+import { cartesianToEquatorial, LIGHT_YEARS_PER_PARSEC } from './celestialFrame.js';
 import { getStarId, isSolStar } from './starUtils.js';
 
 /* ------------------------------------------------------------------ */
@@ -38,13 +39,6 @@ export function setViewpointStar(star) {
 }
 
 /**
- * @returns {Object|null} The current viewpoint star record, or null for Sol.
- */
-export function getViewpointStar() {
-  return _viewpointStar;
-}
-
-/**
  * @returns {boolean} True when the viewpoint is Sol (default).
  */
 export function isDefaultViewpoint() {
@@ -56,6 +50,11 @@ export function isDefaultViewpoint() {
  */
 export function getViewpointStarId() {
   return _viewpointStar ? getStarId(_viewpointStar) : null;
+}
+
+/** Position of the viewpoint as seen from the Sun (new vector). */
+export function getViewpointPosition() {
+  return _viewpointHelioPosition?.clone() ?? new THREE.Vector3();
 }
 
 /* ------------------------------------------------------------------ */
@@ -86,24 +85,33 @@ export function getViewpointRelativePosition(star) {
  * the current viewpoint.  Uses the same coordinate-frame orientation as
  * the heliocentric system — only the origin shifts.
  *
- * The conversion mirrors `vectorToRaDecRad` in geometryUtils.js:
- *   ra  = atan2(-z, -x)   wrapped to [0, 2π)
- *   dec = asin(y / |v|)
+ * A star at the viewpoint itself has no direction and yields (0, 0).
  *
  * @param {Object} star - Star record with `helioPosition`.
  * @returns {{ ra: number, dec: number }} Radians.
  */
 export function getApparentRaDec(star) {
   const rel = getViewpointRelativePosition(star);
-  const dist = rel.length();
-  if (dist < 1e-12) {
-    // Star is at the viewpoint — return arbitrary (0, 0)
-    return { ra: 0, dec: 0 };
-  }
-  const dec = Math.asin(THREE.MathUtils.clamp(rel.y / dist, -1, 1));
-  let ra = Math.atan2(-rel.z, -rel.x);
-  if (ra < 0) ra += 2 * Math.PI;
+  if (rel.lengthSq() < 1e-24) return { ra: 0, dec: 0 };
+  const { ra, dec } = cartesianToEquatorial(rel.x, rel.y, rel.z);
   return { ra, dec };
+}
+
+/**
+ * Apparent magnitude of a star as seen from the current viewpoint.
+ * From Sol this is the catalogue value. From anywhere else it follows from the
+ * absolute magnitude and the new distance; without an absolute magnitude the
+ * answer is unknown.
+ *
+ * @param {Object} star
+ * @returns {number|undefined}
+ */
+export function getApparentMagnitudeFromViewpoint(star) {
+  if (_viewpointHelioPosition === null) return star.apparentMagnitude;
+  if (!Number.isFinite(star.absoluteMagnitude)) return undefined;
+  const parsecs = getDistanceFromViewpoint(star) / LIGHT_YEARS_PER_PARSEC;
+  if (!(parsecs > 0)) return undefined;
+  return star.absoluteMagnitude + 5 * Math.log10(parsecs / 10);
 }
 
 /**

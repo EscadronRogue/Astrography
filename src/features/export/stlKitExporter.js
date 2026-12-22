@@ -16,7 +16,7 @@
 
 import { CSG } from '../../vendor/csg.js';
 import { downloadBlob } from './downloadUtils.js';
-import { getJsZipConstructor } from './pdfUtils.js';
+import { loadJsZip } from './vendorLibraries.js';
 import { logInfo, logWarn } from '../../shared/logger.js';
 import { validateBinarySTL } from './stlValidation.js';
 import {
@@ -321,12 +321,11 @@ export async function exportPrintableSTLKit(stars, connections, options = {}) {
   });
   assertNotAborted(options.signal);
   if (!stars || stars.length === 0) {
-    logWarn('STL kit export: no stars to export.');
     endPerformanceMeasure(timer, { skipped: true });
-    return;
+    throw new Error('There are no stars on the 3D map to export.');
   }
 
-  const JSZip = getJsZipConstructor();
+  const JSZip = await loadJsZip();
   reportExportProgress(options, 0.02, 'Preparing STL kit');
   assertNotAborted(options.signal);
 

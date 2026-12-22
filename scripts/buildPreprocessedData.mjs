@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { validateManifestFiles, validateStarBatch } from '../src/data/dataValidation.js';
 import { normalizeStarRecord } from '../src/data/loaders/loadStarData.js';
+import { dropDuplicateStars } from '../src/data/starCorrections.js';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PREPROCESSED_DATA_DIR = 'data/preprocessed';
@@ -13,6 +14,11 @@ const targetManifestPath = join(targetDir, 'manifest.json');
 
 function stableStringify(value) {
   return `${JSON.stringify(value, null, 2)}\n`;
+}
+
+/** One record per line: a third of the size of indented JSON, and still easy to diff. */
+function stringifyRecords(records) {
+  return `[\n${records.map(record => JSON.stringify(record)).join(',\n')}\n]\n`;
 }
 
 function hashText(text) {
@@ -32,17 +38,28 @@ async function main() {
   const sourceFiles = validateManifestFiles(sourceManifest, 'data/manifest.json');
   await mkdir(targetDir, { recursive: true });
 
+  const batches = await Promise.all(sourceFiles.map(async sourceFile => {
+    const sourceText = await readFile(join(root, 'data', sourceFile), 'utf8');
+    const batch = validateStarBatch(JSON.parse(sourceText), `data/${sourceFile}`);
+    return { sourceFile, sourceText, stars: batch.map(normalizeStarRecord) };
+  }));
+  // A star can be listed twice in different files.
+  const uniqueStars = new Map(dropDuplicateStars(batches.flatMap(({ stars }) => stars)).map(star => [star.starId, star]));
+
   const generatedFiles = [];
   let totalStars = 0;
 
-  for (const sourceFile of sourceFiles) {
-    const sourcePath = join(root, 'data', sourceFile);
-    const sourceText = await readFile(sourcePath, 'utf8');
-    const batch = validateStarBatch(JSON.parse(sourceText), `data/${sourceFile}`);
-    const normalized = batch.map(normalizeStarRecord);
+  for (const { sourceFile, sourceText, stars } of batches) {
+    const normalized = [];
+    stars.forEach(({ starId }) => {
+      const star = uniqueStars.get(starId);
+      if (!star) return;
+      normalized.push(star);
+      uniqueStars.delete(starId);
+    });
     const targetFile = getPreprocessedFileName(sourceFile);
     const targetPath = join(targetDir, targetFile);
-    const text = stableStringify(normalized);
+    const text = stringifyRecords(normalized);
     await mkdir(dirname(targetPath), { recursive: true });
     await writeFile(targetPath, text);
     generatedFiles.push({
@@ -56,7 +73,7 @@ async function main() {
   }
 
   const manifest = {
-    version: 1,
+    version: 2,
     generatedBy: 'scripts/buildPreprocessedData.mjs',
     sourceManifest: '../manifest.json',
     totalStars,

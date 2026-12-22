@@ -41,8 +41,8 @@ export function validateStarBatch(batch, source = 'star data') {
     }
 
     const distance = toFiniteNumber(record.distance ?? record.Distance_from_the_Sun);
-    const ra = toFiniteNumber(record.RA_in_degrees);
-    const dec = toFiniteNumber(record.DEC_in_degrees);
+    const ra = toFiniteNumber(record.RA_in_degrees ?? record.RA_in_radian);
+    const dec = toFiniteNumber(record.DEC_in_degrees ?? record.DEC_in_radian);
     const hasCartesianCoordinates =
       record.x_coordinate !== undefined ||
       record.y_coordinate !== undefined ||
@@ -66,7 +66,7 @@ export function validateStarBatch(batch, source = 'star data') {
       (hasCartesianCoordinates && (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(z))) ||
       !hasNameOrCatalogId
     ) {
-      warnInvalid(source, 'record requires finite distance, RA/DEC degrees, valid x/y/z coordinates when provided, and a name or catalog id', index);
+      warnInvalid(source, 'record requires finite distance, RA/DEC in degrees or radians, valid x/y/z coordinates when provided, and a name or catalog id', index);
       return false;
     }
 

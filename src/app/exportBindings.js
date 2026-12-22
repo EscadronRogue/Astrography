@@ -1,118 +1,89 @@
-import { exportSceneSnapshot } from '../features/export/sceneSnapshotExporter.js';
+/**
+ * @file The "Save" buttons of the maps.
+ */
+import { exportMapPicture } from '../features/export/sceneSnapshotExporter.js';
 import { exportTrueCoordinatesSTL } from '../features/export/stlExporter.js';
 import { exportPrintableSTLKit } from '../features/export/stlKitExporter.js';
-import { applyExportDependencyHealth } from '../features/export/exportDependencyHealth.js';
-import { notifyError } from '../shared/userNotifications.js';
+import { notify, notifyError } from '../shared/userNotifications.js';
 import { logError } from '../shared/logger.js';
 
-function bindSceneSnapshotExport({ documentRef, id, manager, format, filenameBase }) {
-  const button = documentRef.getElementById(id);
-  if (!button || !manager) return;
+/** Runs an export with feedback: the button is busy meanwhile, and a message says how it ended. */
+function bindExport(id, name, yieldToUI, run) {
+  const button = document.getElementById(id);
+  const label = button.textContent;
+  button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = 'Saving…';
+    try {
+      // Lets the button change its look before the work blocks the page.
+      await yieldToUI();
+      await run();
+      notify(`${name} saved`, 'Look for it in your downloads.');
+    } catch (error) {
+      logError(`${name} export failed:`, error);
+      notifyError(`${name} could not be saved`, error);
+    } finally {
+      button.disabled = false;
+      button.removeAttribute('aria-busy');
+      button.textContent = label;
+    }
+  });
+}
+
+/** The print kit takes long, so its button shows the progress and cancels it when clicked again. */
+function bindPrintKit(state) {
+  const button = document.getElementById('export-stl-kit');
+  const { textContent: label, title } = button;
+  let controller = null;
 
   button.addEventListener('click', async () => {
-    try {
-      await exportSceneSnapshot(manager, format, filenameBase);
-    } catch (error) {
-      logError(`${filenameBase} ${format.toUpperCase()} export failed:`, error);
-      notifyError(`${format.toUpperCase()} export failed`, error);
-    }
-  });
-}
-
-function bindTrueCoordinatesStlExport({ documentRef, state }) {
-  const stlBtn = documentRef.getElementById('export-stl');
-  if (!stlBtn) return;
-
-  stlBtn.addEventListener('click', () => {
-    exportTrueCoordinatesSTL(state.currentFilteredStars, state.currentConnections);
-  });
-}
-
-function bindPrintableStlKitExport({ documentRef, state, yieldToUI }) {
-  const stlKitBtn = documentRef.getElementById('export-stl-kit');
-  if (!stlKitBtn) return;
-
-  const stlKitIdleLabel = stlKitBtn.textContent || 'STL for 3D Printing';
-  let stlKitAbortController = null;
-
-  const setStlKitProgress = ({ progress = 0, label = 'Generating STL kit' } = {}) => {
-    const percent = Math.round(Math.max(0, Math.min(1, progress)) * 100);
-    if (stlKitAbortController) {
-      stlKitBtn.textContent = `Cancel STL Kit ${percent}%`;
-      stlKitBtn.setAttribute('aria-label', `Cancel STL kit export (${label} ${percent}%)`);
-      stlKitBtn.title = `${label} ${percent}%`;
+    if (controller) {
+      controller.abort();
       return;
     }
-    stlKitBtn.textContent = `${label} ${percent}%`;
-  };
-  const resetStlKitButton = () => {
-    stlKitBtn.disabled = false;
-    stlKitBtn.removeAttribute('aria-busy');
-    stlKitBtn.removeAttribute('data-exporting');
-    stlKitBtn.removeAttribute('aria-label');
-    stlKitBtn.removeAttribute('title');
-    stlKitBtn.textContent = stlKitIdleLabel;
-  };
-
-  stlKitBtn.addEventListener('click', async () => {
-    if (stlKitAbortController) {
-      stlKitAbortController.abort();
-      setStlKitProgress({ progress: 0, label: 'Cancelling STL kit' });
-      return;
-    }
-
-    const controller = new AbortController();
-    stlKitAbortController = controller;
-    stlKitBtn.disabled = false;
-    stlKitBtn.setAttribute('aria-busy', 'true');
-    stlKitBtn.setAttribute('data-exporting', 'true');
-    setStlKitProgress({ progress: 0, label: 'Generating STL kit' });
-    await yieldToUI?.();
-
+    controller = new AbortController();
+    button.setAttribute('aria-busy', 'true');
+    const showProgress = ({ progress = 0, label: step = '' } = {}) => {
+      button.textContent = `Cancel (${Math.round(Math.min(1, Math.max(0, progress)) * 100)} %)`;
+      button.title = step;
+    };
+    showProgress();
     try {
       await exportPrintableSTLKit(state.currentFilteredStars, state.currentConnections, {
         allStars: state.cachedStars,
-        onProgress: setStlKitProgress,
-        signal: stlKitAbortController.signal
+        onProgress: showProgress,
+        signal: controller.signal
       });
+      notify('3D print kit saved', 'Look for the ZIP file in your downloads.');
     } catch (error) {
       if (error?.name === 'AbortError') {
-        setStlKitProgress({ progress: 0, label: 'STL kit cancelled' });
-        await yieldToUI?.();
-        return;
+        notify('3D print kit cancelled');
+      } else {
+        logError('STL kit export failed:', error);
+        notifyError('The 3D print kit could not be saved', error);
       }
-      logError('STL kit export failed:', error);
-      notifyError('STL kit export failed', error);
     } finally {
-      if (stlKitAbortController === controller) {
-        stlKitAbortController = null;
-        resetStlKitButton();
-      }
+      controller = null;
+      button.removeAttribute('aria-busy');
+      button.textContent = label;
+      button.title = title;
     }
   });
 }
 
-export function setupExportBindings({
-  documentRef = globalThis.document,
-  state,
-  maps,
-  yieldToUI
-}) {
-  applyExportDependencyHealth(documentRef);
-
+export function setupExportBindings({ state, maps, yieldToUI }) {
   [
-    ['export-true-png', maps.trueCoordinatesMap, 'png', 'true_coordinates_map'],
-    ['export-true-pdf', maps.trueCoordinatesMap, 'pdf', 'true_coordinates_map'],
-    ['export-uv-png', maps.uvMap, 'png', 'uv_map'],
-    ['export-uv-pdf', maps.uvMap, 'pdf', 'uv_map'],
-    ['export-globe-png', maps.globeMap, 'png', 'globe_map'],
-    ['export-globe-pdf', maps.globeMap, 'pdf', 'globe_map']
-  ].forEach(([id, manager, format, filenameBase]) => {
-    bindSceneSnapshotExport({ documentRef, id, manager, format, filenameBase });
+    ['export-true', maps.trueCoordinatesMap, 'astrography_3d_map'],
+    ['export-uv', maps.uvMap, 'astrography_sky_map'],
+    ['export-globe', maps.globeMap, 'astrography_globe']
+  ].forEach(([id, map, fileName]) => {
+    bindExport(`${id}-png`, 'PNG image', yieldToUI, () => exportMapPicture(map, 'png', fileName));
+    bindExport(`${id}-pdf`, 'PDF', yieldToUI, () => exportMapPicture(map, 'pdf', fileName));
   });
-
-  bindTrueCoordinatesStlExport({ documentRef, state });
-  bindPrintableStlKitExport({ documentRef, state, yieldToUI });
-
-  return {};
+  bindExport('export-stl', 'STL model', yieldToUI, () => (
+    exportTrueCoordinatesSTL(state.currentFilteredStars, state.currentConnections)
+  ));
+  bindPrintKit(state);
 }

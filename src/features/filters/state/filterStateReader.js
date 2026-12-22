@@ -1,105 +1,86 @@
+/**
+ * @file Reads the settings from the sidebar form.
+ */
 import { STELLAR_CLASSES } from '../../../shared/constants.js';
 
+/** Reads the form. Fields that are missing or switched off fall back to the given value. */
+export function readFilterState(form) {
+  const data = form instanceof FormData ? form : new FormData(form);
 
-function readNumericValue(formData, name, fallback, parser = Number.parseFloat) {
-  const rawValue = formData.get(name);
-  if (rawValue === null || rawValue === '') return fallback;
-  const parsedValue = parser(rawValue);
-  return Number.isFinite(parsedValue) ? parsedValue : fallback;
-}
-
-function readCheckboxValue(formData, name) {
-  return formData.get(name) !== null;
-}
-
-function normalizeDistanceRange(minDistance, maxDistance) {
-  const safeMin = Number.isFinite(minDistance) ? minDistance : 0;
-  const safeMax = Number.isFinite(maxDistance) ? maxDistance : 20;
-  return safeMin <= safeMax
-    ? { minDistance: safeMin, maxDistance: safeMax }
-    : { minDistance: safeMax, maxDistance: safeMin };
-}
-
-function readClassScaleMap(formData, suffix) {
-  return [...STELLAR_CLASSES, 'Other'].reduce((accumulator, stellarClass) => {
-    accumulator[stellarClass] = readNumericValue(
-      formData,
-      `class-${stellarClass}-${suffix}`,
-      1
-    );
-    return accumulator;
-  }, {});
-}
-
-export function computeAdaptiveGridSize(sliderValue) {
-  if (sliderValue >= 0) {
-    return 2 + sliderValue;
-  }
-  return 2 / (Math.abs(sliderValue) + 1);
-}
-
-export function readFilterState(filterForm) {
-  const formData = filterForm instanceof FormData
-    ? filterForm
-    : new FormData(filterForm);
-  const selectedDustClouds = formData.getAll('dust-clouds');
-  const dustCloudModeValue = formData.get('dust-cloud-mode');
-  const dustCloudMode = dustCloudModeValue === 'lines'
-    ? 'lines'
-    : 'density';
-  const { minDistance, maxDistance } = normalizeDistanceRange(
-    readNumericValue(formData, 'min-distance', 0),
-    readNumericValue(formData, 'max-distance', 20)
+  const number = (name, fallback) => {
+    const value = Number.parseFloat(data.get(name));
+    return Number.isFinite(value) ? value : fallback;
+  };
+  const percent = (name, fallback) => Math.min(100, Math.max(0, number(name, fallback))) / 100;
+  const isOn = name => data.has(name);
+  // Not `:not(:checked)`: that would also match a partly checked class, see "indeterminate".
+  const getUnchecked = name => Array.from(form.querySelectorAll?.(`input[name="${name}"]`) ?? [])
+    .filter(input => !input.checked)
+    .map(input => input.value);
+  const byClass = suffix => Object.fromEntries(
+    [...STELLAR_CLASSES, 'Other'].map(stellarClass => [stellarClass, number(`class-${stellarClass}-${suffix}`, undefined)])
   );
+  const distances = [number('min-distance', 0), number('max-distance', 20)].sort((left, right) => left - right);
 
   return {
-    size: formData.get('size'),
-    color: formData.get('color'),
-    opacity: formData.get('opacity'),
-    starsShown: formData.get('stars-shown'),
-    connections: readNumericValue(formData, 'connections', 7),
-    connectionMode: formData.get('connection-mode') || 'distance',
-    connectionKNearest: readNumericValue(formData, 'connection-k-nearest', 3, Number.parseInt),
-    showConstellationBoundaries: readCheckboxValue(formData, 'show-constellation-boundaries'),
-    showConstellationNames: readCheckboxValue(formData, 'show-constellation-names'),
-    showConstellationOverlay: readCheckboxValue(formData, 'show-constellation-overlay'),
-    globeOpaqueSurface: readCheckboxValue(formData, 'globe-opaque-surface'),
-    enableConnections: readCheckboxValue(formData, 'enable-connections'),
-    enableIsolationFilter: readCheckboxValue(formData, 'enable-isolation-filter'),
-    enableDensityFilter: readCheckboxValue(formData, 'enable-density-filter'),
-    isolation: readNumericValue(formData, 'isolation', 5),
-    isolationTolerance: readNumericValue(formData, 'isolation-tolerance', 0, Number.parseInt),
-    density: readNumericValue(formData, 'density', 10),
-    densityTopPercent: readNumericValue(formData, 'density-top-percent', 10),
-    densityBottomPercent: readNumericValue(formData, 'density-bottom-percent', 10),
-    densityTolerance: readNumericValue(formData, 'density-tolerance', 0, Number.parseInt),
-    minDistance,
-    maxDistance,
-    showDistanceInLabels: readCheckboxValue(formData, 'show-distance-in-labels'),
-    isolationGridSize: readNumericValue(formData, 'isolation-grid-size', 1),
-    densityGridSize: readNumericValue(formData, 'density-grid-size', 1),
-    densityOpacity: readNumericValue(formData, 'density-opacity', 100) / 100,
-    cloudOpacity: readNumericValue(formData, 'cloud-opacity', 100) / 100,
-    cloudDensityRadius: readNumericValue(formData, 'cloud-density-radius', 5),
-    cloudDensityOpacity: readNumericValue(formData, 'cloud-density-opacity', 100) / 100,
-    starOpacity: readNumericValue(formData, 'star-opacity', 100) / 100,
-    starNameOpacity: readNumericValue(formData, 'star-name-opacity', 100) / 100,
-    connectionOpacity: readNumericValue(formData, 'connection-opacity', 50) / 100,
-    connectionWidth: readNumericValue(formData, 'connection-width', 5),
-    connectionFade: readNumericValue(formData, 'connection-fade', 1),
-    connectionLabelSize: readNumericValue(formData, 'connection-label-size', 1),
-    constellationLineOpacity: readNumericValue(formData, 'constellation-line-opacity', 40) / 100,
-    constellationLineWidth: readNumericValue(formData, 'constellation-line-width', 1),
-    constellationNameOpacity: readNumericValue(formData, 'constellation-name-opacity', 80) / 100,
-    planeOpacity: readNumericValue(formData, 'plane-opacity', 50) / 100,
-    selectedDustClouds,
-    dustCloudMode,
-    showClouds: dustCloudMode === 'lines' && selectedDustClouds.length > 0,
-    showCloudDensity: dustCloudMode !== 'lines' && selectedDustClouds.length > 0,
-    showGalacticPlane: readCheckboxValue(formData, 'show-galactic-plane'),
-    showEclipticPlane: readCheckboxValue(formData, 'show-ecliptic-plane'),
-    showCelestialEquator: readCheckboxValue(formData, 'show-celestial-equator'),
-    stellarClassStarSizes: readClassScaleMap(formData, 'star-size'),
-    stellarClassLabelSizes: readClassScaleMap(formData, 'label-size')
+    minDistance: distances[0],
+    maxDistance: distances[1],
+    showGrid: isOn('show-grid'),
+    showLegend: isOn('show-legend'),
+    globeOpaqueSurface: isOn('globe-opaque-surface'),
+
+    starsShown: data.get('stars-shown') ?? 'all',
+    hiddenStarClasses: getUnchecked('stellar-class-show-star'),
+    hiddenNameClasses: getUnchecked('stellar-class-show-name'),
+    size: data.get('size') ?? 'stellar-class',
+    color: data.get('color') ?? 'stellar-class',
+    opacity: data.get('opacity') ?? 'absolute-magnitude',
+    starOpacity: percent('star-opacity', 100),
+    starNameOpacity: percent('star-name-opacity', 100),
+    showDistanceInLabels: isOn('show-distance-in-labels'),
+    stellarClassStarSizes: byClass('star-size'),
+    stellarClassLabelSizes: byClass('label-size'),
+
+    enableConnections: isOn('enable-connections'),
+    connectionMode: data.get('connection-mode') ?? 'distance',
+    connections: number('connections', 7),
+    connectionKNearest: Math.round(number('connection-k-nearest', 3)),
+    connectionOpacity: percent('connection-opacity', 60),
+    connectionWidth: number('connection-width', 2.5),
+    connectionSoftness: percent('connection-softness', 20),
+    showConnectionDistances: isOn('show-connection-distances'),
+    connectionLabelSize: number('connection-label-size', 1),
+
+    enableDensityFilter: isOn('enable-density-filter'),
+    density: number('density', 10),
+    densityTopPercent: number('density-top-percent', 10),
+    densityBottomPercent: number('density-bottom-percent', 10),
+    densityTolerance: Math.round(number('density-tolerance', 0)),
+    densityCellSize: number('density-cell-size', 3),
+    densityOpacity: percent('density-opacity', 100),
+
+    enableIsolationFilter: isOn('enable-isolation-filter'),
+    isolation: number('isolation', 5),
+    isolationTolerance: Math.round(number('isolation-tolerance', 0)),
+    isolationCellSize: number('isolation-cell-size', 3),
+    isolationOpacity: percent('isolation-opacity', 100),
+
+    selectedDustClouds: data.getAll('dust-clouds'),
+    dustCloudMode: data.get('dust-cloud-mode') ?? 'density',
+    cloudDensityRadius: number('cloud-density-radius', 5),
+    cloudDensityOpacity: percent('cloud-density-opacity', 100),
+    cloudOpacity: percent('cloud-opacity', 100),
+
+    showConstellationBoundaries: isOn('show-constellation-boundaries'),
+    showConstellationNames: isOn('show-constellation-names'),
+    showConstellationOverlay: isOn('show-constellation-overlay'),
+    constellationLineOpacity: percent('constellation-line-opacity', 40),
+    constellationLineWidth: number('constellation-line-width', 1),
+    constellationNameOpacity: percent('constellation-name-opacity', 80),
+
+    showGalacticPlane: isOn('show-galactic-plane'),
+    showEclipticPlane: isOn('show-ecliptic-plane'),
+    showCelestialEquator: isOn('show-celestial-equator'),
+    planeOpacity: percent('plane-opacity', 50)
   };
 }

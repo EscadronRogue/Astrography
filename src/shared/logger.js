@@ -12,10 +12,6 @@ function callConsole(method, args) {
   logger[method](...args);
 }
 
-export function logDebug(...args) {
-  if (DEBUG_LOGGING_ENABLED) callConsole('debug', args);
-}
-
 export function logInfo(...args) {
   if (DEBUG_LOGGING_ENABLED) callConsole('info', args);
 }

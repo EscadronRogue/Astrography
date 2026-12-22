@@ -13,10 +13,9 @@ export function serializeStarForWorker(star) {
     starId: star.starId,
     Common_name_of_the_star: star.Common_name_of_the_star,
     Common_name_of_the_star_system: star.Common_name_of_the_star_system,
-    Stellar_class: star.Stellar_class,
     stellarClass: star.stellarClass,
+    sourceType: star.sourceType,
     absoluteMagnitude: star.absoluteMagnitude,
-    Absolute_magnitude: star.Absolute_magnitude,
     distance: star.distance,
     truePosition: cloneVectorLike(star.truePosition)
   };

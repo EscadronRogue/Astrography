@@ -4,13 +4,22 @@ import { requestRenderIfAvailable } from '../../shared/renderScheduler.js';
 const KEYBOARD_ROTATION_STEP = 0.08;
 const KEYBOARD_PAN_STEP = 32;
 const KEYBOARD_ZOOM_FACTOR = 0.88;
+/** Zoom per wheel pixel. One notch of a common mouse wheel is about 100 pixels. */
+const WHEEL_ZOOM_RATE = 0.0012;
+const WHEEL_LINE_HEIGHT = 16;
+
+/** Wheel movement in pixels, limited so that fast wheels do not jump. */
+function getWheelDelta(event) {
+  const pixels = event.deltaMode === 1 ? event.deltaY * WHEEL_LINE_HEIGHT : event.deltaY;
+  return THREE.MathUtils.clamp(pixels, -240, 240);
+}
 
 class BaseCameraControls {
   constructor(camera, domElement, options = {}) {
     this.camera = camera;
     this.domElement = domElement;
-    this.zoomSpeed = options.zoomSpeed ?? 0.1;
-    this.pinchZoomSpeed = options.pinchZoomSpeed ?? 0.005;
+    /** Set once the user has moved the camera, so automatic framing leaves it alone. */
+    this.hasUserMoved = false;
     this.activePointers = new Map();
     this.pinchDistance = null;
     this.previousPointerPosition = { x: 0, y: 0 };
@@ -36,6 +45,7 @@ class BaseCameraControls {
   }
 
   onPointerDown(event) {
+    this.domElement.focus?.({ preventScroll: true });
     this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY, pointerType: event.pointerType });
     this._setDragFlag(this.activePointers.size === 1);
     this.previousPointerPosition.x = event.clientX;
@@ -55,6 +65,33 @@ class BaseCameraControls {
       this.pinchDistance = null;
     }
     this.domElement.releasePointerCapture?.(event.pointerId);
+  }
+
+  /** Midpoint of all pressed pointers, in page pixels. */
+  getPointerCenter() {
+    const pointers = Array.from(this.activePointers.values());
+    return {
+      x: pointers.reduce((sum, pointer) => sum + pointer.x, 0) / pointers.length,
+      y: pointers.reduce((sum, pointer) => sum + pointer.y, 0) / pointers.length
+    };
+  }
+
+  /**
+   * The page scrolls over a map until the map is in use (clicked or focused);
+   * holding Ctrl always zooms, which is also what a trackpad pinch sends.
+   */
+  shouldZoomOnWheel(event) {
+    return event.ctrlKey || event.metaKey || document.activeElement === this.domElement ||
+      Boolean(this.domElement.closest(':fullscreen, .is-maximized'));
+  }
+
+  onWheel(event) {
+    if (!this.shouldZoomOnWheel(event)) {
+      this.domElement.dispatchEvent(new CustomEvent('map-wheel-ignored', { bubbles: true }));
+      return;
+    }
+    event.preventDefault();
+    this.zoomAt(Math.exp(getWheelDelta(event) * WHEEL_ZOOM_RATE), event.clientX, event.clientY);
   }
 
   getPinchDistance() {
@@ -92,7 +129,22 @@ export class ThreeDControls extends BaseCameraControls {
     this.isRotating = false;
   }
 
+  /** Places the camera at an offset from its target. */
+  setView(offset, { byUser = false } = {}) {
+    offset.setLength(THREE.MathUtils.clamp(offset.length(), this.minDistance, this.maxDistance));
+    this.camera.position.copy(this.target).add(offset);
+    this.camera.lookAt(this.target);
+    this.hasUserMoved = byUser;
+    this.requestRender();
+  }
+
+  /** Factors above 1 move the camera away. */
+  zoomAt(factor) {
+    this.zoomByFactor(factor);
+  }
+
   rotateBy(deltaTheta, deltaPhi) {
+    this.hasUserMoved = true;
     const offset = this.camera.position.clone().sub(this.target);
     const spherical = new THREE.Spherical().setFromVector3(offset);
     spherical.theta += deltaTheta;
@@ -104,6 +156,7 @@ export class ThreeDControls extends BaseCameraControls {
   }
 
   zoomByFactor(factor) {
+    this.hasUserMoved = true;
     const offset = this.camera.position.clone().sub(this.target);
     const distance = offset.length();
     const next = THREE.MathUtils.clamp(distance * factor, this.minDistance, this.maxDistance);
@@ -144,11 +197,7 @@ export class ThreeDControls extends BaseCameraControls {
     if (this.activePointers.size >= 2) {
       const nextPinchDistance = this.getPinchDistance();
       if (this.pinchDistance != null && nextPinchDistance != null) {
-        const delta = nextPinchDistance - this.pinchDistance;
-        if (Math.abs(delta) > 0) {
-          const factor = 1 - delta * this.pinchZoomSpeed;
-          this.zoomByFactor(factor);
-        }
+        this.zoomByFactor(this.pinchDistance / Math.max(1, nextPinchDistance));
       }
       this.pinchDistance = nextPinchDistance;
       return;
@@ -160,40 +209,93 @@ export class ThreeDControls extends BaseCameraControls {
     this.previousPointerPosition.x = event.clientX;
     this.previousPointerPosition.y = event.clientY;
 
-    const speed = event.pointerType === 'touch' ? this.touchRotationSpeed : this.rotationSpeed;
+    const speed = (event.pointerType === 'touch' ? this.touchRotationSpeed : this.rotationSpeed) * this.getZoomedSpeed();
     this.rotateBy(-deltaX * speed, -deltaY * speed);
   }
 
-  onWheel(event) {
-    event.preventDefault();
-    this.zoomByFactor(1 + Math.sign(event.deltaY) * this.zoomSpeed);
+  /** Close to the globe's surface the same drag has to turn the camera less. */
+  getZoomedSpeed() {
+    if (this.minDistance <= 100) return 1;
+    const altitude = this.camera.position.distanceTo(this.target) - 100;
+    return THREE.MathUtils.clamp(altitude / 120, 0.12, 1);
   }
 }
 
 export class TwoDControls extends BaseCameraControls {
   constructor(camera, domElement, options = {}) {
-    super(camera, domElement, {
-      ...options,
-      zoomSpeed: options.zoomSpeed ?? 0.001,
-      pinchZoomSpeed: options.pinchZoomSpeed ?? 0.0035
-    });
-    this.panSpeed = options.panSpeed ?? 1;
-    this.touchPanSpeed = options.touchPanSpeed ?? this.panSpeed * 0.65;
+    super(camera, domElement, options);
     this.minZoom = options.minZoom ?? 0.25;
     this.maxZoom = options.maxZoom ?? 20;
+    /** Size of the map around the origin, in scene units. The view never leaves it. */
+    this.bounds = options.bounds ?? null;
+    this.onZoom = options.onZoom ?? (() => {});
     this.isPanning = false;
   }
 
-  panBy(deltaX, deltaY) {
-    this.camera.position.x += deltaX / this.camera.zoom;
-    this.camera.position.y += deltaY / this.camera.zoom;
+  /** Scene units covered by one screen pixel. */
+  getUnitsPerPixel() {
+    const height = this.domElement.clientHeight || 1;
+    return (this.camera.top - this.camera.bottom) / this.camera.zoom / height;
+  }
+
+  /** Scene position under a point of the page. */
+  getPositionAt(clientX, clientY) {
+    const rect = this.domElement.getBoundingClientRect();
+    const unitsPerPixel = this.getUnitsPerPixel();
+    return {
+      x: this.camera.position.x + (clientX - rect.left - rect.width / 2) * unitsPerPixel,
+      y: this.camera.position.y - (clientY - rect.top - rect.height / 2) * unitsPerPixel
+    };
+  }
+
+  keepInBounds() {
+    if (!this.bounds) return;
+    const limit = (size, view) => Math.max(0, (size - view) / 2);
+    const viewWidth = (this.camera.right - this.camera.left) / this.camera.zoom;
+    const viewHeight = (this.camera.top - this.camera.bottom) / this.camera.zoom;
+    const limitX = limit(this.bounds.width * 1.04, viewWidth);
+    const limitY = limit(this.bounds.height * 1.04, viewHeight);
+    this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, -limitX, limitX);
+    this.camera.position.y = THREE.MathUtils.clamp(this.camera.position.y, -limitY, limitY);
+  }
+
+  setView(x, y, zoom, { byUser = false } = {}) {
+    this.camera.zoom = THREE.MathUtils.clamp(zoom, this.minZoom, this.maxZoom);
+    this.camera.position.x = x;
+    this.camera.position.y = y;
+    this.camera.updateProjectionMatrix();
+    this.keepInBounds();
+    this.hasUserMoved = byUser;
+    this.onZoom();
     this.requestRender();
   }
 
-  zoomByFactor(factor) {
-    this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom * factor, this.minZoom, this.maxZoom);
-    this.camera.updateProjectionMatrix();
+  /** Moves the view by screen pixels. */
+  panBy(deltaX, deltaY) {
+    const unitsPerPixel = this.getUnitsPerPixel();
+    this.camera.position.x += deltaX * unitsPerPixel;
+    this.camera.position.y += deltaY * unitsPerPixel;
+    this.hasUserMoved = true;
+    this.keepInBounds();
     this.requestRender();
+  }
+
+  /** Factors above 1 zoom in, keeping the middle of the view in place. */
+  zoomByFactor(factor) {
+    this.setView(this.camera.position.x, this.camera.position.y, this.camera.zoom * factor, { byUser: true });
+  }
+
+  /** Factors above 1 zoom out, keeping the point under the cursor in place. */
+  zoomAt(factor, clientX, clientY) {
+    const before = this.getPositionAt(clientX, clientY);
+    this.camera.zoom = THREE.MathUtils.clamp(this.camera.zoom / factor, this.minZoom, this.maxZoom);
+    const after = this.getPositionAt(clientX, clientY);
+    this.setView(
+      this.camera.position.x + before.x - after.x,
+      this.camera.position.y + before.y - after.y,
+      this.camera.zoom,
+      { byUser: true }
+    );
   }
 
   _setDragFlag(value) {
@@ -222,29 +324,20 @@ export class TwoDControls extends BaseCameraControls {
 
   onPointerMove(event) {
     if (!this.activePointers.has(event.pointerId)) return;
+    const previousCenter = this.getPointerCenter();
     this.activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY, pointerType: event.pointerType });
+    const center = this.getPointerCenter();
 
     if (this.activePointers.size >= 2) {
       const nextPinchDistance = this.getPinchDistance();
       if (this.pinchDistance != null && nextPinchDistance != null) {
-        const delta = nextPinchDistance - this.pinchDistance;
-        this.zoomByFactor(1 + delta * this.pinchZoomSpeed);
+        this.zoomAt(this.pinchDistance / Math.max(1, nextPinchDistance), center.x, center.y);
       }
       this.pinchDistance = nextPinchDistance;
+    } else if (!this.isPanning) {
       return;
     }
 
-    if (!this.isPanning) return;
-    const dx = event.clientX - this.previousPointerPosition.x;
-    const dy = event.clientY - this.previousPointerPosition.y;
-    this.previousPointerPosition.x = event.clientX;
-    this.previousPointerPosition.y = event.clientY;
-    const speed = event.pointerType === 'touch' ? this.touchPanSpeed : this.panSpeed;
-    this.panBy(-dx * speed, dy * speed);
-  }
-
-  onWheel(event) {
-    event.preventDefault();
-    this.zoomByFactor(1 - event.deltaY * this.zoomSpeed);
+    this.panBy(previousCenter.x - center.x, center.y - previousCenter.y);
   }
 }

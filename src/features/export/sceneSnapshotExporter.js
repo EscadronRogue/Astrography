@@ -1,87 +1,61 @@
+/**
+ * @file Saves what a map shows as a high-resolution PNG or PDF.
+ */
 import * as THREE from '../../vendor/three.js';
-import { canvasToPngDataUrl, downloadCanvasAsPng } from './downloadUtils.js';
-import { getJsPdfConstructor } from './pdfUtils.js';
-import { configureExportRenderer } from './rendererExportSettings.js';
-import { assertWebGLAvailable } from '../../shared/webglSupport.js';
-import { collectSceneSnapshotModel } from './exportSceneModel.js';
+import { blobToDataUrl, canvasToBlob, downloadBlob, downloadCanvasAsPng } from './downloadUtils.js';
+import { getSnapshotSize, getTiles } from './exportSizing.js';
+import { loadJsPdf } from './vendorLibraries.js';
 
-function cloneCameraForSnapshot(manager, width, height) {
-  const sourceCamera = manager.camera;
-  const camera = sourceCamera.clone();
-  const aspect = width / height;
+/** Width of a PDF page, the long side of an A4 sheet. */
+const PDF_WIDTH_MM = 297;
+const PDF_IMAGE_QUALITY = 0.95;
 
-  if (camera.isPerspectiveCamera) {
-    camera.aspect = aspect;
-    camera.updateProjectionMatrix();
-    return camera;
-  }
+/** Draws the map with its names, legend and selection ring onto a new canvas. */
+export function renderSnapshot(map) {
+  const size = getSnapshotSize(map.size, { isTouchDevice: globalThis.matchMedia?.('(pointer: coarse)').matches });
+  const canvas = document.createElement('canvas');
+  canvas.width = size.width;
+  canvas.height = size.height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('The picture is too large for this device.');
 
-  if (camera.isOrthographicCamera) {
-    const viewHeight = camera.top - camera.bottom;
-    const centerX = (camera.left + camera.right) / 2;
-    const centerY = (camera.top + camera.bottom) / 2;
-    const viewWidth = viewHeight * aspect;
-    camera.left = centerX - viewWidth / 2;
-    camera.right = centerX + viewWidth / 2;
-    camera.top = centerY + viewHeight / 2;
-    camera.bottom = centerY - viewHeight / 2;
-    camera.updateProjectionMatrix();
-  }
-
-  return camera;
-}
-
-function renderSnapshotCanvas(sceneModel) {
-  const manager = sceneModel.source;
-  const width = sceneModel.width;
-  const height = sceneModel.height;
-  assertWebGLAvailable();
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
-  renderer.setPixelRatio(1);
-  configureExportRenderer(renderer, manager.renderer);
-  renderer.setSize(width, height, false);
-
-  const camera = cloneCameraForSnapshot(manager, width, height);
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
   try {
-    manager.labelManager?.render?.(camera);
-    renderer.render(manager.scene, camera);
-    return { canvas: renderer.domElement, width, height, dispose: () => renderer.dispose() };
-  } catch (error) {
-    renderer.dispose();
-    throw error;
+    renderer.setClearColor(map.renderer.getClearColor(new THREE.Color()), 1);
+    renderer.outputEncoding = map.renderer.outputEncoding;
+    const camera = map.camera.clone();
+    getTiles(size).forEach(({ x, y, width, height }) => {
+      // Sizes given in screen pixels, such as line widths, grow along with the picture.
+      // The small extra keeps rounding from cutting off the last pixel.
+      renderer.setDrawingBufferSize((width + 0.01) / size.scale, (height + 0.01) / size.scale, size.scale);
+      camera.setViewOffset(size.width, size.height, x, y, width, height);
+      renderer.render(map.scene, camera);
+      context.drawImage(renderer.domElement, x, y);
+    });
+    map.drawOverlay(context, map.camera, map.size.width, map.size.height, size.scale, { isExport: true });
+    return canvas;
   } finally {
-    manager.labelManager?.render?.(manager.camera);
+    renderer.dispose();
+    renderer.forceContextLoss();
+    // The next frame on screen has to place the names for the screen again.
+    map.requestRender();
   }
 }
 
-export async function exportSceneSnapshot(manager, format, filenameBase) {
-  const sceneModel = collectSceneSnapshotModel(manager, {
-    formats: ['png', 'pdf'],
-    filenameBase
-  });
-  const snapshot = renderSnapshotCanvas(sceneModel);
-  const filename = sceneModel.metadata.filename;
-
-  if (format === 'pdf') {
-    try {
-      const JsPDF = getJsPdfConstructor();
-      const pdf = new JsPDF({
-        orientation: snapshot.width >= snapshot.height ? 'landscape' : 'portrait',
-        unit: 'px',
-        format: [snapshot.width, snapshot.height]
-      });
-      const imgData = await canvasToPngDataUrl(snapshot.canvas);
-      pdf.addImage(imgData, 'PNG', 0, 0, snapshot.width, snapshot.height);
-      pdf.save(`${filename}.pdf`);
-    } finally {
-      snapshot.dispose();
-    }
+export async function exportMapPicture(map, format, fileName) {
+  const canvas = renderSnapshot(map);
+  if (format === 'png') {
+    await downloadCanvasAsPng(canvas, `${fileName}.png`);
     return;
   }
-
-  try {
-    await downloadCanvasAsPng(snapshot.canvas, `${filename}.png`);
-  } finally {
-    snapshot.dispose();
-  }
+  const JsPdf = await loadJsPdf();
+  const pageHeight = PDF_WIDTH_MM * canvas.height / canvas.width;
+  const pdf = new JsPdf({
+    orientation: pageHeight <= PDF_WIDTH_MM ? 'landscape' : 'portrait',
+    unit: 'mm',
+    format: [PDF_WIDTH_MM, pageHeight]
+  });
+  const image = await blobToDataUrl(await canvasToBlob(canvas, 'image/jpeg', PDF_IMAGE_QUALITY));
+  pdf.addImage(image, 'JPEG', 0, 0, PDF_WIDTH_MM, pageHeight);
+  downloadBlob(pdf.output('blob'), `${fileName}.pdf`);
 }

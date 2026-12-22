@@ -25,7 +25,7 @@ export function createRenderRequester(mapManagers) {
       renderRequested = false;
       for (let i = 0; i < mapManagers.length; i++) {
         const manager = mapManagers[i];
-        if (!manager.canvas.isConnected) continue;
+        if (!manager.isVisible) continue;
         if (manager.renderDirty === false) continue;
         manager.renderDirty = false;
         manager.render();

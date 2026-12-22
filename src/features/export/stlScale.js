@@ -1,4 +1,4 @@
-import { getPrimaryClass } from '../../shared/stellarClassUtils.js';
+import { getAppearanceClass } from '../../shared/stellarClassUtils.js';
 
 export const STL_MM_PER_LY = 5;
 export const STL_STANDARD_STAR_DIAMETER_MM = 16;
@@ -22,7 +22,7 @@ export const STL_CLASS_SIZE_MULTIPLIER = Object.freeze({
 });
 
 export function getSTLStarRadius(star) {
-  const cls = getPrimaryClass(star);
+  const cls = getAppearanceClass(star);
   const multiplier = STL_CLASS_SIZE_MULTIPLIER[cls] ?? STL_CLASS_SIZE_MULTIPLIER.Other;
   return STL_STANDARD_STAR_RADIUS_MM * multiplier;
 }

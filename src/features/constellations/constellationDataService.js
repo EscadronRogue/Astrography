@@ -109,3 +109,13 @@ export function getConstellationBoundaries() {
 export function getConstellationFullNames() {
   return fullNameData || {};
 }
+
+/** Loads everything about the constellations. Resolves to false if a part of it is missing. */
+export async function loadConstellationData() {
+  const [boundaries, centers, names] = await Promise.all([
+    loadConstellationBoundaries(),
+    loadConstellationCenters(),
+    loadConstellationFullNames()
+  ]);
+  return boundaries.length > 0 && centers.length > 0 && Object.keys(names).length > 0;
+}

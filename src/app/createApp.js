@@ -1,299 +1,192 @@
 /**
- * @file Application bootstrap — wires services, loads data, and starts the app.
- * Kept deliberately thin: state lives in appStateFactory, globe surface in globeSurface,
- * and star preprocessing in starPreprocessor.
+ * @file Starts the app: loads the stars, creates the maps and connects them to the settings.
  */
-import { state, getCachedStars, setCachedStars } from './appStateFactory.js';
-import { setupFilterUI } from '../features/filters/pipeline/index.js';
-import { loadStarData } from '../data/loaders/loadStarData.js';
-import { MapManager } from './mapManager.js';
-import { UVMapManager } from './uvMapManager.js';
-import { createRenderRequester } from './renderFrame.js';
-import { createLoadingProgress } from './loadingProgress.js';
-import { setupMapProjectionToggles } from './projectionVisibility.js';
-import { debounce, createGlobeGrid } from './mapDecorations.js';
-import { maybeSavePresets, savePresets, loadPresets, clearSavedPresets } from './presets.js';
-import { getStarTruePosition as getSharedStarTruePosition, getStarGlobePosition } from '../shared/starUtils.js';
-import { buildAndApplyFilters as runFilterPipeline } from '../features/filters/pipeline/filterPipeline.js';
-import { initStarInteractions, setupStarInteractionToggle, updateSelectedStarHighlight } from '../render/interactions/starInteractions.js';
-import { setTooltipContext, invalidateTooltipCache } from '../render/interactions/tooltips.js';
-import { setRenderRequester, requestRenderIfAvailable } from '../shared/renderScheduler.js';
-import { notifyError } from '../shared/userNotifications.js';
-import { logError } from '../shared/logger.js';
-import { applyGlobeSurface } from './globeSurface.js';
+import { state } from './appStateFactory.js';
 import { setupExportBindings } from './exportBindings.js';
-import { preprocessStarData, reprojectAllStars } from './starPreprocessor.js';
-import { clearConnectionPositionCache } from '../features/connections/connectionPairs.js';
-import { setViewpointStar, isDefaultViewpoint } from '../shared/viewpoint.js';
-import { clearRadToSphereCache } from '../shared/geometryUtils.js';
+import { hideProgress, setProgress, showStartError } from './loadingProgress.js';
+import { MapManager } from './mapManager.js';
+import { loadPresets, savePresets } from './presets.js';
+import { setupMapToggles } from './projectionVisibility.js';
+import { createRenderRequester } from './renderFrame.js';
+import { revealStar } from './revealStar.js';
+import { projectStars } from './starPreprocessor.js';
+import { UVMapManager } from './uvMapManager.js';
+import { updateViewpointControls } from './viewpointControls.js';
+import { loadStarData } from '../data/loaders/loadStarData.js';
+import { loadConstellationData } from '../features/constellations/constellationDataService.js';
+import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipeline.js';
+import { formatDistance } from '../features/filters/logic/starVisibility.js';
+import { initStarInteractions, selectStar, setupSelectionControls } from '../render/interactions/starInteractions.js';
+import { setTooltipActions } from '../render/interactions/tooltips.js';
+import { CONSTELLATION_FONT, LABEL_FONT } from '../render/layers/labelLayer.js';
+import { logError } from '../shared/logger.js';
 import { endPerformanceMeasure, startPerformanceMeasure } from '../shared/performanceMetrics.js';
+import { scheduleAfterPaint, setRenderRequester } from '../shared/renderScheduler.js';
+import { getStarSystemName } from '../shared/starUtils.js';
+import { notify, notifyError } from '../shared/userNotifications.js';
+import { setViewpointStar } from '../shared/viewpoint.js';
+import { setupMapTools } from '../ui/mapTools.js';
+import { buildSidebar } from '../ui/sidebar/buildSidebar.js';
+import { setupStarSearch } from '../ui/starSearch.js';
 
-// ---------------------------------------------------------------------------
-// Map managers and render coordination
-// ---------------------------------------------------------------------------
-let trueCoordinatesMap;
-let globeMap;
-let uvMap;
+const FONT_TIMEOUT_MS = 3000;
+/** Wait after a change, so a burst of changes causes one update. */
+const CHANGE_DELAY_MS = 60;
+/** While a slider is dragged the maps follow, as long as an update is quicker than this. */
+const LIVE_UPDATE_LIMIT_MS = 90;
 
-const mapManagers = [];
-const requestRender = createRenderRequester(mapManagers);
-setRenderRequester(requestRender);
-const loadingProgress = createLoadingProgress();
-const PHASE_WEIGHTS = loadingProgress.weights;
-const updateProgress = loadingProgress.update;
-const hideProgress = loadingProgress.hide;
-const markProgressError = loadingProgress.markError;
-const yieldToUI = loadingProgress.yieldToUI;
+const yieldToUI = () => new Promise(resolve => { scheduleAfterPaint(resolve); });
 
-// ---------------------------------------------------------------------------
-// Thin wrappers that close over appContext
-// ---------------------------------------------------------------------------
-const appContext = {
-  state,
-  getMaps: () => ({ trueCoordinatesMap, globeMap, uvMap }),
-  getStarTruePosition: getSharedStarTruePosition,
-  projectStarGlobe: getStarGlobePosition,
-  applyGlobeSurface: (isOpaque) => applyGlobeSurface(isOpaque, globeMap.scene),
-  requestRender: () => requestRender(),
+/** Text on the maps is drawn, not styled, so its fonts have to be there first. */
+async function loadMapFonts() {
+  const fonts = [`500 12px ${LABEL_FONT}`, `600 12px ${CONSTELLATION_FONT}`].map(font => document.fonts.load(font));
+  await Promise.race([
+    Promise.allSettled(fonts),
+    new Promise(resolve => { setTimeout(resolve, FONT_TIMEOUT_MS); })
+  ]);
+}
 
-  /**
-   * Switch the viewpoint to a different star, or null to return to Sol.
-   * Reprojects all star positions, clears caches, and re-runs the full
-   * filter + render pipeline.
-   * @param {Object|null} star - Star record, or null for Sol.
-   */
-  changeViewpoint(star) {
-    setViewpointStar(star);
-    const normalizedViewpoint = isDefaultViewpoint() ? null : star;
-    state.viewpointStar = normalizedViewpoint;
+function updateStarCount({ filters, stars }) {
+  const range = filters.minDistance > 0
+    ? `from ${filters.minDistance} to ${formatDistance(filters.maxDistance)}`
+    : `within ${formatDistance(filters.maxDistance)}`;
+  document.getElementById('star-count').textContent =
+    `${stars.length.toLocaleString('en')} ${stars.length === 1 ? 'star' : 'stars'} ${range}`;
+}
 
-    // Clear projection caches — all RA/DEC values change with viewpoint
-    clearRadToSphereCache();
+function createContext(form, maps, sidebar, requestRender) {
+  let lastDuration = 0;
+  let timer = 0;
+  const ctx = {
+    state,
+    getMaps: () => maps,
+    requestRender,
+    syncControls: sidebar.sync,
+    saveSettings: () => savePresets(form),
 
-    // Reproject every star relative to the new viewpoint
-    const stars = getCachedStars();
-    if (stars) {
-      clearConnectionPositionCache(stars);
-      reprojectAllStars(stars);
+    async applyFilters() {
+      clearTimeout(timer);
+      const measure = startPerformanceMeasure('filters.apply');
+      try {
+        await buildAndApplyFilters(ctx);
+      } catch (error) {
+        logError('Filter update failed:', error);
+        notifyError('The maps could not be updated', error);
+      } finally {
+        lastDuration = endPerformanceMeasure(measure).durationMs;
+      }
+    },
+
+    scheduleFilters() {
+      clearTimeout(timer);
+      timer = setTimeout(ctx.applyFilters, CHANGE_DELAY_MS);
+    },
+
+    /** Updates the maps while a slider moves, unless that would make it stutter. */
+    scheduleLiveUpdate() {
+      if (lastDuration < LIVE_UPDATE_LIMIT_MS) ctx.scheduleFilters();
+    },
+
+    onFiltersApplied(result) {
+      sidebar.update(result);
+      updateStarCount(result);
+      // Details of a star that is no longer on the maps would point at nothing.
+      if (state.selectedStarData && !result.stars.includes(state.selectedStarData)) selectStar(ctx, null);
+    },
+
+    /** Moves the origin of all maps to a star, or back to the Sun with null. */
+    async changeViewpoint(star) {
+      setViewpointStar(star);
+      state.viewpointStar = star;
+      projectStars(state.cachedStars);
+      updateViewpointControls(star);
+      selectStar(ctx, null);
+      // The old view looked at something that is somewhere else now.
+      Object.values(maps).forEach(map => map.resetView());
+      await ctx.applyFilters();
     }
-
-    // Update viewpoint indicator banner and clear tooltip cache
-    updateViewpointBanner(normalizedViewpoint);
-    invalidateTooltipCache();
-
-    // Grey out / restore constellation & plane checkboxes
-    updateViewpointDisabledControls(!isDefaultViewpoint());
-
-    // Clear star selection (position may have moved or star may be excluded)
-    state.selectedStarData = null;
-    updateSelectedStarHighlight(appContext);
-
-    // Re-run full filter + render pipeline
-    buildAndApplyFilters().catch(error => {
-      logError('Viewpoint filter update failed:', error);
-    });
-  }
-};
-
-async function buildAndApplyFilters() {
-  const timer = startPerformanceMeasure('filters.apply');
-  try {
-    return await runFilterPipeline(appContext);
-  } finally {
-    endPerformanceMeasure(timer);
-  }
+  };
+  return ctx;
 }
 
-// ---------------------------------------------------------------------------
-// Preset persistence helpers
-// ---------------------------------------------------------------------------
-function persistPresets() {
-  savePresets();
-}
-
-function maybePersistPresets() {
-  maybeSavePresets(persistPresets);
-}
-
-// ---------------------------------------------------------------------------
-// Viewpoint UI helpers
-// ---------------------------------------------------------------------------
-function updateViewpointBanner(star) {
-  const banner = document.getElementById('viewpoint-banner');
-  const text = document.getElementById('viewpoint-banner-text');
-  const distLabel = document.getElementById('distance-viewpoint-label');
-  document.body?.classList.toggle('viewpoint-active', Boolean(star));
-  if (!banner || !text) return;
-  if (!star) {
-    banner.setAttribute('hidden', '');
-    if (distLabel) distLabel.textContent = '';
-  } else {
-    const name = star.Common_name_of_the_star || star.Common_name_of_the_star_system || 'Unknown Star';
-    text.textContent = `Viewing from: ${name}`;
-    banner.removeAttribute('hidden');
-    if (distLabel) distLabel.textContent = `from ${name}`;
-  }
-}
-
-/**
- * Grey out constellation and Sun/Earth-specific plane controls when not at Sol.
- * @param {boolean} disabled - true to disable, false to restore.
- */
-function updateViewpointDisabledControls(disabled) {
-  const ids = [
-    'show-constellation-boundaries',
-    'show-constellation-names',
-    'show-constellation-overlay',
-    'show-ecliptic-plane',
-    'show-celestial-equator'
-  ];
-  ids.forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.disabled = disabled;
-    const label = el.parentElement;
-    if (label) label.style.opacity = disabled ? '0.4' : '1';
+/** Everything that happens on the maps and in the header. */
+function setupInteractions(ctx, maps) {
+  const systems = new Map();
+  state.cachedStars.forEach(star => {
+    const system = getStarSystemName(star);
+    if (!systems.has(system)) systems.set(system, []);
+    systems.get(system).push(star);
   });
+
+  setTooltipActions({
+    onViewFrom: star => ctx.changeViewpoint(star),
+    onSelect: star => revealStar(ctx, maps, star),
+    onClose: () => selectStar(ctx, null),
+    getSystemStars: star => systems.get(getStarSystemName(star)) ?? []
+  });
+  maps.forEach(map => initStarInteractions(ctx, map));
+  setupSelectionControls(ctx, maps);
+  setupMapTools(maps);
+  setupStarSearch(state.cachedStars, star => revealStar(ctx, maps, star));
+  document.getElementById('viewpoint-banner-reset').addEventListener('click', () => ctx.changeViewpoint(null));
 }
 
-// ---------------------------------------------------------------------------
-// Bootstrap — progressive, non-blocking
-// ---------------------------------------------------------------------------
 export async function bootstrapApp() {
   const timer = startPerformanceMeasure('app.bootstrap');
   try {
-    updateProgress(0, 'Loading star data…');
-
-    // ── Phase 1: Load star data progressively ──────────────────────
-    const stars = await loadStarData({
-      onProgress(loaded, total) {
-        const pct = (loaded / total) * PHASE_WEIGHTS.starData;
-        updateProgress(pct, `Loading stars… ${loaded}/${total} files`);
-      }
-    });
-    setCachedStars(stars);
-    if (!stars.length) throw new Error('No star data available');
-
-    await yieldToUI();
-
-    // ── Phase 2: Build filter UI ───────────────────────────────────
-    updateProgress(PHASE_WEIGHTS.starData, 'Building filters…');
-    await setupFilterUI(stars);
-
-    // Move presets fieldset to end of form
+    setProgress(0, 'Loading the stars…');
     const form = document.getElementById('filters-form');
-    if (form) {
-      const presetsFs = document.getElementById('save-presets-fieldset');
-      if (presetsFs) form.appendChild(presetsFs);
+    const [stars, sidebar, hasConstellations] = await Promise.all([
+      loadStarData({
+        onProgress: (loaded, total) => setProgress(0.7 * loaded / total, 'Loading the stars…'),
+        onMissingFiles: (failed, total) => notify(
+          'Some stars are missing',
+          `${failed} of ${total} parts of the catalogue could not be loaded. Reload the page to try again.`,
+          { type: 'error' }
+        )
+      }),
+      buildSidebar(),
+      loadConstellationData(),
+      loadMapFonts()
+    ]);
+    if (!stars.length) throw new Error('no star data was found.');
+    if (!hasConstellations) {
+      notify('Constellations are missing', 'Their data could not be loaded. Reload the page to try again.', { type: 'error' });
     }
+    state.cachedStars = stars;
+    projectStars(stars);
 
+    setProgress(0.8, 'Drawing the maps…');
     await yieldToUI();
+    const trueCoordinatesMap = new MapManager({ canvasId: 'map3D', mapType: 'TrueCoordinates', state });
+    const globeMap = new MapManager({ canvasId: 'sphereMap', mapType: 'Globe', state });
+    const uvMap = new UVMapManager({ canvasId: 'uvMap', mapType: 'Equirectangular', state });
+    const maps = { trueCoordinatesMap, globeMap, uvMap };
+    const mapList = [trueCoordinatesMap, uvMap, globeMap];
+    const requestRender = createRenderRequester(mapList);
+    setRenderRequester(requestRender);
 
-    // ── Phase 3: Create map managers ───────────────────────────────
-    const mapBase = PHASE_WEIGHTS.starData + PHASE_WEIGHTS.filterUI;
-    updateProgress(mapBase, 'Initializing maps…');
-
-    trueCoordinatesMap = new MapManager({ canvasId: 'map3D', mapType: 'TrueCoordinates', state });
-    globeMap = new MapManager({ canvasId: 'sphereMap', mapType: 'Globe', state });
-    uvMap = new UVMapManager({ canvasId: 'uvMap', mapType: 'Equirectangular', state });
-    uvMap.setGlobeSourceScene(globeMap.scene);
-    mapManagers.push(trueCoordinatesMap, globeMap, uvMap);
-
-    await yieldToUI();
-
-    // ── Phase 4: Preprocessing ─────────────────────────────────────
-    const prepBase = mapBase + PHASE_WEIGHTS.maps;
-    updateProgress(prepBase, 'Processing star positions…');
-
-    loadPresets();
-
-    // Wire form change listeners
-    const debouncedApplyFilters = debounce(() => {
-      buildAndApplyFilters().catch(error => {
-        logError('Filter update failed:', error);
-      });
-    }, 150);
-    if (form) {
-      form.addEventListener('change', () => {
-        debouncedApplyFilters();
-        maybePersistPresets();
-      });
-    }
-    const clearBtn = document.getElementById('clear-saved-presets');
-    if (clearBtn) {
-      clearBtn.addEventListener('click', () => {
-        clearSavedPresets();
-        window.location.reload();
-      });
-    }
-
-    // Preprocess star positions
-    preprocessStarData(stars);
-
-    // Scene setup
-    const globeGrid = createGlobeGrid(100, { color: 0x444444, opacity: 0.2, lineWidth: 1 });
-    globeMap.scene.add(globeGrid);
-
-    // Projection toggles
-    setupMapProjectionToggles({
-      requestRender,
-      maybePersistPresets,
-      syncVisibleMaps: buildAndApplyFilters,
-      trueCoordinatesMap,
-      globeMap,
-      uvMap
+    const ctx = createContext(form, maps, sidebar, requestRender);
+    loadPresets(form);
+    sidebar.sync();
+    setupMapToggles(maps, ctx.scheduleFilters);
+    form.addEventListener('change', () => {
+      ctx.scheduleFilters();
+      ctx.saveSettings();
     });
-
-    await yieldToUI();
-
-    // ── Phase 5: First render — maps become visible ────────────────
-    const interBase = prepBase + PHASE_WEIGHTS.preprocessing;
-    updateProgress(interBase, 'Rendering first frame…');
-
-    await buildAndApplyFilters();
-    requestRender();
-
-    await yieldToUI();
-
-    // ── Phase 6: Interactions (background) ─────────────────────────
-    updateProgress(interBase, 'Enabling interactions…');
-
-    setTooltipContext(appContext);
-    initStarInteractions(appContext, trueCoordinatesMap);
-    initStarInteractions(appContext, uvMap);
-    initStarInteractions(appContext, globeMap);
-    setupStarInteractionToggle(appContext);
-
-    // Viewpoint banner "Return to Sol" button
-    const vpResetBtn = document.getElementById('viewpoint-banner-reset');
-    if (vpResetBtn) {
-      vpResetBtn.addEventListener('click', () => {
-        appContext.changeViewpoint(null);
-      });
-    }
-
-    await yieldToUI();
-
-    // ── Phase 7: Finalize — export/edit, hide progress ─────────────
-    const finBase = interBase + PHASE_WEIGHTS.interactions;
-    updateProgress(finBase, 'Finalizing…');
-
-    setupExportBindings({
-      state,
-      maps: { trueCoordinatesMap, globeMap, uvMap },
-      yieldToUI
+    form.addEventListener('input', event => {
+      if (event.target.type === 'range') ctx.scheduleLiveUpdate();
     });
+    await ctx.applyFilters();
 
-    requestRender();
-
-    updateProgress(100, 'Ready');
-    // Brief pause so the user sees "Ready" before the bar disappears
-    setTimeout(hideProgress, 800);
+    setupInteractions(ctx, mapList);
+    setupExportBindings({ state, maps, yieldToUI });
+    setProgress(1, 'Ready');
+    setTimeout(hideProgress, 500);
     endPerformanceMeasure(timer, { stars: stars.length, failed: false });
-  } catch (err) {
+  } catch (error) {
     endPerformanceMeasure(timer, { failed: true });
-    const errorDetail = err?.message || String(err);
-    logError('Starmap initialization failed:', err);
-    markProgressError(errorDetail);
+    logError('Astrography could not start:', error);
+    showStartError(error);
   }
 }

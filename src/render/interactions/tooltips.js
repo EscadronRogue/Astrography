@@ -1,214 +1,185 @@
-import { getStarId, isSolStar } from '../../shared/starUtils.js';
-import { isDefaultViewpoint, getViewpointStarId } from '../../shared/viewpoint.js';
-
-// Stored reference to appContext, set once via setTooltipContext().
-let _ctx = null;
-
 /**
- * Provide the app context so the tooltip "View from here" button can
- * trigger a viewpoint change.  Call once during initialisation.
+ * @file The box with the details of a star. It follows the cursor while
+ * hovering and stays open with buttons after a click.
  */
-export function setTooltipContext(ctx) {
-  _ctx = ctx;
+import { getStarId, getStarSystemName, isSolStar } from '../../shared/starUtils.js';
+import { getAppearanceClass } from '../../shared/stellarClassUtils.js';
+import { STELLAR_CLASS_NAMES } from '../../shared/constants.js';
+import { LIGHT_YEARS_PER_PARSEC } from '../../shared/celestialFrame.js';
+import { getApparentMagnitudeFromViewpoint, getViewpointStarId, isDefaultViewpoint } from '../../shared/viewpoint.js';
+
+const CURSOR_OFFSET = 16;
+const SCREEN_MARGIN = 8;
+/** Relative difference above which parallax and listed distance contradict each other. */
+const PARALLAX_TOLERANCE = 0.1;
+
+let shown = { star: null, isPinned: false };
+let actions = { onViewFrom: () => {}, onSelect: () => {}, onClose: () => {}, getSystemStars: () => [] };
+
+/** @param {Object} handlers - onViewFrom(star or null), onSelect(star), onClose(), getSystemStars(star). */
+export function setTooltipActions(handlers) {
+  actions = { ...actions, ...handlers };
 }
 
-/**
- * Invalidate the cached tooltip content so the next showTooltip() call
- * repopulates even for the same star.  Call after viewpoint changes.
- */
-export function invalidateTooltipCache() {
-  const tooltip = getTooltipElement();
-  if (tooltip) delete tooltip.dataset.starKey;
+function getElement() {
+  return document.getElementById('tooltip');
 }
 
-function clearTooltip(tooltip) {
-  while (tooltip.firstChild) tooltip.removeChild(tooltip.firstChild);
+function createElement(tag, className, text) {
+  const element = document.createElement(tag);
+  if (className) element.className = className;
+  if (text !== undefined) element.textContent = text;
+  return element;
 }
 
-function appendRow(tooltip, id, label, value) {
-  const row = document.createElement('div');
-  row.id = id;
-  const strong = document.createElement('strong');
-  strong.textContent = `${label}: `;
-  row.appendChild(strong);
-  row.appendChild(document.createTextNode(value));
-  tooltip.appendChild(row);
+function format(value, digits, unit = '') {
+  return Number.isFinite(value) ? `${value.toFixed(digits)}${unit}`.replace('-', '−') : null;
 }
 
-function formatNumber(value, digits = 2, suffix = '') {
-  return Number.isFinite(value) ? `${value.toFixed(digits)}${suffix}` : 'N/A';
+/** Up to three significant digits, for values that range from hundredths to hundreds. */
+function formatRatio(value) {
+  return Number.isFinite(value) ? `${Number(value.toPrecision(3))} × Sun` : null;
 }
 
-function sanitizeCatalogUrl(url) {
-  if (!url) return null;
+export function formatRightAscension(radians) {
+  const totalMinutes = radians * 12 / Math.PI * 60;
+  const rounded = Math.round(totalMinutes * 10) / 10 % 1440;
+  const hours = Math.floor(rounded / 60);
+  return `${hours}h ${(rounded - hours * 60).toFixed(1).padStart(4, '0')}m`;
+}
+
+export function formatDeclination(radians) {
+  const totalMinutes = Math.round(Math.abs(radians) * 180 / Math.PI * 60);
+  const degrees = Math.floor(totalMinutes / 60);
+  return `${radians < 0 && totalMinutes > 0 ? '−' : '+'}${degrees}° ${String(totalMinutes % 60).padStart(2, '0')}′`;
+}
+
+function describeKind(star) {
+  if (isSolStar(star)) return 'Our own star';
+  if (star.stellarClass) return `Spectral class ${star.stellarClass} – ${STELLAR_CLASS_NAMES[getAppearanceClass(star)].toLowerCase()}`;
+  return star.sourceType ? `No spectral class; listed as “${star.sourceType}”` : 'No spectral class known';
+}
+
+function getSafeLink(url) {
   try {
-    const parsed = new URL(url, window.location.href);
-    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
-    return parsed.href;
+    const parsed = new URL(url);
+    return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : null;
   } catch {
     return null;
   }
 }
 
-function getTooltipStarKey(star) {
-  return star?.starId || star?.Source_id || star?.HIP_number || star?.Catalog_link || star?.Common_name_of_the_star || 'unknown';
-}
-
-function getTooltipElement() {
-  return document.getElementById('tooltip');
-}
-
-function getTooltipPositionValue(rawValue) {
-  const value = Number(rawValue);
-  return Number.isFinite(value) ? value : null;
-}
-
-function populateTooltip(tooltip, star) {
-  clearTooltip(tooltip);
-  appendRow(tooltip, 'tooltip-starName', 'Name', star.Common_name_of_the_star || 'Unknown Star');
-  appendRow(tooltip, 'tooltip-systemName', 'System', star.Common_name_of_the_star_system || 'Unknown System');
-  // Show original distance from Sol, plus distance from viewpoint star in parentheses
-  if (!isDefaultViewpoint() && star.viewpointDistance !== undefined && star.viewpointDistance !== star.distance) {
-    appendRow(tooltip, 'tooltip-distance', 'Distance', `${formatNumber(star.distance, 2, ' LY')} (${formatNumber(star.viewpointDistance, 2, ' LY')} from viewpoint)`);
-  } else {
-    appendRow(tooltip, 'tooltip-distance', 'Distance', formatNumber(star.distance, 2, ' LY'));
+/** Rows of [label, text or null for unknown]. */
+export function getDetailRows(star) {
+  const atSun = isDefaultViewpoint();
+  const rows = [];
+  if (!atSun) rows.push(['Distance from here', format(star.viewpointDistance, 2, ' LY')]);
+  if (!isSolStar(star)) rows.push([atSun ? 'Distance' : 'Distance from the Sun', format(star.distance, 2, ' LY')]);
+  const magnitude = getApparentMagnitudeFromViewpoint(star);
+  rows.push([atSun ? 'Apparent magnitude' : 'Magnitude from here', format(magnitude, 2)]);
+  rows.push(['Absolute magnitude', format(star.absoluteMagnitude, 2)]);
+  rows.push(['Mass', formatRatio(star.massSolar)]);
+  const radius = formatRatio(star.radiusSolar);
+  rows.push(['Radius', radius && star.radiusEstimated ? `≈ ${radius}` : radius]);
+  if (!isSolStar(star)) {
+    rows.push(['Constellation', star.constellation || null]);
+    rows.push(['Right ascension', formatRightAscension(star.RA_in_radian)]);
+    rows.push(['Declination', formatDeclination(star.DEC_in_radian)]);
+    rows.push(['Parallax', format(star.parallaxMas, 1, ' mas')]);
   }
-  appendRow(tooltip, 'tooltip-constellation', 'Constellation', star.constellation || star.Constellation || 'N/A');
-  appendRow(tooltip, 'tooltip-stellarClass', 'Stellar Class', star.stellarClass || star.Stellar_class || 'N/A');
-  appendRow(tooltip, 'tooltip-mass', 'Mass', Number.isFinite(star.Mass) ? String(star.Mass) : 'N/A');
-  appendRow(tooltip, 'tooltip-size', 'Size', Number.isFinite(star.Size) ? String(star.Size) : 'N/A');
-  appendRow(tooltip, 'tooltip-absoluteMag', 'Absolute Mag', formatNumber(star.absoluteMagnitude));
-  appendRow(tooltip, 'tooltip-parallax', 'Parallax', Number.isFinite(star.Parallax) ? String(star.Parallax) : 'N/A');
-
-  const catalogRow = document.createElement('div');
-  catalogRow.id = 'tooltip-catalogLink';
-  const strong = document.createElement('strong');
-  strong.textContent = 'Catalog: ';
-  catalogRow.appendChild(strong);
-  const safeUrl = sanitizeCatalogUrl(star.Catalog_link);
-  if (safeUrl) {
-    const link = document.createElement('a');
-    link.href = safeUrl;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    link.className = 'tooltip-catalog-link';
-    link.textContent = 'Catalog';
-    catalogRow.appendChild(link);
-  } else {
-    catalogRow.appendChild(document.createTextNode('N/A'));
-  }
-  tooltip.appendChild(catalogRow);
-
-  // --- Viewpoint button ---
-  const vpRow = document.createElement('div');
-  vpRow.id = 'tooltip-viewpoint';
-  vpRow.className = 'tooltip-action-row';
-
-  const vpBtn = document.createElement('button');
-  vpBtn.type = 'button';
-  vpBtn.className = 'tooltip-action tooltip-action-primary';
-
-  const currentVpId = getViewpointStarId();
-  const thisStarId = getStarId(star);
-  const isThisStar = currentVpId && currentVpId === thisStarId;
-  const isSolTarget = isSolStar(star);
-  const isSolAndDefault = isDefaultViewpoint() && isSolTarget;
-
-  if (isThisStar || isSolAndDefault) {
-    vpBtn.textContent = 'Currently viewing from here';
-    vpBtn.disabled = true;
-  } else {
-    vpBtn.textContent = isSolTarget ? 'View from Sol' : 'View from here';
-    vpBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (_ctx) {
-        _ctx.changeViewpoint(isSolTarget ? null : star);
-        hideTooltip();
-        unpinTooltip();
-        _ctx.state.selectedStarData = null;
-      }
-    });
-  }
-  vpRow.appendChild(vpBtn);
-
-  // "Return to Sol" button when not at default viewpoint
-  if (!isDefaultViewpoint() && !isSolTarget) {
-    const solBtn = document.createElement('button');
-    solBtn.type = 'button';
-    solBtn.className = 'tooltip-action tooltip-action-secondary';
-    solBtn.textContent = 'Return to Sol';
-    solBtn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      if (_ctx) {
-        _ctx.changeViewpoint(null);
-        hideTooltip();
-        unpinTooltip();
-        _ctx.state.selectedStarData = null;
-      }
-    });
-    vpRow.appendChild(solBtn);
-  }
-
-  tooltip.appendChild(vpRow);
+  return rows;
 }
 
-export function pinTooltip(x, y) {
-  const tooltip = getTooltipElement();
-  if (!tooltip) return;
-  tooltip.dataset.pinned = 'true';
-  tooltip.dataset.pinnedX = String(x);
-  tooltip.dataset.pinnedY = String(y);
+function getParallaxNote(star) {
+  if (!(star.parallaxMas > 0) || !(star.distance > 0)) return null;
+  const parallaxDistance = 1000 / star.parallaxMas * LIGHT_YEARS_PER_PARSEC;
+  if (Math.abs(parallaxDistance / star.distance - 1) <= PARALLAX_TOLERANCE) return null;
+  return `The listed parallax would mean ${parallaxDistance.toFixed(1)} LY, so one of the two values is wrong in the catalogue.`;
 }
 
-export function unpinTooltip() {
-  const tooltip = getTooltipElement();
-  if (!tooltip) return;
-  delete tooltip.dataset.pinned;
-  delete tooltip.dataset.pinnedX;
-  delete tooltip.dataset.pinnedY;
+function appendCompanions(tooltip, star) {
+  const companions = actions.getSystemStars(star).filter(other => other !== star);
+  if (!companions.length) return;
+  const row = createElement('div', 'tooltip-companions');
+  row.id = 'tooltip-systemName';
+  row.append(createElement('span', 'tooltip-note', 'Same system:'));
+  companions.forEach(companion => {
+    if (!shown.isPinned) {
+      row.append(createElement('span', '', companion.Common_name_of_the_star));
+      return;
+    }
+    const button = createElement('button', '', companion.Common_name_of_the_star);
+    button.type = 'button';
+    button.addEventListener('click', () => actions.onSelect(companion));
+    row.append(button);
+  });
+  tooltip.append(row);
 }
 
-export function getPinnedTooltipPosition() {
-  const tooltip = getTooltipElement();
-  if (!tooltip || tooltip.dataset.pinned !== 'true') return null;
-  const x = getTooltipPositionValue(tooltip.dataset.pinnedX);
-  const y = getTooltipPositionValue(tooltip.dataset.pinnedY);
-  if (x === null || y === null) return null;
-  return { x, y };
+function appendActions(tooltip, star) {
+  const isSun = isSolStar(star);
+  const isHere = isSun ? isDefaultViewpoint() : getViewpointStarId() === getStarId(star);
+  const button = createElement('button', 'tooltip-action', isHere ? 'You are seeing the maps from here' : `See the maps from ${isSun ? 'the Sun' : 'this star'}`);
+  button.type = 'button';
+  button.id = 'tooltip-viewpoint';
+  button.disabled = isHere;
+  button.addEventListener('click', () => actions.onViewFrom(isSun ? null : star));
+  tooltip.append(button);
+
+  const close = createElement('button', 'tooltip-close', '×');
+  close.type = 'button';
+  close.setAttribute('aria-label', 'Close');
+  close.addEventListener('click', () => actions.onClose());
+  tooltip.append(close);
 }
 
-export function showTooltip(x, y, star) {
-  const tooltip = getTooltipElement();
-  if (!tooltip) return;
-  tooltip.removeAttribute('hidden');
-  tooltip.style.pointerEvents = 'auto';
-  if (!tooltip.hasAttribute('data-stop-propagation')) {
-    tooltip.addEventListener('click', event => event.stopPropagation());
-    tooltip.setAttribute('data-stop-propagation', 'true');
+function fill(tooltip, star) {
+  const name = createElement('div', 'tooltip-name', star.Common_name_of_the_star || getStarSystemName(star));
+  name.id = 'tooltip-starName';
+  const list = createElement('dl');
+  getDetailRows(star).forEach(([label, text]) => {
+    list.append(createElement('dt', '', label), createElement('dd', text ? '' : 'is-unknown', text ?? 'unknown'));
+  });
+  tooltip.replaceChildren(name, createElement('div', 'tooltip-kind', describeKind(star)), list);
+
+  const note = getParallaxNote(star);
+  if (note) tooltip.append(createElement('p', 'tooltip-note', note));
+  appendCompanions(tooltip, star);
+
+  const link = getSafeLink(star.Catalog_link);
+  if (shown.isPinned && link) {
+    const anchor = createElement('a', 'tooltip-catalog-link', 'Catalogue entry');
+    Object.assign(anchor, { href: link, target: '_blank', rel: 'noopener noreferrer' });
+    const row = createElement('p', 'tooltip-note');
+    row.append(anchor);
+    tooltip.append(row);
   }
+  if (shown.isPinned) appendActions(tooltip, star);
+  else tooltip.append(createElement('p', 'tooltip-note', 'Click for more'));
+}
 
-  const starKey = getTooltipStarKey(star);
-  if (tooltip.dataset.starKey !== starKey) {
-    populateTooltip(tooltip, star);
-    tooltip.dataset.starKey = starKey;
+/** Beside the cursor, on the side where there is room. */
+function place(tooltip, x, y) {
+  const { width, height } = tooltip.getBoundingClientRect();
+  const fitsRight = x + CURSOR_OFFSET + width + SCREEN_MARGIN <= window.innerWidth;
+  const left = fitsRight ? x + CURSOR_OFFSET : x - CURSOR_OFFSET - width;
+  const top = Math.min(y + CURSOR_OFFSET, window.innerHeight - height - SCREEN_MARGIN);
+  tooltip.style.left = `${Math.max(SCREEN_MARGIN, left)}px`;
+  tooltip.style.top = `${Math.max(SCREEN_MARGIN, top)}px`;
+}
+
+export function showTooltip(star, x, y, { isPinned = false } = {}) {
+  const tooltip = getElement();
+  if (shown.star !== star || shown.isPinned !== isPinned || tooltip.hidden) {
+    shown = { star, isPinned };
+    fill(tooltip, star);
+    tooltip.classList.toggle('is-pinned', isPinned);
+    tooltip.hidden = false;
   }
-
-  const offset = 15;
-  tooltip.classList.add('visible');
-  tooltip.classList.remove('hidden');
-  const rect = tooltip.getBoundingClientRect();
-  const maxLeft = Math.max(0, window.innerWidth - rect.width - 8);
-  const maxTop = Math.max(0, window.innerHeight - rect.height - 8);
-  tooltip.style.left = `${Math.min(x + offset, maxLeft)}px`;
-  tooltip.style.top = `${Math.min(y + offset, maxTop)}px`;
+  place(tooltip, x, y);
 }
 
 export function hideTooltip() {
-  const tooltip = getTooltipElement();
-  if (tooltip) {
-    tooltip.classList.remove('visible');
-    tooltip.classList.add('hidden');
-    tooltip.setAttribute('hidden', '');
-    tooltip.style.pointerEvents = 'none';
-  }
+  shown = { star: null, isPinned: false };
+  getElement().hidden = true;
 }

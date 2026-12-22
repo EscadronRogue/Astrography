@@ -43,10 +43,3 @@ export async function loadCachedCloudData(fileUrl) {
   dataCache.set(fileUrl, data);
   return data;
 }
-
-/**
- * Clears the entire cloud data cache.
- */
-export function clearCloudDataCache() {
-  dataCache.clear();
-}

@@ -1,7 +1,8 @@
 {
   "type": "module",
   "scripts": {
-    "test": "node scripts/verify.mjs",
+    "lint": "eslint .",
+    "test": "node scripts/verify.mjs && node --test \"tests/*.test.mjs\"",
     "test:browser": "node scripts/browserSmoke.mjs",
     "vendor:sync": "node scripts/syncVendor.mjs --write",
     "vendor:check": "node scripts/syncVendor.mjs --check",
@@ -13,6 +14,8 @@
     "three": "0.128.0"
   },
   "devDependencies": {
+    "eslint": "^9.39.5",
+    "globals": "^17.15.1",
     "playwright": "^1.61.1"
   }
 }

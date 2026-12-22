@@ -1,404 +1,181 @@
 /**
- * @file Consolidated filter UI initialization.
- * Owns dynamic sidebar population for stellar class controls and dust cloud
- * selections, plus slider sync and enable/disable wiring for the static form.
+ * @file Fills the settings sidebar and keeps its controls consistent with each other.
  */
-import {
-  syncSliderPair,
-  createCheckbox,
-  bindCollapsibleTrigger
-} from '../../shared/uiFactory.js';
 import { loadStellarClassData } from '../../features/filters/logic/stellarClassData.js';
-import { generateStellarClassFilters as scGenerate } from '../../features/filters/logic/stellarClassFilter.js';
-import {
-  loadConstellationBoundaries,
-  loadConstellationCenters,
-  loadConstellationFullNames
-} from '../../features/constellations/constellationRenderer.js';
-import { DUST_CLOUDS } from '../../shared/constants.js';
-import { logError, logWarn } from '../../shared/logger.js';
+import { hiddenNames, hiddenStars } from '../../features/filters/logic/starVisibility.js';
+import { CATALOGUE_COMPLETE_LIMIT_LY, DUST_CLOUDS } from '../../shared/constants.js';
+import { getViewpointPosition } from '../../shared/viewpoint.js';
+import { bindRangeItems, syncRangeItems } from './rangeControl.js';
+import { setupSettingsSearch } from './settingsSearch.js';
+import { buildStellarClassControls } from './stellarClassControls.js';
 
-function bindCollapsibleLegend(legend) {
-  const content = legend?.nextElementSibling;
-  bindCollapsibleTrigger(legend, content);
-}
+const WIDE_SCREEN = '(min-width: 1100px)';
 
-function bindEnableGroup(checkboxId, controlIds) {
-  const checkbox = document.getElementById(checkboxId);
-  if (!checkbox) return;
-
-  const controls = controlIds
-    .map(id => document.getElementById(id))
-    .filter(Boolean);
-
-  const syncState = () => {
-    const enabled = checkbox.checked;
-    controls.forEach(el => {
-      el.disabled = !enabled;
-    });
+function setupMenu() {
+  const button = document.getElementById('menu-toggle');
+  const sidebar = document.getElementById('filters-sidebar');
+  const setOpen = isOpen => {
+    sidebar.classList.toggle('open', isOpen);
+    button.setAttribute('aria-expanded', String(isOpen));
   };
+  const isWide = () => window.matchMedia(WIDE_SCREEN).matches;
 
-  checkbox.addEventListener('change', syncState);
-  syncState();
-}
-
-function bindDisplayOnlySlider(sliderId, displayId) {
-  const slider = document.getElementById(sliderId);
-  const display = document.getElementById(displayId);
-  if (!slider || !display) return;
-
-  const sync = () => {
-    display.textContent = slider.value;
-  };
-
-  slider.addEventListener('input', sync);
-  sync();
-}
-
-function bindClampedSlider(sliderId, numberId, spanId, min, max) {
-  const slider = document.getElementById(sliderId);
-  const number = document.getElementById(numberId);
-  const span = document.getElementById(spanId);
-  if (!slider || !number || !span) return;
-
-  const update = value => {
-    const clamped = Math.min(max, Math.max(min, value));
-    const display = clamped.toFixed(1);
-    slider.value = display;
-    number.value = display;
-    span.textContent = display;
-  };
-
-  slider.addEventListener('input', () => {
-    const parsed = Number.parseFloat(slider.value);
-    update(Number.isFinite(parsed) ? parsed : min);
+  // Next to the maps there is room for the settings; on small screens they would cover the maps.
+  setOpen(isWide());
+  button.addEventListener('click', () => setOpen(!sidebar.classList.contains('open')));
+  document.querySelector('.maps-section').addEventListener('pointerdown', () => {
+    if (!isWide()) setOpen(false);
   });
-
-  number.addEventListener('input', () => {
-    const parsed = Number.parseFloat(number.value);
-    update(Number.isFinite(parsed) ? parsed : min);
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || isWide() || !sidebar.classList.contains('open')) return;
+    setOpen(false);
+    button.focus();
   });
-
-  update(Number.parseFloat(slider.value));
 }
 
-function populateDustCloudSelection() {
+/** Groups of controls that only matter while another control is on. */
+function syncDependentControls(form) {
+  form.querySelectorAll('.dependent').forEach(group => {
+    group.disabled = !document.getElementById(group.dataset.needs).checked;
+  });
+}
+
+function syncActivePanels(form) {
+  const data = new FormData(form);
+  form.querySelectorAll('[data-active-when]').forEach(panel => {
+    panel.classList.toggle('is-active', data.has(panel.dataset.activeWhen));
+  });
+}
+
+/** Moving one end of the distance range past the other one takes it along. */
+function bindDistanceRange() {
+  const nearest = document.getElementById('min-distance-slider');
+  const farthest = document.getElementById('max-distance-slider');
+  const setValue = (slider, value) => {
+    slider.value = value;
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const keepOrder = event => {
+    if (!event.target.id.startsWith('min-distance') && !event.target.id.startsWith('max-distance')) return;
+    const isNearest = event.target.id.startsWith('min-distance');
+    if (Number(nearest.value) < Number(farthest.value)) return;
+    if (isNearest) setValue(farthest, Math.min(100, Number(nearest.value) + 1));
+    if (Number(nearest.value) >= Number(farthest.value)) setValue(nearest, Number(farthest.value) - 1);
+  };
+  document.getElementById('panel-distance').addEventListener('change', keepOrder);
+}
+
+function buildDustCloudList() {
   const container = document.getElementById('dust-cloud-selection-container');
-  if (!container) return;
-
-  container.innerHTML = '';
-  container.classList.add('scrollable-category');
-
-  DUST_CLOUDS.forEach(cloud => {
-    const { container: checkboxRow } = createCheckbox(
-      `dust-cloud-${cloud.name.replace(/\s+/g, '-').toLowerCase()}`,
-      'dust-clouds',
-      cloud.name,
-      false,
-      cloud.file
-    );
-    container.appendChild(checkboxRow);
+  const counts = new Map();
+  DUST_CLOUDS.forEach(({ name, file, color }) => {
+    const row = document.createElement('label');
+    row.className = 'filter-item';
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.id = `dust-cloud-${name.replace(/\s+/g, '-').toLowerCase()}`;
+    input.name = 'dust-clouds';
+    input.value = file;
+    const swatch = document.createElement('span');
+    swatch.className = 'swatch';
+    swatch.style.background = color;
+    const text = document.createElement('span');
+    text.textContent = name;
+    const count = document.createElement('span');
+    count.className = 'item-count';
+    counts.set(file, count);
+    row.append(input, swatch, text, count);
+    container.append(row);
   });
-}
 
-function bindToggleAllDustClouds() {
+  const inputs = Array.from(container.querySelectorAll('input'));
   const button = document.getElementById('toggle-all-dust-clouds');
-  if (!button || button.dataset.bound === 'true') return;
-
-  button.dataset.bound = 'true';
+  const sync = () => {
+    button.textContent = inputs.every(input => input.checked) ? 'Clear all' : 'Select all';
+  };
   button.addEventListener('click', () => {
-    const checkboxes = Array.from(
-      document.querySelectorAll("input[name='dust-clouds']")
-    );
-    const allChecked = checkboxes.length > 0 && checkboxes.every(checkbox => checkbox.checked);
-
-    checkboxes.forEach(checkbox => {
-      checkbox.checked = !allChecked;
-      checkbox.dispatchEvent(new Event('change', { bubbles: true }));
-    });
+    const select = !inputs.every(input => input.checked);
+    inputs.forEach(input => { input.checked = select; });
+    button.form.dispatchEvent(new Event('change', { bubbles: true }));
   });
-}
+  button.form.addEventListener('change', sync);
 
-function bindDustCloudModeControls() {
-  const densityRadio = document.getElementById('dust-cloud-mode-density');
-  const linesRadio = document.getElementById('dust-cloud-mode-lines');
-  if (!densityRadio || !linesRadio) return;
-
-  const densityControlIds = [
-    'cloud-density-radius-slider',
-    'cloud-density-radius-number',
-    'cloud-density-opacity-slider',
-    'cloud-density-opacity-number'
-  ];
-  const lineControlIds = [
-    'cloud-opacity-slider',
-    'cloud-opacity-number'
-  ];
-
-  const densityControls = densityControlIds.map(id => document.getElementById(id)).filter(Boolean);
-  const lineControls = lineControlIds.map(id => document.getElementById(id)).filter(Boolean);
-
-  const syncMode = () => {
-    const useDensity = densityRadio.checked;
-    densityControls.forEach(control => {
-      control.disabled = !useDensity;
-    });
-    lineControls.forEach(control => {
-      control.disabled = useDensity;
+  return cloudCounts => {
+    sync();
+    counts.forEach((element, file) => {
+      const count = cloudCounts[file];
+      element.textContent = count ? `${count.shown} of ${count.listed}` : '';
     });
   };
-
-  densityRadio.addEventListener('change', syncMode);
-  linesRadio.addEventListener('change', syncMode);
-  syncMode();
 }
 
-function bindDensityPreferencesShortcut() {
-  const button = document.getElementById('open-density-preferences');
-  const target = document.getElementById('density-preferences-fieldset');
-  if (!button || !target || button.dataset.bound === 'true') return;
+function setNote(element, text) {
+  element.textContent = text;
+  element.hidden = !text;
+}
 
-  button.dataset.bound = 'true';
-  button.addEventListener('click', () => {
-    const legend = target.querySelector('legend.collapsible');
-    if (legend && !legend.classList.contains('active')) {
-      legend.click();
+/** Says when a setting cannot do what its number suggests. */
+function updateNotes({ filters, overlays }) {
+  const isBeyondCatalogue = getViewpointPosition().length() + filters.maxDistance > CATALOGUE_COMPLETE_LIMIT_LY;
+  setNote(document.getElementById('distance-note'), isBeyondCatalogue
+    ? `The catalogue has only a few stars beyond ${CATALOGUE_COMPLETE_LIMIT_LY} LY from the Sun, so space looks emptier there than it is.`
+    : '');
+  document.querySelectorAll('[data-overlay-note]').forEach(element => {
+    const overlay = overlays.find(({ name }) => name === element.dataset.overlayNote);
+    const notes = [];
+    if (overlay && overlay.gridSize > overlay.requestedGridSize + 0.05) {
+      notes.push(`Cells are ${overlay.gridSize.toFixed(1)} LY wide, because this distance range is too large for smaller ones.`);
     }
-    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (overlay && !overlay.cells.length) notes.push('No place matches these settings.');
+    setNote(element, notes.join(' '));
   });
 }
 
-function getFullscreenElement() {
-  return document.fullscreenElement
-    || document.webkitFullscreenElement
-    || document.webkitCurrentFullScreenElement
-    || document.mozFullScreenElement
-    || document.msFullscreenElement
-    || null;
-}
-
-function isFullscreenSupported(element) {
-  return Boolean(
-    element?.requestFullscreen
-    || element?.webkitRequestFullscreen
-    || element?.webkitRequestFullScreen
-    || element?.mozRequestFullScreen
-    || element?.msRequestFullscreen
-  );
-}
-
-function requestElementFullscreen(element) {
-  const request = element?.requestFullscreen
-    || element?.webkitRequestFullscreen
-    || element?.webkitRequestFullScreen
-    || element?.mozRequestFullScreen
-    || element?.msRequestFullscreen;
-  if (!request) {
-    return Promise.reject(new Error('Fullscreen is not supported by this browser.'));
-  }
-  return Promise.resolve(request.call(element));
-}
-
-function exitDocumentFullscreen() {
-  const exit = document.exitFullscreen
-    || document.webkitExitFullscreen
-    || document.webkitCancelFullScreen
-    || document.mozCancelFullScreen
-    || document.msExitFullscreen;
-  if (!exit) {
-    return Promise.reject(new Error('Fullscreen exit is not supported by this browser.'));
-  }
-  return Promise.resolve(exit.call(document));
-}
-
-function bindFullscreenControls() {
-  const buttonBindings = Array.from(document.querySelectorAll('.fullscreen-btn')).map(button => {
-    const canvas = button.parentElement?.querySelector('canvas');
-    if (!canvas || !isFullscreenSupported(canvas)) {
-      button.disabled = true;
-      button.setAttribute('aria-disabled', 'true');
-      button.title = 'Fullscreen is not supported by this browser.';
-      return null;
-    }
-
-    button.setAttribute('aria-disabled', 'false');
-    button.setAttribute('aria-pressed', 'false');
-    const handler = () => {
-      const activeElement = getFullscreenElement();
-      const action = activeElement ? exitDocumentFullscreen() : requestElementFullscreen(canvas);
-      action.catch(error => {
-        logError('Error toggling fullscreen:', error);
-      });
-    };
-    button.addEventListener('click', handler);
-    return { button, canvas, handler };
-  }).filter(Boolean);
-
-  const syncFullscreenButtonState = () => {
-    const activeElement = getFullscreenElement();
-    buttonBindings.forEach(({ button, canvas }) => {
-      button.setAttribute('aria-pressed', String(activeElement === canvas));
+/** Reset button. `onReset` runs after all controls are back at their defaults. */
+function setupReset(form) {
+  document.getElementById('reset-filters').addEventListener('click', () => {
+    const remember = document.getElementById('enable-save-presets').checked;
+    form.reset();
+    document.getElementById('enable-save-presets').checked = remember;
+    hiddenStars.clear();
+    hiddenNames.clear();
+    form.querySelectorAll('input[name="map-projection"]').forEach(input => {
+      input.dispatchEvent(new Event('change', { bubbles: true }));
     });
-    if (!activeElement) {
-      document.querySelectorAll('.map-container canvas').forEach(canvas => {
-        canvas.style.width = '';
-        canvas.style.height = '';
-      });
-      window.dispatchEvent(new Event('resize'));
-    }
-  };
-
-  const eventNames = ['fullscreenchange', 'webkitfullscreenchange', 'mozfullscreenchange', 'MSFullscreenChange'];
-  eventNames.forEach(eventName => {
-    document.addEventListener(eventName, syncFullscreenButtonState);
+    form.dispatchEvent(new Event('change', { bubbles: true }));
   });
+}
+
+/** @returns {{ update: Function, sync: Function }} */
+export async function buildSidebar() {
+  const form = document.getElementById('filters-form');
+  form.addEventListener('submit', event => event.preventDefault());
+  await loadStellarClassData();
+
+  const classControls = buildStellarClassControls(form);
+  const updateCloudCounts = buildDustCloudList();
+  bindRangeItems(form);
+  bindDistanceRange();
+  setupMenu();
+  setupReset(form);
+  setupSettingsSearch(form);
+
+  /** Brings everything that follows from other controls up to date. */
+  const sync = () => {
+    syncRangeItems(form);
+    syncDependentControls(form);
+    syncActivePanels(form);
+  };
+  form.addEventListener('change', sync);
+  sync();
 
   return {
-    dispose() {
-      buttonBindings.forEach(({ button, handler }) => {
-        button.removeEventListener('click', handler);
-      });
-      eventNames.forEach(eventName => {
-        document.removeEventListener(eventName, syncFullscreenButtonState);
-      });
+    sync,
+    /** After a filter run: star counts, cloud counts and notes. */
+    update({ filters, candidates, cloudCounts, overlays }) {
+      classControls.update(candidates);
+      updateCloudCounts(cloudCounts);
+      updateNotes({ filters, overlays });
     }
   };
 }
-
-function initSliderSync() {
-  const menuToggle = document.getElementById('menu-toggle');
-  if (menuToggle) {
-    const sidebar = document.getElementById(menuToggle.getAttribute('aria-controls')) || document.querySelector('.sidebar');
-    const syncMenuToggleState = () => {
-      menuToggle.setAttribute('aria-expanded', String(sidebar?.classList.contains('open') ?? false));
-    };
-    menuToggle.addEventListener('click', () => {
-      sidebar?.classList.toggle('open');
-      syncMenuToggleState();
-    });
-    syncMenuToggleState();
-  }
-
-  bindEnableGroup('enable-connections', [
-    'connection-opacity-slider', 'connection-opacity-number',
-    'connection-width-slider', 'connection-width-number',
-    'connection-fade-slider', 'connection-fade-number',
-    'connection-label-size-slider', 'connection-label-size-number'
-  ]);
-  syncSliderPair('connection-slider', 'connection-number');
-  syncSliderPair('connection-k-slider', 'connection-k-number');
-
-  // Connection mode: mutual exclusivity of distance vs k-nearest sliders.
-  // When connections are enabled, only the active mode's controls are enabled.
-  function syncConnectionModeControls() {
-    const enabled = document.getElementById('enable-connections')?.checked ?? false;
-    const modeRadios = document.querySelectorAll('input[name="connection-mode"]');
-    const isKNearest = document.querySelector('input[name="connection-mode"][value="k-nearest"]')?.checked ?? false;
-
-    // Enable/disable radios themselves
-    modeRadios.forEach(r => { r.disabled = !enabled; });
-
-    // Distance controls: enabled only in distance mode
-    const distEls = ['connection-slider', 'connection-number'];
-    distEls.forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.disabled = !enabled || isKNearest;
-    });
-
-    // K-nearest controls: enabled only in k-nearest mode
-    const kEls = ['connection-k-slider', 'connection-k-number'];
-    kEls.forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.disabled = !enabled || !isKNearest;
-    });
-  }
-
-  document.getElementById('enable-connections')?.addEventListener('change', syncConnectionModeControls);
-  document.querySelectorAll('input[name="connection-mode"]').forEach(r => {
-    r.addEventListener('change', syncConnectionModeControls);
-  });
-  syncConnectionModeControls();
-  syncSliderPair('connection-opacity-slider', 'connection-opacity-number', 'connection-opacity-value');
-  syncSliderPair('connection-width-slider', 'connection-width-number');
-  syncSliderPair('connection-fade-slider', 'connection-fade-number');
-  syncSliderPair('connection-label-size-slider', 'connection-label-size-number');
-
-  bindEnableGroup('enable-isolation-filter', [
-    'isolation-slider', 'isolation-number',
-    'isolation-tolerance-slider',
-    'isolation-grid-slider', 'isolation-grid-number'
-  ]);
-  syncSliderPair('isolation-slider', 'isolation-number', 'isolation-value');
-  bindDisplayOnlySlider('isolation-tolerance-slider', 'isolation-tolerance-value');
-  syncSliderPair('isolation-grid-slider', 'isolation-grid-number');
-
-  bindEnableGroup('enable-density-filter', [
-    'density-slider', 'density-number',
-    'density-tolerance-slider',
-    'density-bottom-slider', 'density-bottom-number',
-    'density-top-slider', 'density-top-number',
-    'density-grid-slider', 'density-grid-number',
-    'density-opacity-slider', 'density-opacity-number'
-  ]);
-  syncSliderPair('density-slider', 'density-number', 'density-value');
-  bindDisplayOnlySlider('density-tolerance-slider', 'density-tolerance-value');
-  syncSliderPair('density-bottom-slider', 'density-bottom-number', 'density-bottom-value');
-  syncSliderPair('density-top-slider', 'density-top-number', 'density-top-value');
-  syncSliderPair('density-grid-slider', 'density-grid-number');
-  syncSliderPair('density-opacity-slider', 'density-opacity-number', 'density-opacity-value');
-  bindDensityPreferencesShortcut();
-
-  syncSliderPair('star-opacity-slider', 'star-opacity-number', 'star-opacity-value');
-  syncSliderPair('star-name-opacity-slider', 'star-name-opacity-number', 'star-name-opacity-value');
-  syncSliderPair('min-distance-slider', 'min-distance-number');
-  syncSliderPair('max-distance-slider', 'max-distance-number');
-
-  syncSliderPair('cloud-density-radius-slider', 'cloud-density-radius-number');
-  syncSliderPair('cloud-density-opacity-slider', 'cloud-density-opacity-number');
-  syncSliderPair('cloud-opacity-slider', 'cloud-opacity-number');
-
-  syncSliderPair('constellation-line-opacity-slider', 'constellation-line-opacity-number', 'constellation-line-opacity-value');
-  bindClampedSlider('constellation-line-width-slider', 'constellation-line-width-number', 'constellation-line-width-value', 0.1, 5);
-  syncSliderPair('constellation-name-opacity-slider', 'constellation-name-opacity-number', 'constellation-name-opacity-value');
-  syncSliderPair('plane-opacity-slider', 'plane-opacity-number', 'plane-opacity-value');
-
-  bindToggleAllDustClouds();
-  bindDustCloudModeControls();
-
-  const fullscreenControls = bindFullscreenControls();
-
-  return {
-    dispose() {
-      fullscreenControls.dispose();
-    }
-  };
-}
-
-export async function setupFilterUI(allStars) {
-  const filterForm = document.getElementById('filters-form');
-  if (!filterForm) {
-    logWarn('[setupFilterUI] No #filters-form found in DOM.');
-    return;
-  }
-
-  try {
-    await loadStellarClassData();
-    populateDustCloudSelection();
-    scGenerate(allStars);
-
-    filterForm.querySelectorAll('legend.collapsible').forEach(bindCollapsibleLegend);
-    initSliderSync();
-
-    await Promise.all([
-      loadConstellationBoundaries(),
-      loadConstellationCenters(),
-      loadConstellationFullNames()
-    ]);
-    document.dispatchEvent(new Event('astrography:filters-ready'));
-  } catch (error) {
-    logError('[setupFilterUI] Failed to initialize filter UI:', error);
-    throw error;
-  }
-}
-
-export { scGenerate as generateStellarClassFilters };

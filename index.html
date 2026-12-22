@@ -2,490 +2,429 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="X-UA-Compatible" content="IE=edge" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Astrography</title>
+  <meta name="description" content="Interactive 3D map, sky map and globe of more than 9,000 stars within 100 light-years of the Sun." />
+  <meta name="theme-color" content="#0b1020" />
+  <title>Astrography – maps of the nearby stars</title>
   <link rel="icon" href="favicon.ico" sizes="any" />
   <link rel="icon" href="favicon.svg" type="image/svg+xml" />
-
-  <link rel="stylesheet" href="styles/base.css?v=1776519673389" />
-  <link rel="stylesheet" href="styles/sidebar.css?v=1776519673389" />
-  <link rel="stylesheet" href="styles/layout.css?v=1776519673389" />
-  <link rel="stylesheet" href="styles/panels.css?v=1776519673389" />
-  <link rel="stylesheet" href="styles/overlays.css?v=1776519673389" />
-  <link rel="stylesheet" href="styles/responsive.css?v=1776519673389" />
-  <link rel="stylesheet" href="styles/theme.css?v=1776519673389" />
+  <link rel="preload" href="styles/fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="styles/base.css" />
+  <link rel="stylesheet" href="styles/sidebar.css" />
+  <link rel="stylesheet" href="styles/maps.css" />
   <link rel="modulepreload" href="src/main.js" />
   <link rel="modulepreload" href="src/app/createApp.js" />
-  <link rel="modulepreload" href="src/app/mapManager.js" />
-  <link rel="modulepreload" href="src/app/uvMapManager.js" />
-  <link rel="modulepreload" href="src/features/filters/pipeline/filterPipeline.js" />
-  <script>
-    document.documentElement.setAttribute("data-theme", "observatory");
-  </script>
+  <link rel="modulepreload" href="src/vendor/three.js" />
+  <link rel="modulepreload" href="vendor/three/three.module.js" />
 </head>
 <body>
-  <div id="progress-bar-container" role="status" aria-live="polite" aria-label="Loading progress">
-    <div id="progress-bar-track">
-      <div id="progress-bar-fill"></div>
-    </div>
-    <span id="progress-bar-label">Initializing...</span>
-  </div>
-
   <header>
-    <button id="menu-toggle" aria-label="Toggle Menu" aria-controls="filters-sidebar" aria-expanded="false">&#9776;</button>
+    <button type="button" id="menu-toggle" aria-controls="filters-sidebar" aria-expanded="false">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" /></svg><span>Settings</span>
+    </button>
     <h1>Astrography</h1>
+    <p id="star-count" role="status"></p>
+    <div id="star-search" class="star-search">
+      <input type="search" id="star-search-input" placeholder="Find a star" aria-label="Find a star" autocomplete="off" spellcheck="false"
+        role="combobox" aria-expanded="false" aria-controls="star-search-results" aria-autocomplete="list" />
+      <ul id="star-search-results" role="listbox" aria-label="Stars" hidden></ul>
+    </div>
   </header>
 
   <div class="main-container">
-    <aside id="filters-sidebar" class="sidebar">
-      <h2>Filters</h2>
+    <aside id="filters-sidebar" class="sidebar" aria-label="Settings">
+      <div class="settings-search">
+        <input type="search" id="settings-search" placeholder="Search settings" aria-label="Search settings" />
+      </div>
       <form id="filters-form">
-        <div class="ag-section"><span class="ag-section-label">Scope</span></div>
+        <h3 class="ag-section">View</h3>
 
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Projections</legend>
+        <details class="panel" id="panel-maps">
+          <summary>Maps</summary>
           <div class="filter-content">
-            <div class="filter-item">
-              <input type="checkbox" id="map-true" name="map-projection" value="true" checked />
-              <label for="map-true">True Coordinates</label>
-            </div>
-            <div class="filter-item">
-              <input type="checkbox" id="map-equirectangular" name="map-projection" value="equirectangular" checked />
-              <label for="map-equirectangular">Map (UV / Equirectangular)</label>
-            </div>
-            <div class="filter-item">
-              <input type="checkbox" id="map-globe" name="map-projection" value="globe" checked />
-              <label for="map-globe">Globe</label>
-            </div>
+            <label class="filter-item"><input type="checkbox" id="map-true" name="map-projection" value="true" checked /><span>3D map</span></label>
+            <label class="filter-item"><input type="checkbox" id="map-equirectangular" name="map-projection" value="equirectangular" checked /><span>Sky map</span></label>
+            <label class="filter-item"><input type="checkbox" id="map-globe" name="map-projection" value="globe" checked /><span>Globe</span></label>
+            <h4 class="filter-subhead">Aids</h4>
+            <label class="filter-item"><input type="checkbox" id="show-grid" name="show-grid" checked /><span>Grid and distance rings</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-legend" name="show-legend" checked /><span>Legend</span></label>
+            <label class="filter-item"><input type="checkbox" id="globe-opaque-surface" name="globe-opaque-surface" checked /><span>Solid globe</span></label>
+            <p class="hint">Switch off to see through to the far side of the sky.</p>
           </div>
-        </fieldset>
+        </details>
 
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Distance Range <span id="distance-viewpoint-label" class="ag-legend-meta"></span></legend>
+        <details class="panel" id="panel-distance">
+          <summary>Distance <span id="distance-viewpoint-label" class="summary-note">from the Sun</span></summary>
           <div class="filter-content">
-            <div class="filter-item">
-              <label for="min-distance-slider">Minimum:</label>
-              <input type="range" id="min-distance-slider" name="min-distance" min="0" max="100" value="0" />
-              <input type="number" id="min-distance-number" name="min-distance" min="0" max="100" value="0" />
+            <div class="filter-item range-item">
+              <label for="min-distance-slider">Nearest</label>
+              <span class="range-value"><input type="number" id="min-distance-number" min="0" max="100" step="1" value="0" aria-label="Nearest" /><span class="unit">LY</span></span>
+              <input type="range" id="min-distance-slider" name="min-distance" min="0" max="100" step="1" value="0" />
             </div>
-            <div class="filter-item">
-              <label for="max-distance-slider">Maximum:</label>
-              <input type="range" id="max-distance-slider" name="max-distance" min="0" max="100" value="20" />
-              <input type="number" id="max-distance-number" name="max-distance" min="0" max="100" value="20" />
+            <div class="filter-item range-item">
+              <label for="max-distance-slider">Farthest</label>
+              <span class="range-value"><input type="number" id="max-distance-number" min="1" max="100" step="1" value="20" aria-label="Farthest" /><span class="unit">LY</span></span>
+              <input type="range" id="max-distance-slider" name="max-distance" min="1" max="100" step="1" value="20" />
             </div>
+            <p class="hint" id="distance-note" hidden></p>
           </div>
-        </fieldset>
+        </details>
 
-        <div class="ag-section"><span class="ag-section-label">Stars</span></div>
+        <h3 class="ag-section">Stars</h3>
 
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Stellar Class</legend>
+        <details class="panel" id="panel-classes">
+          <summary>Stars and names</summary>
           <div class="filter-content">
+            <label class="filter-item"><input type="radio" id="stars-shown-all" name="stars-shown" value="all" checked /><span>All stars</span></label>
+            <label class="filter-item"><input type="radio" id="stars-shown-visible" name="stars-shown" value="visible" /><span>Visible to the naked eye (magnitude 6 or brighter)</span></label>
+            <h4 class="filter-subhead">By spectral class</h4>
             <div id="stellar-class-selection-container"></div>
           </div>
-        </fieldset>
+        </details>
 
-        <div class="ag-section"><span class="ag-section-label">Connections</span></div>
-
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Connections</legend>
+        <details class="panel" id="panel-appearance">
+          <summary>Appearance</summary>
           <div class="filter-content">
-            <div class="filter-item">
-              <input type="checkbox" id="enable-connections" name="enable-connections" />
-              <label for="enable-connections">Enable Connections</label>
+            <h4 class="filter-subhead">Color</h4>
+            <label class="filter-item"><input type="radio" id="color-stellar-class" name="color" value="stellar-class" checked /><span>Spectral class</span></label>
+            <label class="filter-item"><input type="radio" id="color-constellation" name="color" value="constellation" /><span>Constellation</span></label>
+            <label class="filter-item"><input type="radio" id="color-galactic-plane" name="color" value="galactic-plane" /><span>Height above the galactic plane</span></label>
+            <h4 class="filter-subhead">Size</h4>
+            <label class="filter-item"><input type="radio" id="size-stellar-class" name="size" value="stellar-class" checked /><span>Spectral class</span></label>
+            <label class="filter-item"><input type="radio" id="size-distance" name="size" value="distance" /><span>Distance (nearest largest)</span></label>
+            <h4 class="filter-subhead">Brightness</h4>
+            <label class="filter-item"><input type="radio" id="opacity-absolute-mag" name="opacity" value="absolute-magnitude" checked /><span>True brightness (absolute magnitude)</span></label>
+            <label class="filter-item"><input type="radio" id="opacity-75" name="opacity" value="75" /><span>The same for all stars</span></label>
+            <div class="filter-item range-item">
+              <label for="star-opacity-slider">Star opacity</label>
+              <span class="range-value"><input type="number" id="star-opacity-number" min="0" max="100" step="1" value="100" aria-label="Star opacity" /><span class="unit">%</span></span>
+              <input type="range" id="star-opacity-slider" name="star-opacity" min="0" max="100" step="1" value="100" />
             </div>
-            <div class="filter-item">
-              <label>
-                <input type="radio" name="connection-mode" value="distance" checked disabled />
-                Max Distance (LY)
-              </label>
-              <input type="range" id="connection-slider" name="connections" min="1" max="50" value="7" disabled />
-              <input type="number" id="connection-number" name="connections" min="1" max="50" value="7" disabled />
+            <h4 class="filter-subhead">Names</h4>
+            <div class="filter-item range-item">
+              <label for="star-name-opacity-slider">Name opacity</label>
+              <span class="range-value"><input type="number" id="star-name-opacity-number" min="0" max="100" step="1" value="100" aria-label="Name opacity" /><span class="unit">%</span></span>
+              <input type="range" id="star-name-opacity-slider" name="star-name-opacity" min="0" max="100" step="1" value="100" />
             </div>
-            <div class="filter-item">
-              <label>
-                <input type="radio" name="connection-mode" value="k-nearest" disabled />
-                K Nearest Systems
-              </label>
-              <input type="range" id="connection-k-slider" name="connection-k-nearest" min="1" max="20" value="3" disabled />
-              <input type="number" id="connection-k-number" name="connection-k-nearest" min="1" max="20" value="3" disabled />
-            </div>
+            <label class="filter-item"><input type="checkbox" id="show-distance-in-labels" name="show-distance-in-labels" checked /><span>Show the distance after the name</span></label>
+            <details class="sub-panel">
+              <summary>Sizes by spectral class</summary>
+              <div id="stellar-class-preferences-container"></div>
+            </details>
           </div>
-        </fieldset>
+        </details>
 
-        <div class="ag-section"><span class="ag-section-label">Density</span></div>
+        <h3 class="ag-section">Space between the stars</h3>
 
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Density</legend>
+        <details class="panel" id="panel-connections" data-active-when="enable-connections">
+          <summary>Connections</summary>
           <div class="filter-content">
-            <div class="filter-item">
-              <input type="checkbox" id="enable-density-filter" name="enable-density-filter" />
-              <label for="enable-density-filter">Enable Density Filter</label>
+            <label class="filter-item"><input type="checkbox" id="enable-connections" name="enable-connections" /><span>Connect nearby stars</span></label>
+            <fieldset class="dependent" data-needs="enable-connections">
+            <label class="filter-item"><input type="radio" id="connection-mode-distance" name="connection-mode" value="distance" checked /><span>All stars up to a distance</span></label>
+            <fieldset class="dependent" data-needs="connection-mode-distance">
+            <div class="filter-item range-item">
+              <label for="connection-slider">Longest connection</label>
+              <span class="range-value"><input type="number" id="connection-number" min="1" max="50" step="0.5" value="7" aria-label="Longest connection" /><span class="unit">LY</span></span>
+              <input type="range" id="connection-slider" name="connections" min="1" max="50" step="0.5" value="7" />
             </div>
-            <div class="filter-item">
-              <label for="density-slider">Density Radius (LY):</label>
-              <input type="range" id="density-slider" name="density" min="1" max="20" value="10" disabled />
-              <input type="number" id="density-number" name="density" min="1" max="20" value="10" disabled />
-              <span id="density-value">10</span>
+            </fieldset>
+            <label class="filter-item"><input type="radio" id="connection-mode-k-nearest" name="connection-mode" value="k-nearest" /><span>The nearest systems of each star</span></label>
+            <fieldset class="dependent" data-needs="connection-mode-k-nearest">
+            <div class="filter-item range-item">
+              <label for="connection-k-slider">Number of systems</label>
+              <span class="range-value"><input type="number" id="connection-k-number" min="1" max="20" step="1" value="3" aria-label="Number of systems" /></span>
+              <input type="range" id="connection-k-slider" name="connection-k-nearest" min="1" max="20" step="1" value="3" />
             </div>
-            <div class="filter-item filter-button-row">
-              <button type="button" id="open-density-preferences">Density Preferences</button>
+            </fieldset>
+            <h4 class="filter-subhead">Look</h4>
+            <div class="filter-item range-item">
+              <label for="connection-opacity-slider">Opacity</label>
+              <span class="range-value"><input type="number" id="connection-opacity-number" min="0" max="100" step="1" value="60" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="connection-opacity-slider" name="connection-opacity" min="0" max="100" step="1" value="60" />
             </div>
+            <div class="filter-item range-item">
+              <label for="connection-width-slider">Thickness of the shortest</label>
+              <span class="range-value"><input type="number" id="connection-width-number" min="1" max="10" step="0.5" value="2.5" aria-label="Thickness of the shortest" /><span class="unit">px</span></span>
+              <input type="range" id="connection-width-slider" name="connection-width" min="1" max="10" step="0.5" value="2.5" />
+            </div>
+            <div class="filter-item range-item">
+              <label for="connection-softness-slider">Soft edges</label>
+              <span class="range-value"><input type="number" id="connection-softness-number" min="0" max="100" step="1" value="20" aria-label="Soft edges" /><span class="unit">%</span></span>
+              <input type="range" id="connection-softness-slider" name="connection-softness" min="0" max="100" step="1" value="20" />
+            </div>
+            <label class="filter-item"><input type="checkbox" id="show-connection-distances" name="show-connection-distances" checked /><span>Show distances</span></label>
+            <div class="filter-item range-item">
+              <label for="connection-label-size-slider">Distance text size</label>
+              <span class="range-value"><input type="number" id="connection-label-size-number" min="0.5" max="3" step="0.1" value="1" aria-label="Distance text size" /><span class="unit">×</span></span>
+              <input type="range" id="connection-label-size-slider" name="connection-label-size" min="0.5" max="3" step="0.1" value="1" />
+            </div>
+            </fieldset>
           </div>
-        </fieldset>
+        </details>
 
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Isolation</legend>
+        <details class="panel" id="panel-density" data-active-when="enable-density-filter">
+          <summary>Crowded and empty space</summary>
           <div class="filter-content">
-            <div class="filter-item">
-              <input type="checkbox" id="enable-isolation-filter" name="enable-isolation-filter" />
-              <label for="enable-isolation-filter">Enable Isolation Filter</label>
+            <label class="filter-item"><input type="checkbox" id="enable-density-filter" name="enable-density-filter" /><span>Mark the most crowded and the emptiest places</span></label>
+            <fieldset class="dependent" data-needs="enable-density-filter">
+            <div class="filter-item range-item">
+              <label for="density-slider">Count stars within</label>
+              <span class="range-value"><input type="number" id="density-number" min="1" max="20" step="1" value="10" aria-label="Count stars within" /><span class="unit">LY</span></span>
+              <input type="range" id="density-slider" name="density" min="1" max="20" step="1" value="10" />
             </div>
-            <div class="filter-item">
-              <label for="isolation-slider">Isolation Distance (LY):</label>
-              <input type="range" id="isolation-slider" name="isolation" min="1" max="20" value="5" disabled />
-              <input type="number" id="isolation-number" name="isolation" min="1" max="20" value="5" disabled />
-              <span id="isolation-value">5</span>
+            <div class="filter-item range-item">
+              <label for="density-top-slider">Most crowded</label>
+              <span class="range-value"><input type="number" id="density-top-number" min="1" max="50" step="1" value="10" aria-label="Most crowded" /><span class="unit">%</span></span>
+              <input type="range" id="density-top-slider" name="density-top-percent" min="1" max="50" step="1" value="10" />
             </div>
-            <div class="filter-item">
-              <label>Ignore closest stars: <span id="isolation-tolerance-value">0</span></label>
-              <input type="range" id="isolation-tolerance-slider" name="isolation-tolerance" min="0" max="10" value="0" disabled />
+            <div class="filter-item range-item">
+              <label for="density-bottom-slider">Emptiest</label>
+              <span class="range-value"><input type="number" id="density-bottom-number" min="1" max="50" step="1" value="10" aria-label="Emptiest" /><span class="unit">%</span></span>
+              <input type="range" id="density-bottom-slider" name="density-bottom-percent" min="1" max="50" step="1" value="10" />
             </div>
-            <div class="filter-item">
-              <label for="isolation-grid-slider">Grid Subdivision:</label>
-              <input type="range" id="isolation-grid-slider" name="isolation-grid-size" min="-10" max="10" step="1" value="1" disabled />
-              <input type="number" id="isolation-grid-number" name="isolation-grid-size" min="-10" max="10" step="1" value="1" disabled />
+            <div class="filter-item range-item">
+              <label for="density-tolerance-slider">Leave out the closest stars</label>
+              <span class="range-value"><input type="number" id="density-tolerance-number" min="0" max="10" step="1" value="0" aria-label="Leave out the closest stars" /></span>
+              <input type="range" id="density-tolerance-slider" name="density-tolerance" min="0" max="10" step="1" value="0" />
             </div>
+            <div class="filter-item range-item">
+              <label for="density-cell-slider">Cell size</label>
+              <span class="range-value"><input type="number" id="density-cell-number" min="1" max="12" step="0.5" value="3" aria-label="Cell size" /><span class="unit">LY</span></span>
+              <input type="range" id="density-cell-slider" name="density-cell-size" min="1" max="12" step="0.5" value="3" />
+            </div>
+            <div class="filter-item range-item">
+              <label for="density-opacity-slider">Opacity</label>
+              <span class="range-value"><input type="number" id="density-opacity-number" min="0" max="100" step="1" value="100" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="density-opacity-slider" name="density-opacity" min="0" max="100" step="1" value="100" />
+            </div>
+            <p class="hint" data-overlay-note="density" hidden></p>
+            </fieldset>
           </div>
-        </fieldset>
+        </details>
 
-        <div class="ag-section"><span class="ag-section-label">Dust Clouds</span></div>
-
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Dust Clouds</legend>
+        <details class="panel" id="panel-isolation" data-active-when="enable-isolation-filter">
+          <summary>Isolated space</summary>
           <div class="filter-content">
-            <div class="filter-item filter-button-row">
-              <button type="button" id="toggle-all-dust-clouds">Toggle All Clouds</button>
+            <label class="filter-item"><input type="checkbox" id="enable-isolation-filter" name="enable-isolation-filter" /><span>Mark places far from every star</span></label>
+            <fieldset class="dependent" data-needs="enable-isolation-filter">
+            <div class="filter-item range-item">
+              <label for="isolation-slider">At least this far from any star</label>
+              <span class="range-value"><input type="number" id="isolation-number" min="1" max="20" step="0.5" value="5" aria-label="At least this far from any star" /><span class="unit">LY</span></span>
+              <input type="range" id="isolation-slider" name="isolation" min="1" max="20" step="0.5" value="5" />
             </div>
+            <div class="filter-item range-item">
+              <label for="isolation-tolerance-slider">Leave out the closest stars</label>
+              <span class="range-value"><input type="number" id="isolation-tolerance-number" min="0" max="10" step="1" value="0" aria-label="Leave out the closest stars" /></span>
+              <input type="range" id="isolation-tolerance-slider" name="isolation-tolerance" min="0" max="10" step="1" value="0" />
+            </div>
+            <div class="filter-item range-item">
+              <label for="isolation-cell-slider">Cell size</label>
+              <span class="range-value"><input type="number" id="isolation-cell-number" min="1" max="12" step="0.5" value="3" aria-label="Cell size" /><span class="unit">LY</span></span>
+              <input type="range" id="isolation-cell-slider" name="isolation-cell-size" min="1" max="12" step="0.5" value="3" />
+            </div>
+            <div class="filter-item range-item">
+              <label for="isolation-opacity-slider">Opacity</label>
+              <span class="range-value"><input type="number" id="isolation-opacity-number" min="0" max="100" step="1" value="100" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="isolation-opacity-slider" name="isolation-opacity" min="0" max="100" step="1" value="100" />
+            </div>
+            <p class="hint" data-overlay-note="isolation" hidden></p>
+            </fieldset>
+          </div>
+        </details>
+
+        <details class="panel" id="panel-clouds" data-active-when="dust-clouds">
+          <summary>Dust clouds</summary>
+          <div class="filter-content">
+            <p class="hint">Each cloud was found in the light of the stars behind it. The numbers say how many of those stars are in the shown distance range.</p>
+            <div class="filter-item filter-button-row"><button type="button" id="toggle-all-dust-clouds">Select all</button></div>
             <div id="dust-cloud-selection-container"></div>
+            <h4 class="filter-subhead">Shown as</h4>
+            <label class="filter-item"><input type="radio" id="dust-cloud-mode-density" name="dust-cloud-mode" value="density" checked /><span>Haze around the stars</span></label>
+            <fieldset class="dependent" data-needs="dust-cloud-mode-density">
+            <div class="filter-item range-item">
+              <label for="cloud-density-radius-slider">Reach</label>
+              <span class="range-value"><input type="number" id="cloud-density-radius-number" min="1" max="20" step="1" value="5" aria-label="Reach" /><span class="unit">LY</span></span>
+              <input type="range" id="cloud-density-radius-slider" name="cloud-density-radius" min="1" max="20" step="1" value="5" />
+            </div>
+            <div class="filter-item range-item">
+              <label for="cloud-density-opacity-slider">Opacity</label>
+              <span class="range-value"><input type="number" id="cloud-density-opacity-number" min="0" max="100" step="1" value="100" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="cloud-density-opacity-slider" name="cloud-density-opacity" min="0" max="100" step="1" value="100" />
+            </div>
+            </fieldset>
+            <label class="filter-item"><input type="radio" id="dust-cloud-mode-lines" name="dust-cloud-mode" value="lines" /><span>Lines between the stars</span></label>
+            <fieldset class="dependent" data-needs="dust-cloud-mode-lines">
+            <div class="filter-item range-item">
+              <label for="cloud-opacity-slider">Opacity</label>
+              <span class="range-value"><input type="number" id="cloud-opacity-number" min="0" max="100" step="1" value="100" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="cloud-opacity-slider" name="cloud-opacity" min="0" max="100" step="1" value="100" />
+            </div>
+            </fieldset>
           </div>
-        </fieldset>
+        </details>
 
-        <div class="ag-section"><span class="ag-section-label">Preferences</span></div>
+        <h3 class="ag-section">Sky</h3>
 
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Scope</legend>
+        <details class="panel" id="panel-constellations">
+          <summary>Constellations</summary>
           <div class="filter-content">
-            <div class="filter-item">
-              <input type="checkbox" id="globe-opaque-surface" name="globe-opaque-surface" checked />
-              <label for="globe-opaque-surface">Opaque Globe Surface</label>
+            <p class="hint viewpoint-note" hidden>Only shown from the Sun: elsewhere the constellations look different.</p>
+            <label class="filter-item"><input type="checkbox" id="show-constellation-boundaries" name="show-constellation-boundaries" checked data-sun-only /><span>Boundaries</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-constellation-names" name="show-constellation-names" checked data-sun-only /><span>Names</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-constellation-overlay" name="show-constellation-overlay" data-sun-only /><span>Colored areas</span></label>
+            <div class="filter-item range-item">
+              <label for="constellation-line-opacity-slider">Boundary opacity</label>
+              <span class="range-value"><input type="number" id="constellation-line-opacity-number" min="0" max="100" step="1" value="40" aria-label="Boundary opacity" /><span class="unit">%</span></span>
+              <input type="range" id="constellation-line-opacity-slider" name="constellation-line-opacity" min="0" max="100" step="1" value="40" />
+            </div>
+            <div class="filter-item range-item">
+              <label for="constellation-line-width-slider">Boundary thickness</label>
+              <span class="range-value"><input type="number" id="constellation-line-width-number" min="0.5" max="5" step="0.1" value="1" aria-label="Boundary thickness" /><span class="unit">px</span></span>
+              <input type="range" id="constellation-line-width-slider" name="constellation-line-width" min="0.5" max="5" step="0.1" value="1" />
+            </div>
+            <div class="filter-item range-item">
+              <label for="constellation-name-opacity-slider">Name opacity</label>
+              <span class="range-value"><input type="number" id="constellation-name-opacity-number" min="0" max="100" step="1" value="80" aria-label="Name opacity" /><span class="unit">%</span></span>
+              <input type="range" id="constellation-name-opacity-slider" name="constellation-name-opacity" min="0" max="100" step="1" value="80" />
             </div>
           </div>
-        </fieldset>
+        </details>
 
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Stars</legend>
+        <details class="panel" id="panel-planes">
+          <summary>Reference planes</summary>
           <div class="filter-content">
-            <div class="filter-subhead">Magnitude Filtering</div>
-            <div class="filter-item">
-              <input type="radio" id="stars-shown-all" name="stars-shown" value="all" checked />
-              <label for="stars-shown-all">All Stars</label>
+            <label class="filter-item"><input type="checkbox" id="show-galactic-plane" name="show-galactic-plane" /><span>Plane of the galaxy</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-ecliptic-plane" name="show-ecliptic-plane" data-sun-only /><span>Ecliptic (plane of the Earth’s orbit)</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-celestial-equator" name="show-celestial-equator" data-sun-only /><span>Celestial equator</span></label>
+            <p class="hint viewpoint-note" hidden>The ecliptic and the equator are only shown from the Sun.</p>
+            <div class="filter-item range-item">
+              <label for="plane-opacity-slider">Opacity</label>
+              <span class="range-value"><input type="number" id="plane-opacity-number" min="0" max="100" step="1" value="50" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="plane-opacity-slider" name="plane-opacity" min="0" max="100" step="1" value="50" />
             </div>
-            <div class="filter-item">
-              <input type="radio" id="stars-shown-visible" name="stars-shown" value="visible" />
-              <label for="stars-shown-visible">Visible Stars (Magnitude &le; 6)</label>
-            </div>
-
-            <div class="filter-subhead">Size Mode</div>
-            <div class="filter-item">
-              <input type="radio" id="size-stellar-class" name="size" value="stellar-class" checked />
-              <label for="size-stellar-class">Stellar Class-Based</label>
-            </div>
-            <div class="filter-item">
-              <input type="radio" id="size-distance" name="size" value="distance" />
-              <label for="size-distance">Distance-Based</label>
-            </div>
-
-            <div class="filter-subhead">Color Mode</div>
-            <div class="filter-item">
-              <input type="radio" id="color-stellar-class" name="color" value="stellar-class" checked />
-              <label for="color-stellar-class">Stellar Class-Based</label>
-            </div>
-            <div class="filter-item">
-              <input type="radio" id="color-constellation" name="color" value="constellation" />
-              <label for="color-constellation">Constellation</label>
-            </div>
-            <div class="filter-item">
-              <input type="radio" id="color-galactic-plane" name="color" value="galactic-plane" />
-              <label for="color-galactic-plane">Galactic Plane</label>
-            </div>
-
-            <div class="filter-subhead">Opacity Mode</div>
-            <div class="filter-item">
-              <input type="radio" id="opacity-absolute-mag" name="opacity" value="absolute-magnitude" checked />
-              <label for="opacity-absolute-mag">Absolute Magnitude-Based</label>
-            </div>
-            <div class="filter-item">
-              <input type="radio" id="opacity-75" name="opacity" value="75" />
-              <label for="opacity-75">75% Opacity</label>
-            </div>
-            <div class="filter-item">
-              <label for="star-opacity-slider">Star Opacity:</label>
-              <input type="range" id="star-opacity-slider" name="star-opacity" min="0" max="100" value="100" step="1" />
-              <input type="number" id="star-opacity-number" name="star-opacity" min="0" max="100" value="100" step="1" />
-              <span id="star-opacity-value">100</span>%
-            </div>
-            <div class="filter-item">
-              <label for="star-name-opacity-slider">Star Name Opacity:</label>
-              <input type="range" id="star-name-opacity-slider" name="star-name-opacity" min="0" max="100" value="100" step="1" />
-              <input type="number" id="star-name-opacity-number" name="star-name-opacity" min="0" max="100" value="100" step="1" />
-              <span id="star-name-opacity-value">100</span>%
-            </div>
-            <div class="filter-item">
-              <input type="checkbox" id="show-distance-in-labels" name="show-distance-in-labels" checked />
-              <label for="show-distance-in-labels">Show Distance In Star Labels</label>
-            </div>
-
-            <div class="filter-subhead">Stellar Class Display</div>
-            <div id="stellar-class-preferences-container"></div>
           </div>
-        </fieldset>
+        </details>
 
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Connections</legend>
+        <h3 class="ag-section">This app</h3>
+
+        <details class="panel" id="panel-settings">
+          <summary>Settings</summary>
           <div class="filter-content">
-            <div class="filter-item">
-              <label for="connection-opacity-slider">Line Opacity:</label>
-              <input type="range" id="connection-opacity-slider" name="connection-opacity" min="0" max="100" value="50" step="1" disabled />
-              <input type="number" id="connection-opacity-number" name="connection-opacity" min="0" max="100" value="50" step="1" disabled />
-              <span id="connection-opacity-value">50</span>%
-            </div>
-            <div class="filter-item">
-              <label for="connection-width-slider">Max Thickness:</label>
-              <input type="range" id="connection-width-slider" name="connection-width" min="1" max="10" value="5" step="0.5" disabled />
-              <input type="number" id="connection-width-number" name="connection-width" min="1" max="10" value="5" step="0.5" disabled />
-            </div>
-            <div class="filter-item">
-              <label for="connection-fade-slider">Edge Hardness:</label>
-              <input type="range" id="connection-fade-slider" name="connection-fade" min="0.5" max="5" value="1" step="0.1" disabled />
-              <input type="number" id="connection-fade-number" name="connection-fade" min="0.5" max="5" value="1" step="0.1" disabled />
-            </div>
-            <div class="filter-item">
-              <label for="connection-label-size-slider">Label Size:</label>
-              <input type="range" id="connection-label-size-slider" name="connection-label-size" min="0.5" max="5" value="1" step="0.1" disabled />
-              <input type="number" id="connection-label-size-number" name="connection-label-size" min="0.5" max="5" value="1" step="0.1" disabled />
-            </div>
+            <label class="filter-item"><input type="checkbox" id="enable-star-interactions" name="enable-star-interactions" checked /><span>Show star details on hover and click</span></label>
+            <label class="filter-item"><input type="checkbox" id="enable-save-presets" name="enable-save-presets" /><span>Remember my settings on this device</span></label>
+            <p class="hint">Switching this off deletes the saved settings.</p>
+            <div class="filter-item filter-button-row"><button type="button" id="reset-filters">Reset all settings</button></div>
           </div>
-        </fieldset>
+        </details>
 
-        <fieldset id="density-preferences-fieldset">
-          <legend class="collapsible" aria-expanded="false">Density Tuning</legend>
-          <div class="filter-content">
-            <div class="filter-subhead">Sensitivity</div>
-            <div class="filter-item">
-              <label>Ignore closest stars: <span id="density-tolerance-value">0</span></label>
-              <input type="range" id="density-tolerance-slider" name="density-tolerance" min="0" max="10" value="0" disabled />
-            </div>
-            <div class="filter-item">
-              <label for="density-bottom-slider">Bottom Cells %:</label>
-              <input type="range" id="density-bottom-slider" name="density-bottom-percent" min="1" max="50" value="10" step="1" disabled />
-              <input type="number" id="density-bottom-number" name="density-bottom-percent" min="1" max="50" value="10" step="1" disabled />
-              <span id="density-bottom-value">10</span>%
-            </div>
-            <div class="filter-item">
-              <label for="density-top-slider">Top Cells %:</label>
-              <input type="range" id="density-top-slider" name="density-top-percent" min="1" max="50" value="10" step="1" disabled />
-              <input type="number" id="density-top-number" name="density-top-percent" min="1" max="50" value="10" step="1" disabled />
-              <span id="density-top-value">10</span>%
-            </div>
-
-            <div class="filter-subhead">Display</div>
-            <div class="filter-item">
-              <label for="density-grid-slider">Grid Subdivision:</label>
-              <input type="range" id="density-grid-slider" name="density-grid-size" min="-10" max="10" step="1" value="1" disabled />
-              <input type="number" id="density-grid-number" name="density-grid-size" min="-10" max="10" step="1" value="1" disabled />
-            </div>
-            <div class="filter-item">
-              <label for="density-opacity-slider">Overlay Opacity:</label>
-              <input type="range" id="density-opacity-slider" name="density-opacity" min="0" max="100" value="100" step="1" disabled />
-              <input type="number" id="density-opacity-number" name="density-opacity" min="0" max="100" value="100" step="1" disabled />
-              <span id="density-opacity-value">100</span>%
-            </div>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Dust Clouds</legend>
-          <div class="filter-content">
-            <div class="filter-subhead">Mode</div>
-            <div class="filter-item">
-              <input type="radio" id="dust-cloud-mode-density" name="dust-cloud-mode" value="density" checked />
-              <label for="dust-cloud-mode-density">Density Overlay</label>
-            </div>
-            <div class="filter-item">
-              <input type="radio" id="dust-cloud-mode-lines" name="dust-cloud-mode" value="lines" />
-              <label for="dust-cloud-mode-lines">Cloud Lines</label>
-            </div>
-
-            <div class="filter-subhead">Density Overlay</div>
-            <div class="filter-item">
-              <label for="cloud-density-radius-slider">Radius:</label>
-              <input type="range" id="cloud-density-radius-slider" name="cloud-density-radius" min="1" max="20" value="5" />
-              <input type="number" id="cloud-density-radius-number" name="cloud-density-radius" min="1" max="20" value="5" />
-            </div>
-            <div class="filter-item">
-              <label for="cloud-density-opacity-slider">Overlay Opacity:</label>
-              <input type="range" id="cloud-density-opacity-slider" name="cloud-density-opacity" min="0" max="100" value="100" step="1" />
-              <input type="number" id="cloud-density-opacity-number" name="cloud-density-opacity" min="0" max="100" value="100" step="1" />
-            </div>
-
-            <div class="filter-subhead">Dust Cloud Legacy</div>
-            <div class="filter-item">
-              <label for="cloud-opacity-slider">Overlay Opacity:</label>
-              <input type="range" id="cloud-opacity-slider" name="cloud-opacity" min="0" max="100" value="100" step="1" />
-              <input type="number" id="cloud-opacity-number" name="cloud-opacity" min="0" max="100" value="100" step="1" />
-            </div>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Constellations</legend>
-          <div class="filter-content">
-            <div class="filter-item">
-              <input type="checkbox" id="show-constellation-boundaries" name="show-constellation-boundaries" checked />
-              <label for="show-constellation-boundaries">Show Constellation Boundaries</label>
-            </div>
-            <div class="filter-item">
-              <input type="checkbox" id="show-constellation-names" name="show-constellation-names" checked />
-              <label for="show-constellation-names">Show Constellation Names</label>
-            </div>
-            <div class="filter-item">
-              <input type="checkbox" id="show-constellation-overlay" name="show-constellation-overlay" />
-              <label for="show-constellation-overlay">Show Constellation Overlays</label>
-            </div>
-            <div class="filter-item">
-              <label for="constellation-line-opacity-slider">Line Opacity:</label>
-              <input type="range" id="constellation-line-opacity-slider" name="constellation-line-opacity" min="0" max="100" value="40" />
-              <input type="number" id="constellation-line-opacity-number" name="constellation-line-opacity" min="0" max="100" value="40" />
-              <span id="constellation-line-opacity-value">40</span>%
-            </div>
-            <div class="filter-item">
-              <label for="constellation-line-width-slider">Line Width:</label>
-              <input type="range" id="constellation-line-width-slider" name="constellation-line-width" min="0.1" max="5" value="1.0" step="0.1" />
-              <input type="number" id="constellation-line-width-number" name="constellation-line-width" min="0.1" max="5" value="1.0" step="0.1" />
-              <span id="constellation-line-width-value">1.0</span>px
-            </div>
-            <div class="filter-item">
-              <label for="constellation-name-opacity-slider">Name Opacity:</label>
-              <input type="range" id="constellation-name-opacity-slider" name="constellation-name-opacity" min="0" max="100" value="80" />
-              <input type="number" id="constellation-name-opacity-number" name="constellation-name-opacity" min="0" max="100" value="80" />
-              <span id="constellation-name-opacity-value">80</span>%
-            </div>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Reference Planes</legend>
-          <div class="filter-content">
-            <div class="filter-item">
-              <input type="checkbox" id="show-galactic-plane" name="show-galactic-plane" />
-              <label for="show-galactic-plane">Show Galactic Plane</label>
-            </div>
-            <div class="filter-item">
-              <input type="checkbox" id="show-ecliptic-plane" name="show-ecliptic-plane" />
-              <label for="show-ecliptic-plane">Show Ecliptic Plane</label>
-            </div>
-            <div class="filter-item">
-              <input type="checkbox" id="show-celestial-equator" name="show-celestial-equator" />
-              <label for="show-celestial-equator">Show Celestial Equator</label>
-            </div>
-            <div class="filter-item">
-              <label for="plane-opacity-slider">Plane Opacity:</label>
-              <input type="range" id="plane-opacity-slider" name="plane-opacity" min="0" max="100" value="50" />
-              <input type="number" id="plane-opacity-number" name="plane-opacity" min="0" max="100" value="50" />
-              <span id="plane-opacity-value">50</span>%
-            </div>
-          </div>
-        </fieldset>
-
-        <fieldset>
-          <legend class="collapsible" aria-expanded="false">Interaction</legend>
-          <div class="filter-content">
-            <div class="filter-item filter-button-row">
-              <input type="checkbox" id="enable-star-interactions" name="enable-star-interactions" class="visually-hidden" checked />
-              <button type="button" id="toggle-star-interactions" class="filter-toggle-button" aria-pressed="true">Tooltips &amp; Star Selection: On</button>
-            </div>
-          </div>
-        </fieldset>
-
-        <fieldset id="save-presets-fieldset">
-          <legend class="collapsible" aria-expanded="false">Session</legend>
-          <div class="filter-content">
-            <div class="filter-item">
-              <input type="checkbox" id="enable-save-presets" name="enable-save-presets" />
-              <label for="enable-save-presets">Remember Filters</label>
-            </div>
-            <div class="filter-item filter-button-row">
-              <button type="button" id="clear-saved-presets">Clear Saved Presets</button>
-            </div>
-          </div>
-        </fieldset>
+        <p id="settings-search-empty" class="hint" hidden>No setting matches.</p>
       </form>
     </aside>
 
-    <section class="maps-section">
-      <div class="map-container">
-        <h2>True Coordinates</h2>
-        <p class="map-subtitle">Primary 3D cartesian star layout</p>
-        <button class="fullscreen-btn" aria-label="Fullscreen True Coordinates Map">&#x2922;</button>
-        <canvas id="map3D" tabindex="0" aria-label="True coordinates 3D star map"></canvas>
-        <div class="export-controls">
-          <button id="export-true-png" class="export-btn">PNG</button>
-          <button id="export-true-pdf" class="export-btn">PDF</button>
-          <button id="export-stl" class="export-btn">Export STL</button>
-          <button id="export-stl-kit" class="export-btn">STL for 3D Printing</button>
-        </div>
+    <main class="maps-section">
+      <div id="viewpoint-banner" hidden>
+        <span id="viewpoint-banner-text"></span>
+        <button type="button" id="viewpoint-banner-reset">Return to the Sun</button>
       </div>
-      <div class="map-container">
-        <h2>Map</h2>
-        <p class="map-subtitle">Primary UV / equirectangular source map</p>
-        <button class="fullscreen-btn" aria-label="Fullscreen UV Map">&#x2922;</button>
-        <canvas id="uvMap" tabindex="0" aria-label="UV equirectangular star map"></canvas>
-        <div class="export-controls">
-          <button id="export-uv-png" class="export-btn">PNG</button>
-          <button id="export-uv-pdf" class="export-btn">PDF</button>
+      <section class="map-container" aria-labelledby="map3D-title">
+        <div class="map-header">
+          <div>
+            <h2 id="map3D-title">3D map</h2>
+            <p class="map-subtitle">Where the stars really are. The rings show the distance in light-years (LY).</p>
+          </div>
+          <div class="export-controls" role="group" aria-label="Save the 3D map">
+            <span class="export-label">Save</span>
+            <button type="button" id="export-true-png" class="export-btn" title="Save this view as an image">PNG</button>
+            <button type="button" id="export-true-pdf" class="export-btn" title="Save this view as a PDF page">PDF</button>
+            <button type="button" id="export-stl" class="export-btn" title="Stars and connections as one 3D model">STL model</button>
+            <button type="button" id="export-stl-kit" class="export-btn" title="Separate printable parts that plug together, as a ZIP file">3D print kit</button>
+          </div>
         </div>
-      </div>
-      <div class="map-container">
-        <h2>Globe</h2>
-        <p class="map-subtitle">Celestial sphere using the shared star and overlay styling</p>
-        <button class="fullscreen-btn" aria-label="Fullscreen Globe Map">&#x2922;</button>
-        <canvas id="sphereMap" tabindex="0" aria-label="Globe star map"></canvas>
-        <div class="export-controls">
-          <button id="export-globe-png" class="export-btn">PNG</button>
-          <button id="export-globe-pdf" class="export-btn">PDF</button>
+        <div class="map-viewport">
+          <canvas id="map3D" tabindex="0" role="application" aria-label="3D map of the stars. Arrow keys move the view, plus and minus zoom."></canvas>
+          <div class="map-tools" role="group" aria-label="3D map view">
+            <button type="button" data-map-action="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+            <button type="button" data-map-action="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+            <button type="button" data-map-action="reset" aria-label="Reset the view" title="Reset the view">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
+            </button>
+            <button type="button" class="fullscreen-btn" data-map-action="fullscreen" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" /></svg>
+            </button>
+          </div>
+          <p class="map-hint" aria-hidden="true">Click the map, or hold Ctrl, to zoom with the wheel</p>
         </div>
-      </div>
-    </section>
+      </section>
+      <section class="map-container" aria-labelledby="uvMap-title">
+        <div class="map-header">
+          <div>
+            <h2 id="uvMap-title">Sky map</h2>
+            <p class="map-subtitle">The whole sky unrolled: right ascension in hours to the right, declination in degrees upward.</p>
+          </div>
+          <div class="export-controls" role="group" aria-label="Save the Sky map">
+            <span class="export-label">Save</span>
+            <button type="button" id="export-uv-png" class="export-btn" title="Save this view as an image">PNG</button>
+            <button type="button" id="export-uv-pdf" class="export-btn" title="Save this view as a PDF page">PDF</button>
+          </div>
+        </div>
+        <div class="map-viewport">
+          <canvas id="uvMap" tabindex="0" role="application" aria-label="Flat map of the sky. Arrow keys move the view, plus and minus zoom."></canvas>
+          <div class="map-tools" role="group" aria-label="Sky map view">
+            <button type="button" data-map-action="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+            <button type="button" data-map-action="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+            <button type="button" data-map-action="reset" aria-label="Reset the view" title="Reset the view">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
+            </button>
+            <button type="button" class="fullscreen-btn" data-map-action="fullscreen" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" /></svg>
+            </button>
+          </div>
+          <p class="map-hint" aria-hidden="true">Click the map, or hold Ctrl, to zoom with the wheel</p>
+        </div>
+      </section>
+      <section class="map-container" aria-labelledby="sphereMap-title">
+        <div class="map-header">
+          <div>
+            <h2 id="sphereMap-title">Globe</h2>
+            <p class="map-subtitle">The same sky on a ball. You look at it from outside, so left and right are swapped compared with the real sky.</p>
+          </div>
+          <div class="export-controls" role="group" aria-label="Save the Globe">
+            <span class="export-label">Save</span>
+            <button type="button" id="export-globe-png" class="export-btn" title="Save this view as an image">PNG</button>
+            <button type="button" id="export-globe-pdf" class="export-btn" title="Save this view as a PDF page">PDF</button>
+          </div>
+        </div>
+        <div class="map-viewport">
+          <canvas id="sphereMap" tabindex="0" role="application" aria-label="Globe of the sky. Arrow keys move the view, plus and minus zoom."></canvas>
+          <div class="map-tools" role="group" aria-label="Globe view">
+            <button type="button" data-map-action="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
+            <button type="button" data-map-action="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+            <button type="button" data-map-action="reset" aria-label="Reset the view" title="Reset the view">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
+            </button>
+            <button type="button" class="fullscreen-btn" data-map-action="fullscreen" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" /></svg>
+            </button>
+          </div>
+          <p class="map-hint" aria-hidden="true">Click the map, or hold Ctrl, to zoom with the wheel</p>
+        </div>
+      </section>
+      <p id="no-maps-note" hidden>All maps are switched off. Turn one on under Settings, Maps.</p>
+      <footer>
+        <p>Positions, distances and spectral types come from the star catalogue in this project. It covers stars up to about 95 light-years well and has only a few beyond.</p>
+      </footer>
+    </main>
   </div>
 
-  <div id="export-selection-overlay" aria-hidden="true">
-    <div id="export-selection-rect"></div>
+  <div id="tooltip" class="tooltip" role="dialog" aria-label="Star details" hidden></div>
+
+  <div id="progress-bar-container" role="status" aria-live="polite">
+    <div id="progress-bar-track"><div id="progress-bar-fill"></div></div>
+    <span id="progress-bar-label">Starting…</span>
   </div>
 
-  <div id="tooltip" class="tooltip" hidden></div>
-
-  <div id="viewpoint-banner" hidden>
-    <span id="viewpoint-banner-text">Viewing from: -</span>
-    <button id="viewpoint-banner-reset" type="button">
-      Return to Sol
-    </button>
-  </div>
-
-  <script src="vendor/jspdf/jspdf.umd.min.js"></script>
-  <script src="vendor/jszip/jszip.min.js"></script>
+  <noscript><p class="noscript-note">Astrography draws its maps with JavaScript. Please switch it on for this page.</p></noscript>
   <script type="module" src="src/main.js"></script>
-  <script src="src/ui/enhance.js" defer></script>
 </body>
 </html>

@@ -1,116 +1,78 @@
-import { captureFormState, getElementByIdWithin, restoreFormState } from '../shared/formUtils.js';
+/**
+ * @file Remembers the settings on this device, if the user asked for that.
+ */
+import { hiddenNames, hiddenStars } from '../features/filters/logic/starVisibility.js';
+import { captureFormState, restoreFormState } from '../shared/formUtils.js';
 import { readStorageItem, removeStorageItem, writeStorageItem } from '../shared/storageUtils.js';
 import { logWarn } from '../shared/logger.js';
 
 export const PRESET_KEY = 'astrography-presets';
-export const PRESET_SCHEMA_VERSION = 4;
+export const PRESET_SCHEMA_VERSION = 5;
+const REMEMBER_ID = 'enable-save-presets';
 
-function migrateDustCloudSelections(form, savedFormState) {
-  if (!form || !savedFormState) return;
-
-  const densitySelections = Object.entries(savedFormState).filter(([id, value]) =>
-    id.startsWith('dust-density-') && value === true
-  );
-  const lineSelections = Object.entries(savedFormState).filter(([id, value]) =>
-    id.startsWith('dust-cloud-') && value === true
-  );
-
-  densitySelections.forEach(([id]) => {
-    const unifiedId = id.replace(/^dust-density-/, 'dust-cloud-');
-    const checkbox = getElementByIdWithin(form, unifiedId);
-    if (checkbox) {
-      checkbox.checked = true;
+/** Brings settings saved by earlier versions into the current form. */
+export function migratePresetForm(savedForm, schemaVersion = 1) {
+  const form = { ...savedForm };
+  if (schemaVersion < 4) {
+    // Clouds used to have one checkbox for the lines and another one for the haze.
+    let hasDensity = false;
+    const hasLines = Object.entries(savedForm).some(([id, value]) => (
+      id.startsWith('dust-cloud-') && !id.startsWith('dust-cloud-mode-') && value === true
+    ));
+    Object.entries(savedForm).forEach(([id, value]) => {
+      if (!id.startsWith('dust-density-')) return;
+      if (value === true) {
+        form[id.replace('dust-density-', 'dust-cloud-')] = true;
+        hasDensity = true;
+      }
+      delete form[id];
+    });
+    if (!('dust-cloud-mode-lines' in savedForm) && (hasDensity || hasLines)) {
+      form['dust-cloud-mode-density'] = hasDensity;
+      form['dust-cloud-mode-lines'] = !hasDensity;
     }
-  });
-
-  const densityMode = form.querySelector('#dust-cloud-mode-density');
-  const linesMode = form.querySelector('#dust-cloud-mode-lines');
-  if (densitySelections.length > 0 && densityMode) {
-    densityMode.checked = true;
-    if (linesMode) linesMode.checked = false;
-  } else if (lineSelections.length > 0 && linesMode) {
-    linesMode.checked = true;
-    if (densityMode) densityMode.checked = false;
   }
-}
-
-function refreshRestoredFilterUi(form) {
-  if (!form) return;
-
-  form.querySelectorAll('input[type="range"]').forEach(input => {
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-  });
-
-  [
-    'enable-connections',
-    'enable-density-filter',
-    'enable-isolation-filter',
-    'dust-cloud-mode-density',
-    'dust-cloud-mode-lines'
-  ].forEach(id => {
-    const control = getElementByIdWithin(form, id);
-    if (control) {
-      control.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-  });
-}
-
-export function maybeSavePresets(onSave) {
-  const checkbox = document.getElementById('enable-save-presets');
-  if (checkbox?.checked) {
-    onSave();
+  if (schemaVersion < 5) {
+    // The thickness was in units of the scene and is now in pixels.
+    delete form['connection-width-slider'];
+    delete form['connection-width-number'];
   }
+  return form;
 }
 
-export function savePresets({ formId = 'filters-form' } = {}) {
-  const form = document.getElementById(formId);
-  if (!form) return;
-
+export function savePresets(form) {
+  if (!document.getElementById(REMEMBER_ID).checked) {
+    removeStorageItem(PRESET_KEY, { onError: error => logWarn('Could not delete the saved settings:', error) });
+    return;
+  }
   const payload = {
     schemaVersion: PRESET_SCHEMA_VERSION,
-    remember: true,
-    form: captureFormState(form)
+    form: captureFormState(form),
+    hiddenStars: [...hiddenStars],
+    hiddenNames: [...hiddenNames]
   };
-
   writeStorageItem(PRESET_KEY, JSON.stringify(payload), {
-    onError: error => logWarn('[savePresets] Failed to persist presets:', error)
+    onError: error => logWarn('Could not save the settings:', error)
   });
 }
 
-export function loadPresets({ formId = 'filters-form' } = {}) {
-  const serialized = readStorageItem(PRESET_KEY, {
-    onError: error => logWarn('[loadPresets] Failed to read saved presets:', error)
-  });
-  if (!serialized) return false;
-
+/** Returns true if saved settings were restored. */
+export function loadPresets(form) {
+  const text = readStorageItem(PRESET_KEY, { onError: error => logWarn('Could not read the saved settings:', error) });
+  if (!text) return false;
   let payload;
   try {
-    payload = JSON.parse(serialized);
+    payload = JSON.parse(text);
   } catch {
     return false;
   }
+  if (!payload?.form || payload.schemaVersion > PRESET_SCHEMA_VERSION) return false;
 
-  if (payload.schemaVersion && payload.schemaVersion > PRESET_SCHEMA_VERSION) {
-    return false;
-  }
-
-  if (payload.remember) {
-    const checkbox = document.getElementById('enable-save-presets');
-    if (checkbox) checkbox.checked = true;
-  }
-
-  const form = document.getElementById(formId);
-  if (form && payload.form) {
-    restoreFormState(form, payload.form, { dispatchEvents: false });
-    migrateDustCloudSelections(form, payload.form);
-    refreshRestoredFilterUi(form);
-  }
-
-  return true;
-}
-
-export function clearSavedPresets() {
-  removeStorageItem(PRESET_KEY, {
-    onError: error => logWarn('[clearSavedPresets] Failed to clear presets:', error)
+  restoreFormState(form, migratePresetForm(payload.form, payload.schemaVersion));
+  document.getElementById(REMEMBER_ID).checked = true;
+  [[hiddenStars, payload.hiddenStars], [hiddenNames, payload.hiddenNames]].forEach(([target, ids]) => {
+    target.clear();
+    if (Array.isArray(ids)) ids.forEach(id => target.add(id));
   });
+  return true;
 }
