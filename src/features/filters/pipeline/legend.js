@@ -15,12 +15,12 @@ function toCss({ r, g, b }) {
 function getStarColorEntries(filters, stars) {
   if (filters.color === 'galactic-plane') {
     return [{
-      labelBefore: 'Below the galactic plane',
+      labelBefore: 'Below the Milky Way',
       gradient: [GALACTIC_SOUTH_COLOR, '#ffffff', GALACTIC_NORTH_COLOR],
-      label: 'above'
+      label: 'Above it'
     }];
   }
-  if (filters.color === 'constellation') return [{ label: 'Star color: constellation' }];
+  if (filters.color === 'constellation') return [{ label: 'Colors of the constellations' }];
   const shownClasses = new Set(stars.map(getAppearanceClass));
   return Object.entries(getStellarClassData())
     .filter(([stellarClass]) => shownClasses.has(stellarClass))
@@ -36,12 +36,12 @@ export function getLegend(filters, { stars, clouds = [], planes = [] }) {
   return [
     ...(stars.length ? getStarColorEntries(filters, stars) : []),
     ...(filters.enableDensityFilter ? [
-      { color: toCss(CROWDED_COLOR), label: 'Crowded space' },
-      { color: toCss(EMPTY_COLOR), label: 'Empty space' }
+      { color: toCss(CROWDED_COLOR), label: 'Most crowded' },
+      { color: toCss(EMPTY_COLOR), label: 'Emptiest' }
     ] : []),
-    ...(filters.enableIsolationFilter ? [{ color: toCss(ISOLATION_COLOR), label: 'Isolated space' }] : []),
-    // As they are called on the maps.
-    ...clouds.map(({ latin, color }) => ({ color, label: latin })),
+    ...(filters.enableIsolationFilter ? [{ color: toCss(ISOLATION_COLOR), label: 'Isolated' }] : []),
+    // Their names stand on the maps in the same colors.
+    ...(filters.showCloudNames ? [] : clouds).map(({ latin, color }) => ({ color, label: latin })),
     ...planes.map(plane => ({ color: PLANES[plane].color, label: PLANES[plane].label }))
   ];
 }

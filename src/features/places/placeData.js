@@ -163,17 +163,17 @@ export function getPlacePoint({ point, anchors }) {
 export const getZone = ({ type }) => ZONES[PLACE_TYPES[type].zone];
 
 /** One line about a place, for the list in the settings. Names are Latin, so it says what kind of place it is. */
-export function describePlace({ type, share, systems, between, width, gap, peak }) {
+export function describePlace({ type, systems, width, gap, peak }) {
   const kind = type[0].toUpperCase() + type.slice(1);
   switch (type) {
     case 'strait':
     case 'isthmus':
-      return `${kind} between ${between.join(' and ')}, ${width.toFixed(0)} LY wide`;
+      return `${kind}, ${width.toFixed(0)} LY wide`;
     case 'deep':
-      return `${kind}, the emptiest part. Its loneliest point is ${gap.toFixed(1)} LY from the nearest star`;
+      return `${kind}, ${gap.toFixed(1)} LY from the nearest star`;
     case 'mountain':
-      return `${kind}, up to ${peak.toFixed(1)} times as crowded as the average, ${systems} star systems`;
+      return `${kind}, ${peak.toFixed(1)} × average density`;
     default:
-      return `${kind}, ${(share * 100).toFixed(share < 0.01 ? 1 : 0)} % of the map, ${systems ? `${systems} star systems` : 'without a single star'}`;
+      return systems ? `${kind}, ${systems} star ${systems === 1 ? 'system' : 'systems'}` : `${kind}, no stars`;
   }
 }

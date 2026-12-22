@@ -33,467 +33,52 @@
 
   <div class="main-container">
     <aside id="filters-sidebar" class="sidebar" aria-label="Settings">
-      <div class="settings-search">
-        <input type="search" id="settings-search" placeholder="Search settings" aria-label="Search settings" />
-      </div>
+      <input type="search" id="settings-search" placeholder="Find a setting" aria-label="Find a setting" />
       <form id="filters-form">
-        <h3 class="ag-section">View</h3>
-
-        <details class="panel" id="panel-maps">
-          <summary>Maps</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="checkbox" id="map-true" name="map-projection" value="true" checked /><span>3D map</span></label>
-            <label class="filter-item"><input type="checkbox" id="map-equirectangular" name="map-projection" value="equirectangular" checked /><span>Sky map</span></label>
-            <label class="filter-item"><input type="checkbox" id="map-globe" name="map-projection" value="globe" checked /><span>Globe</span></label>
-            <h4 class="filter-subhead">Aids</h4>
-            <label class="filter-item"><input type="checkbox" id="show-grid" name="show-grid" checked /><span>Grid and distance rings</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-legend" name="show-legend" checked /><span>Legend</span></label>
-            <label class="filter-item"><input type="checkbox" id="globe-opaque-surface" name="globe-opaque-surface" checked /><span>Solid globe</span></label>
-            <p class="hint">Switch off to see through to the far side of the sky.</p>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-distance">
-          <summary>Distance <span id="distance-viewpoint-label" class="summary-note">from the Sun</span></summary>
-          <div class="filter-content">
-            <div class="filter-item range-item">
-              <label for="min-distance-slider">Nearest</label>
-              <span class="range-value"><input type="number" id="min-distance-number" min="0" max="100" step="1" value="0" aria-label="Nearest" /><span class="unit">LY</span></span>
-              <input type="range" id="min-distance-slider" name="min-distance" min="0" max="100" step="1" value="0" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="max-distance-slider">Farthest</label>
-              <span class="range-value"><input type="number" id="max-distance-number" min="1" max="100" step="1" value="20" aria-label="Farthest" /><span class="unit">LY</span></span>
-              <input type="range" id="max-distance-slider" name="max-distance" min="1" max="100" step="1" value="20" />
-            </div>
-            <p class="hint" id="distance-note" hidden></p>
-          </div>
-        </details>
-
-        <h3 class="ag-section">Stars</h3>
-
-        <details class="panel" id="panel-classes">
-          <summary>Stars and names</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="radio" id="stars-shown-all" name="stars-shown" value="all" checked /><span>All stars</span></label>
-            <label class="filter-item"><input type="radio" id="stars-shown-visible" name="stars-shown" value="visible" /><span>Visible to the naked eye (magnitude 6 or brighter)</span></label>
-            <h4 class="filter-subhead">By spectral class</h4>
-            <div id="stellar-class-selection-container"></div>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-appearance">
-          <summary>Appearance</summary>
-          <div class="filter-content">
-            <h4 class="filter-subhead">Color</h4>
-            <label class="filter-item"><input type="radio" id="color-stellar-class" name="color" value="stellar-class" checked /><span>Spectral class</span></label>
-            <label class="filter-item"><input type="radio" id="color-constellation" name="color" value="constellation" /><span>Constellation</span></label>
-            <label class="filter-item"><input type="radio" id="color-galactic-plane" name="color" value="galactic-plane" /><span>Height above the galactic plane</span></label>
-            <h4 class="filter-subhead">Size</h4>
-            <label class="filter-item"><input type="radio" id="size-stellar-class" name="size" value="stellar-class" checked /><span>Spectral class</span></label>
-            <label class="filter-item"><input type="radio" id="size-distance" name="size" value="distance" /><span>Distance (nearest largest)</span></label>
-            <h4 class="filter-subhead">Brightness</h4>
-            <label class="filter-item"><input type="radio" id="opacity-absolute-mag" name="opacity" value="absolute-magnitude" checked /><span>True brightness (absolute magnitude)</span></label>
-            <label class="filter-item"><input type="radio" id="opacity-75" name="opacity" value="75" /><span>The same for all stars</span></label>
-            <div class="filter-item range-item">
-              <label for="star-opacity-slider">Star opacity</label>
-              <span class="range-value"><input type="number" id="star-opacity-number" min="0" max="100" step="1" value="100" aria-label="Star opacity" /><span class="unit">%</span></span>
-              <input type="range" id="star-opacity-slider" name="star-opacity" min="0" max="100" step="1" value="100" />
-            </div>
-            <h4 class="filter-subhead">Names</h4>
-            <div class="filter-item range-item">
-              <label for="star-name-opacity-slider">Name opacity</label>
-              <span class="range-value"><input type="number" id="star-name-opacity-number" min="0" max="100" step="1" value="100" aria-label="Name opacity" /><span class="unit">%</span></span>
-              <input type="range" id="star-name-opacity-slider" name="star-name-opacity" min="0" max="100" step="1" value="100" />
-            </div>
-            <label class="filter-item"><input type="checkbox" id="show-distance-in-labels" name="show-distance-in-labels" checked /><span>Show the distance after the name</span></label>
-            <details class="sub-panel">
-              <summary>Sizes by spectral class</summary>
-              <div id="stellar-class-preferences-container"></div>
-            </details>
-          </div>
-        </details>
-
-        <h3 class="ag-section">Space between the stars</h3>
-
-        <details class="panel" id="panel-connections" data-active-when="enable-connections">
-          <summary>Connections</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="checkbox" id="enable-connections" name="enable-connections" /><span>Connect nearby stars</span></label>
-            <fieldset class="dependent" data-needs="enable-connections">
-            <label class="filter-item"><input type="radio" id="connection-mode-distance" name="connection-mode" value="distance" checked /><span>All stars up to a distance</span></label>
-            <fieldset class="dependent" data-needs="connection-mode-distance">
-            <div class="filter-item range-item">
-              <label for="connection-slider">Longest connection</label>
-              <span class="range-value"><input type="number" id="connection-number" min="1" max="50" step="0.5" value="7" aria-label="Longest connection" /><span class="unit">LY</span></span>
-              <input type="range" id="connection-slider" name="connections" min="1" max="50" step="0.5" value="7" />
-            </div>
-            </fieldset>
-            <label class="filter-item"><input type="radio" id="connection-mode-k-nearest" name="connection-mode" value="k-nearest" /><span>The nearest systems of each star</span></label>
-            <fieldset class="dependent" data-needs="connection-mode-k-nearest">
-            <div class="filter-item range-item">
-              <label for="connection-k-slider">Number of systems</label>
-              <span class="range-value"><input type="number" id="connection-k-number" min="1" max="20" step="1" value="3" aria-label="Number of systems" /></span>
-              <input type="range" id="connection-k-slider" name="connection-k-nearest" min="1" max="20" step="1" value="3" />
-            </div>
-            </fieldset>
-            <h4 class="filter-subhead">Look</h4>
-            <div class="filter-item range-item">
-              <label for="connection-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="connection-opacity-number" min="0" max="100" step="1" value="60" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="connection-opacity-slider" name="connection-opacity" min="0" max="100" step="1" value="60" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="connection-width-slider">Thickness of the shortest</label>
-              <span class="range-value"><input type="number" id="connection-width-number" min="1" max="10" step="0.5" value="2.5" aria-label="Thickness of the shortest" /><span class="unit">px</span></span>
-              <input type="range" id="connection-width-slider" name="connection-width" min="1" max="10" step="0.5" value="2.5" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="connection-softness-slider">Soft edges</label>
-              <span class="range-value"><input type="number" id="connection-softness-number" min="0" max="100" step="1" value="20" aria-label="Soft edges" /><span class="unit">%</span></span>
-              <input type="range" id="connection-softness-slider" name="connection-softness" min="0" max="100" step="1" value="20" />
-            </div>
-            <label class="filter-item"><input type="checkbox" id="show-connection-distances" name="show-connection-distances" checked /><span>Show distances</span></label>
-            <div class="filter-item range-item">
-              <label for="connection-label-size-slider">Distance text size</label>
-              <span class="range-value"><input type="number" id="connection-label-size-number" min="0.5" max="3" step="0.1" value="1" aria-label="Distance text size" /><span class="unit">×</span></span>
-              <input type="range" id="connection-label-size-slider" name="connection-label-size" min="0.5" max="3" step="0.1" value="1" />
-            </div>
-            </fieldset>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-density" data-active-when="enable-density-filter">
-          <summary>Crowded and empty space</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="checkbox" id="enable-density-filter" name="enable-density-filter" /><span>Mark the most crowded and the emptiest places</span></label>
-            <fieldset class="dependent" data-needs="enable-density-filter">
-            <div class="filter-item range-item">
-              <label for="density-slider">Count stars within</label>
-              <span class="range-value"><input type="number" id="density-number" min="1" max="20" step="1" value="10" aria-label="Count stars within" /><span class="unit">LY</span></span>
-              <input type="range" id="density-slider" name="density" min="1" max="20" step="1" value="10" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="density-top-slider">Most crowded</label>
-              <span class="range-value"><input type="number" id="density-top-number" min="1" max="50" step="1" value="10" aria-label="Most crowded" /><span class="unit">%</span></span>
-              <input type="range" id="density-top-slider" name="density-top-percent" min="1" max="50" step="1" value="10" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="density-bottom-slider">Emptiest</label>
-              <span class="range-value"><input type="number" id="density-bottom-number" min="1" max="50" step="1" value="10" aria-label="Emptiest" /><span class="unit">%</span></span>
-              <input type="range" id="density-bottom-slider" name="density-bottom-percent" min="1" max="50" step="1" value="10" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="density-tolerance-slider">Leave out the closest stars</label>
-              <span class="range-value"><input type="number" id="density-tolerance-number" min="0" max="10" step="1" value="0" aria-label="Leave out the closest stars" /></span>
-              <input type="range" id="density-tolerance-slider" name="density-tolerance" min="0" max="10" step="1" value="0" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="density-cell-slider">Cell size</label>
-              <span class="range-value"><input type="number" id="density-cell-number" min="1" max="12" step="0.5" value="3" aria-label="Cell size" /><span class="unit">LY</span></span>
-              <input type="range" id="density-cell-slider" name="density-cell-size" min="1" max="12" step="0.5" value="3" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="density-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="density-opacity-number" min="0" max="100" step="1" value="100" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="density-opacity-slider" name="density-opacity" min="0" max="100" step="1" value="100" />
-            </div>
-            <p class="hint">All stars of the catalogue count, also those outside the shown range or hidden.</p>
-            <p class="hint" data-overlay-note="density" hidden></p>
-            </fieldset>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-isolation" data-active-when="enable-isolation-filter">
-          <summary>Isolated space</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="checkbox" id="enable-isolation-filter" name="enable-isolation-filter" /><span>Mark places far from every star</span></label>
-            <fieldset class="dependent" data-needs="enable-isolation-filter">
-            <div class="filter-item range-item">
-              <label for="isolation-slider">At least this far from any star</label>
-              <span class="range-value"><input type="number" id="isolation-number" min="1" max="20" step="0.5" value="5" aria-label="At least this far from any star" /><span class="unit">LY</span></span>
-              <input type="range" id="isolation-slider" name="isolation" min="1" max="20" step="0.5" value="5" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="isolation-tolerance-slider">Leave out the closest stars</label>
-              <span class="range-value"><input type="number" id="isolation-tolerance-number" min="0" max="10" step="1" value="0" aria-label="Leave out the closest stars" /></span>
-              <input type="range" id="isolation-tolerance-slider" name="isolation-tolerance" min="0" max="10" step="1" value="0" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="isolation-cell-slider">Cell size</label>
-              <span class="range-value"><input type="number" id="isolation-cell-number" min="1" max="12" step="0.5" value="3" aria-label="Cell size" /><span class="unit">LY</span></span>
-              <input type="range" id="isolation-cell-slider" name="isolation-cell-size" min="1" max="12" step="0.5" value="3" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="isolation-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="isolation-opacity-number" min="0" max="100" step="1" value="100" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="isolation-opacity-slider" name="isolation-opacity" min="0" max="100" step="1" value="100" />
-            </div>
-            <p class="hint">All stars of the catalogue count, also those outside the shown range or hidden.</p>
-            <p class="hint" data-overlay-note="isolation" hidden></p>
-            </fieldset>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-territories" data-active-when="show-territories">
-          <summary>Space around each star</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="checkbox" id="show-territories" name="show-territories" /><span>Show what is closest to each star</span></label>
-            <fieldset class="dependent" data-needs="show-territories">
-            <label class="filter-item"><input type="radio" id="territory-view-map" name="territory-view" value="map" checked /><span>All together, like countries</span></label>
-            <label class="filter-item"><input type="radio" id="territory-view-slice" name="territory-view" value="slice" /><span>A slice through them in the 3D map</span></label>
-            <label class="filter-item"><input type="radio" id="territory-view-single" name="territory-view" value="single" /><span>Only of the star I point at or click</span></label>
-            <div class="filter-item range-item">
-              <label for="territory-distance-slider">Stars up to</label>
-              <span class="range-value"><input type="number" id="territory-distance-number" min="5" max="30" step="1" value="15" aria-label="Stars up to" /><span class="unit">LY</span></span>
-              <input type="range" id="territory-distance-slider" name="territory-distance" min="5" max="30" step="1" value="15" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="territory-height-slider">Height of the slice</label>
-              <span class="range-value"><input type="number" id="territory-height-number" min="-20" max="20" step="1" value="0" aria-label="Height of the slice" /><span class="unit">LY</span></span>
-              <input type="range" id="territory-height-slider" name="territory-height" min="-20" max="20" step="1" value="0" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="territory-gap-slider">Gaps in the 3D map</label>
-              <span class="range-value"><input type="number" id="territory-gap-number" min="0" max="60" step="5" value="0" aria-label="Gaps in the 3D map" /><span class="unit">%</span></span>
-              <input type="range" id="territory-gap-slider" name="territory-gap" min="0" max="60" step="5" value="0" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="territory-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="territory-opacity-number" min="0" max="100" step="1" value="60" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="territory-opacity-slider" name="territory-opacity" min="0" max="100" step="1" value="60" />
-            </div>
-            <h4 class="filter-subhead">Colors</h4>
-            <label class="filter-item"><input type="radio" id="territory-color-political" name="territory-color" value="political" checked /><span>Different ones for all neighbors</span></label>
-            <label class="filter-item"><input type="radio" id="territory-color-space" name="territory-color" value="space" /><span>By how much space there is</span></label>
-            <label class="filter-item"><input type="radio" id="territory-color-star" name="territory-color" value="star" /><span>Color of the star</span></label>
-            </fieldset>
-            <p class="hint">Every point belongs to the star system it is closest to (Voronoi cells). All stars of the catalogue count, also those that are hidden. Click on a star or its space to see all of it, with the stars around it.</p>
-            <p class="hint">Stars whose space is not shown step back. Make the distance shorter to peel off the outer cells. Together with seas and continents, only the borders are drawn, on the land and the water.</p>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-empires">
-          <summary>Star empires</summary>
-          <div class="filter-content">
-            <p class="hint">Join stars to an empire. The space around all of them becomes its territory.</p>
-            <label class="filter-item"><input type="checkbox" id="show-empires" name="show-empires" checked /><span>Show the empires</span></label>
-            <div class="filter-item range-item">
-              <label for="empire-opacity-slider">Opacity of empires</label>
-              <span class="range-value"><input type="number" id="empire-opacity-number" min="10" max="100" step="1" value="65" aria-label="Opacity of empires" /><span class="unit">%</span></span>
-              <input type="range" id="empire-opacity-slider" name="empire-opacity" min="10" max="100" step="1" value="65" />
-            </div>
-            <div id="empire-list" class="empire-list"></div>
-            <div class="filter-item filter-button-row"><button type="button" id="new-empire">Found a new empire</button></div>
-            <div id="empire-editor" class="empire-editor" hidden></div>
-            <p class="hint">Your empires are kept in this browser, and so are your pictures. Nothing is sent anywhere.</p>
-            <p class="hint">Emblems: star figures from d3-celestial by Olaf Frohn, most drawings from <a href="https://game-icons.net" target="_blank" rel="noopener noreferrer">game-icons.net</a> (CC BY 3.0).</p>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-places" data-active-when="enable-places">
-          <summary>Seas and continents</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="checkbox" id="enable-places" name="enable-places" /><span>Show the geography of the nearest 20 LY</span></label>
-            <fieldset class="dependent" data-needs="enable-places">
-            <label class="filter-item"><input type="checkbox" id="show-land" name="show-land" checked /><span>Land: where stars are many</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-seas" name="show-seas" checked /><span>Seas: where stars are rare</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-margins" name="show-margins" /><span>Shallow water and coasts: close to the average</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-place-names" name="show-place-names" checked /><span>Names</span></label>
-            <h4 class="filter-subhead">In the 3D map</h4>
-            <label class="filter-item"><input type="checkbox" id="cut-places" name="cut-places" /><span>Cut open to see mountains and depths</span></label>
-            <fieldset class="dependent" data-needs="cut-places">
-            <div class="filter-item range-item">
-              <label for="place-height-slider">Height of the cut</label>
-              <span class="range-value"><input type="number" id="place-height-number" min="-18" max="18" step="1" value="0" aria-label="Height of the cut" /><span class="unit">LY</span></span>
-              <input type="range" id="place-height-slider" name="place-height" min="-18" max="18" step="1" value="0" />
-            </div>
-            </fieldset>
-            <p class="hint">Dark lines run around the bodies every 2 LY of height, with a bright one at the height of the Sun. Dashed lines show where parts of the same sea or continent meet, here and on the sky maps.</p>
-            <div class="filter-item range-item">
-              <label for="place-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="place-opacity-number" min="0" max="100" step="1" value="85" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="place-opacity-slider" name="place-opacity" min="0" max="100" step="1" value="85" />
-            </div>
-            </fieldset>
-            <p class="hint">Blue is water, where stars are rare, and green to brown is land, where they are many. In between, the average is the coastline: a little below it is shallow water, a little above it is coast. This landscape came about by chance, but it will stay like this for tens of thousands of years.</p>
-            <h4 class="filter-subhead">Places</h4>
-            <p class="hint">Click one here or on a map to light it up, and again to show all alike.</p>
-            <div id="place-list"></div>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-clouds" data-active-when="dust-clouds">
-          <summary>Gas clouds</summary>
-          <div class="filter-content">
-            <p class="hint">Thin clouds of gas and a little dust between the stars. They are known from the shadows they leave in starlight: this tells their direction and thickness, but only an upper limit for the distance. Each one is drawn as close as it can be.</p>
-            <div class="filter-item filter-button-row"><button type="button" id="toggle-all-dust-clouds">Select all</button></div>
-            <div id="dust-cloud-selection-container"></div>
-            <h4 class="filter-subhead">Shown with</h4>
-            <label class="filter-item"><input type="checkbox" id="show-cloud-names" name="show-cloud-names" checked /><span>Names</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-sight-lines" name="show-sight-lines" /><span>Lines to the stars behind them (3D map)</span></label>
-            <div class="filter-item range-item">
-              <label for="cloud-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="cloud-opacity-number" min="0" max="100" step="1" value="70" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="cloud-opacity-slider" name="cloud-opacity" min="0" max="100" step="1" value="70" />
-            </div>
-          </div>
-        </details>
-
-        <h3 class="ag-section">Sky</h3>
-
-        <details class="panel" id="panel-constellations">
-          <summary>Constellations</summary>
-          <div class="filter-content">
-            <p class="hint viewpoint-note" hidden>Only shown from the Sun: elsewhere the constellations look different.</p>
-            <label class="filter-item"><input type="checkbox" id="show-constellation-boundaries" name="show-constellation-boundaries" checked data-sun-only /><span>Boundaries</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-constellation-names" name="show-constellation-names" checked data-sun-only /><span>Names</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-constellation-overlay" name="show-constellation-overlay" data-sun-only /><span>Colored areas</span></label>
-            <div class="filter-item range-item">
-              <label for="constellation-line-opacity-slider">Boundary opacity</label>
-              <span class="range-value"><input type="number" id="constellation-line-opacity-number" min="0" max="100" step="1" value="40" aria-label="Boundary opacity" /><span class="unit">%</span></span>
-              <input type="range" id="constellation-line-opacity-slider" name="constellation-line-opacity" min="0" max="100" step="1" value="40" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="constellation-line-width-slider">Boundary thickness</label>
-              <span class="range-value"><input type="number" id="constellation-line-width-number" min="0.5" max="5" step="0.1" value="1" aria-label="Boundary thickness" /><span class="unit">px</span></span>
-              <input type="range" id="constellation-line-width-slider" name="constellation-line-width" min="0.5" max="5" step="0.1" value="1" />
-            </div>
-            <div class="filter-item range-item">
-              <label for="constellation-name-opacity-slider">Name opacity</label>
-              <span class="range-value"><input type="number" id="constellation-name-opacity-number" min="0" max="100" step="1" value="80" aria-label="Name opacity" /><span class="unit">%</span></span>
-              <input type="range" id="constellation-name-opacity-slider" name="constellation-name-opacity" min="0" max="100" step="1" value="80" />
-            </div>
-          </div>
-        </details>
-
-        <details class="panel" id="panel-planes">
-          <summary>Reference planes</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="checkbox" id="show-galactic-plane" name="show-galactic-plane" /><span>Plane of the galaxy</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-ecliptic-plane" name="show-ecliptic-plane" data-sun-only /><span>Ecliptic (plane of the Earth’s orbit)</span></label>
-            <label class="filter-item"><input type="checkbox" id="show-celestial-equator" name="show-celestial-equator" data-sun-only /><span>Celestial equator</span></label>
-            <p class="hint viewpoint-note" hidden>The ecliptic and the equator are only shown from the Sun.</p>
-            <div class="filter-item range-item">
-              <label for="plane-opacity-slider">Opacity</label>
-              <span class="range-value"><input type="number" id="plane-opacity-number" min="0" max="100" step="1" value="50" aria-label="Opacity" /><span class="unit">%</span></span>
-              <input type="range" id="plane-opacity-slider" name="plane-opacity" min="0" max="100" step="1" value="50" />
-            </div>
-          </div>
-        </details>
-
-        <h3 class="ag-section">This app</h3>
-
-        <details class="panel" id="panel-settings">
-          <summary>Settings</summary>
-          <div class="filter-content">
-            <label class="filter-item"><input type="checkbox" id="enable-star-interactions" name="enable-star-interactions" checked /><span>Show star details on hover and click</span></label>
-            <label class="filter-item"><input type="checkbox" id="enable-save-presets" name="enable-save-presets" /><span>Remember my settings on this device</span></label>
-            <p class="hint">Switching this off deletes the saved settings.</p>
-            <div class="filter-item filter-button-row"><button type="button" id="reset-filters">Reset all settings</button></div>
-          </div>
-        </details>
-
-        <p id="settings-search-empty" class="hint" hidden>No setting matches.</p>
+        <div id="settings-list">
+          <p id="settings-search-empty" class="note" hidden>No setting found.</p>
+        </div>
+        <div class="settings-foot">
+          <label class="control check"><input type="checkbox" id="enable-save-presets" name="enable-save-presets" /><span class="control-label">Remember settings</span></label>
+          <button type="button" id="reset-filters" class="button">Reset All</button>
+        </div>
       </form>
     </aside>
 
     <main class="maps-section">
       <div id="viewpoint-banner" hidden>
         <span id="viewpoint-banner-text"></span>
-        <button type="button" id="viewpoint-banner-reset">Return to the Sun</button>
+        <button type="button" id="viewpoint-banner-reset" class="button is-main">Back to the Sun</button>
       </div>
       <section class="map-container" aria-labelledby="map3D-title">
-        <div class="map-header">
-          <div>
-            <h2 id="map3D-title">3D map</h2>
-            <p class="map-subtitle">Where the stars really are. The rings show the distance in light-years (LY).</p>
-          </div>
-          <div class="export-controls" role="group" aria-label="Save the 3D map">
-            <span class="export-label">Save</span>
-            <button type="button" id="export-true-png" class="export-btn" title="Save this view as an image">PNG</button>
-            <button type="button" id="export-true-pdf" class="export-btn" title="Save this view as a PDF page">PDF</button>
-            <button type="button" id="export-stl" class="export-btn" title="Stars and connections as one 3D model">STL model</button>
-            <button type="button" id="export-stl-kit" class="export-btn" title="Separate printable parts that plug together, as a ZIP file">3D print kit</button>
-          </div>
-        </div>
+        <h2 id="map3D-title"><span data-term="3d-map" class="term" tabindex="0">3D Map</span></h2>
         <div class="map-viewport">
           <canvas id="map3D" tabindex="0" role="application" aria-label="3D map of the stars. Arrow keys move the view, plus and minus zoom."></canvas>
-          <div class="map-tools" role="group" aria-label="3D map view">
-            <button type="button" data-map-action="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-            <button type="button" data-map-action="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-            <button type="button" data-map-action="reset" aria-label="Reset the view" title="Reset the view">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
-            </button>
-            <button type="button" class="fullscreen-btn" data-map-action="fullscreen" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" /></svg>
-            </button>
-          </div>
-          <p class="map-hint" aria-hidden="true">Click the map, or hold Ctrl, to zoom with the wheel</p>
         </div>
       </section>
       <section class="map-container" aria-labelledby="uvMap-title">
-        <div class="map-header">
-          <div>
-            <h2 id="uvMap-title">Sky map</h2>
-            <p class="map-subtitle">The whole sky unrolled: right ascension in hours to the right, declination in degrees upward.</p>
-          </div>
-          <div class="export-controls" role="group" aria-label="Save the Sky map">
-            <span class="export-label">Save</span>
-            <button type="button" id="export-uv-png" class="export-btn" title="Save this view as an image">PNG</button>
-            <button type="button" id="export-uv-pdf" class="export-btn" title="Save this view as a PDF page">PDF</button>
-          </div>
-        </div>
+        <h2 id="uvMap-title"><span data-term="sky-map" class="term" tabindex="0">Sky Map</span></h2>
         <div class="map-viewport">
           <canvas id="uvMap" tabindex="0" role="application" aria-label="Flat map of the sky. Arrow keys move the view, plus and minus zoom."></canvas>
-          <div class="map-tools" role="group" aria-label="Sky map view">
-            <button type="button" data-map-action="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-            <button type="button" data-map-action="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-            <button type="button" data-map-action="reset" aria-label="Reset the view" title="Reset the view">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
-            </button>
-            <button type="button" class="fullscreen-btn" data-map-action="fullscreen" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" /></svg>
-            </button>
-          </div>
-          <p class="map-hint" aria-hidden="true">Click the map, or hold Ctrl, to zoom with the wheel</p>
         </div>
       </section>
       <section class="map-container" aria-labelledby="sphereMap-title">
-        <div class="map-header">
-          <div>
-            <h2 id="sphereMap-title">Globe</h2>
-            <p class="map-subtitle">The same sky on a ball. You look at it from outside, so left and right are swapped compared with the real sky.</p>
-          </div>
-          <div class="export-controls" role="group" aria-label="Save the Globe">
-            <span class="export-label">Save</span>
-            <button type="button" id="export-globe-png" class="export-btn" title="Save this view as an image">PNG</button>
-            <button type="button" id="export-globe-pdf" class="export-btn" title="Save this view as a PDF page">PDF</button>
-          </div>
-        </div>
+        <h2 id="sphereMap-title"><span data-term="sky-globe" class="term" tabindex="0">Sky Globe</span></h2>
         <div class="map-viewport">
           <canvas id="sphereMap" tabindex="0" role="application" aria-label="Globe of the sky. Arrow keys move the view, plus and minus zoom."></canvas>
-          <div class="map-tools" role="group" aria-label="Globe view">
-            <button type="button" data-map-action="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
-            <button type="button" data-map-action="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
-            <button type="button" data-map-action="reset" aria-label="Reset the view" title="Reset the view">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v2.8h2.8" /></svg>
-            </button>
-            <button type="button" class="fullscreen-btn" data-map-action="fullscreen" aria-label="Fullscreen" aria-pressed="false" title="Fullscreen">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" /></svg>
-            </button>
-          </div>
-          <p class="map-hint" aria-hidden="true">Click the map, or hold Ctrl, to zoom with the wheel</p>
         </div>
       </section>
-      <p id="no-maps-note" hidden>All maps are switched off. Turn one on under Settings, Maps.</p>
+      <p id="no-maps-note" hidden>All maps are off.</p>
       <footer>
-        <p>Positions, distances and spectral types come from the star catalogue in this project. It covers stars up to about 95 light-years well and has only a few beyond.</p>
+        Stars: <a href="https://www.stellarcatalog.com" target="_blank" rel="noopener noreferrer">stellarcatalog.com</a>.
+        Gas clouds: Redfield and Linsky, 2008.
+        Emblems: <a href="https://github.com/ofrohn/d3-celestial" target="_blank" rel="noopener noreferrer">d3-celestial</a> by Olaf Frohn
+        and <a href="https://game-icons.net" target="_blank" rel="noopener noreferrer">game-icons.net</a> (CC BY 3.0).
       </footer>
     </main>
   </div>
 
-  <div id="tooltip" class="tooltip" role="dialog" aria-label="Star details" hidden></div>
+  <div id="tip" role="tooltip" hidden></div>
 
   <div id="progress-bar-container" role="status" aria-live="polite">
     <div id="progress-bar-track"><div id="progress-bar-fill"></div></div>

@@ -5,7 +5,7 @@ import { PLACE_FILTERS, createRandom, findStar, loadCatalogue } from './support.
 import { drawTerritories, getStarStrength, getTerritoryLegend } from '../src/features/filters/pipeline/drawTerritories.js';
 import { loadPlaces } from '../src/features/places/placeData.js';
 import {
-  POLITICAL_COLORS, describeTerritory, getCell, getNeighbors, getSystemByName, getSystemOf, getTerritory, setTerritoryStars
+  POLITICAL_COLORS, getCell, getNeighbors, getSystemByName, getSystemOf, getTerritory, setTerritoryStars
 } from '../src/features/territories/territoryData.js';
 import { buildCell, getSystems, shrinkCell } from '../src/features/territories/territoryModel.js';
 import { createTerritoryCast, createTerritoryFinder, getEmpireMarks, getTerritoryAreas } from '../src/features/territories/territoryNames.js';
@@ -371,8 +371,6 @@ test('a selected star shows all of its space and its neighbors', () => {
   assert(!isSelectedOnSky(getRegions({}, { star: findStar(stars, 'Sol') }), { ra: 1, dec: 0.5 }), 'No outline around the viewpoint');
   assertEqual(getRegions({ territoryView: 'single' }).regions.length, 0, 'Before a star is selected there can be none');
 
-  assert(/^\d+ cubic LY, \d\.\d times the average$/.test(describeTerritory(sirius)), describeTerritory(sirius));
-  assert(/^[\d,]+ cubic LY$/.test(describeTerritory(stars.find(({ distance }) => distance > 60))), 'Not compared where stars are missing');
 });
 
 test('regions are drawn on every map and with every setting', async () => {

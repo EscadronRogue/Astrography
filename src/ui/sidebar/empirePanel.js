@@ -8,26 +8,13 @@ import {
 import { formatVolume, getCell, getSystemByName } from '../../features/territories/territoryData.js';
 import { logWarn } from '../../shared/logger.js';
 import { notify } from '../../shared/userNotifications.js';
+import { createButton, createElement, createLine, createSegments } from './controls.js';
 
 const LIST_EMBLEM = 26;
 const CHOICE_EMBLEM = 52;
 
 /** How far the list of emblems was scrolled, for the empire that is shown. */
 let emblemScroll = null;
-
-function createElement(tag, options = {}, ...children) {
-  const element = Object.assign(document.createElement(tag), options);
-  element.append(...children);
-  return element;
-}
-
-const createButton = (label, run, options = {}) => {
-  const { content, ...rest } = options;
-  const button = createElement('button', { type: 'button', ...rest }, ...(content ?? [label]));
-  button.addEventListener('click', run);
-  if (content) button.setAttribute('aria-label', label);
-  return button;
-};
 
 /** "5 star systems, 1,820 cubic LY" */
 export function describeEmpire({ systems }) {
@@ -37,50 +24,51 @@ export function describeEmpire({ systems }) {
   return `${known.length} star ${known.length === 1 ? 'system' : 'systems'}, ${formatVolume(volume)}`;
 }
 
-function buildList(container) {
+function buildList(container, onFound) {
   const active = getActiveEmpire();
   container.replaceChildren(...getEmpires().map(empire => {
     const button = createButton(empire.name, () => setActiveEmpire(empire.id), {
-      className: 'empire-button',
+      className: 'row',
       content: [
         createEmblemElement(empire, LIST_EMBLEM),
-        createElement('span', { className: 'empire-name', textContent: empire.name }),
-        createElement('span', { className: 'empire-text', textContent: describeEmpire(empire) })
+        createElement('span', { className: 'row-name', textContent: empire.name }),
+        createElement('span', { className: 'reading', textContent: describeEmpire(empire) })
       ]
     });
     button.setAttribute('aria-pressed', String(empire.id === active?.id));
     return button;
-  }));
+  }), createButton('New Empire', onFound, { id: 'new-empire', className: 'wide' }));
 }
 
 function buildColors(empire) {
-  const custom = createElement('input', { type: 'color', value: empire.color, className: 'empire-color-input' });
-  custom.setAttribute('aria-label', 'Another color');
-  custom.title = 'Another color';
+  const custom = createElement('input', { type: 'color', value: empire.color, className: 'color-input' });
+  custom.setAttribute('aria-label', 'Own color');
+  custom.dataset.tip = '';
   custom.addEventListener('change', () => updateEmpire(empire.id, { color: custom.value }));
-  return createElement('div', { className: 'empire-choices' }, ...EMPIRE_COLORS.map(color => {
-    const button = createButton(`Color ${color}`, () => updateEmpire(empire.id, { color }), { className: 'empire-color', content: [] });
+  return createLine('Color', createElement('div', { className: 'colors' }, ...EMPIRE_COLORS.map(color => {
+    const button = createButton(`Color ${color}`, () => updateEmpire(empire.id, { color }), { className: 'color', content: [] });
     button.style.background = color;
     button.setAttribute('aria-pressed', String(color === empire.color));
     return button;
-  }), custom);
+  }), custom));
 }
 
 function buildEmblems(empire) {
   const { constellation = null } = empire.emblem;
   const style = empire.emblem.style ?? DEFAULT_STYLE;
-  const styles = Object.entries(EMBLEM_STYLES).map(([key, { name }]) => {
-    const button = createButton(name, () => updateEmpire(empire.id, { emblem: { ...empire.emblem, style: key } }), { className: 'empire-style', disabled: !constellation });
-    button.setAttribute('aria-pressed', String(constellation !== null && key === style));
-    return button;
-  });
-  const constellations = getFigures().map(({ id, name }) => {
+  const styles = createSegments('Emblem', Object.entries(EMBLEM_STYLES).map(([key, { name }]) => [key, name, !constellation]), constellation && style, key => (
+    updateEmpire(empire.id, { emblem: { ...empire.emblem, style: key } })
+  ));
+  const grid = createElement('div', { className: 'emblems' }, ...getFigures().map(({ id, name }) => {
     const button = createButton(name, () => updateEmpire(empire.id, { emblem: { constellation: id, style } }), {
-      className: 'empire-emblem', title: name, content: [createEmblemElement({ ...empire, emblem: { constellation: id, style } }, CHOICE_EMBLEM)]
+      className: 'emblem-choice', content: [createEmblemElement({ ...empire, emblem: { constellation: id, style } }, CHOICE_EMBLEM)]
     });
+    button.dataset.tip = name;
     button.setAttribute('aria-pressed', String(constellation === id));
     return button;
-  });
+  }));
+  grid.addEventListener('scroll', () => { emblemScroll = grid.scrollTop; });
+
   const file = createElement('input', { type: 'file', accept: 'image/*', className: 'visually-hidden' });
   file.addEventListener('change', async () => {
     if (!file.files.length) return;
@@ -91,24 +79,16 @@ function buildEmblems(empire) {
       notify('This picture cannot be used', 'Choose a PNG, JPEG, WebP or SVG file.', { type: 'error' });
     }
   });
-  const own = createElement('label', { className: 'empire-picture' }, empire.emblem.picture ? 'Another picture…' : 'Own picture…', file);
-  const grid = createElement('div', { className: 'empire-emblems' }, ...constellations);
-  grid.addEventListener('scroll', () => { emblemScroll = grid.scrollTop; });
-  return createElement('div', {}, createElement('div', { className: 'empire-choices' }, ...styles), grid, own);
+  return [createLine('Emblem', styles), grid, createElement('label', { className: 'button wide' }, 'Own Picture', file)];
 }
 
-function buildMembers(empire) {
-  if (!empire.systems.length) return createElement('p', { className: 'hint', textContent: 'No stars yet. Switch on the button above, then click on stars or their space on any map.' });
-  return createElement('div', { className: 'empire-members' }, ...[...empire.systems].sort((left, right) => left.localeCompare(right)).map(name => (
-    createButton(`Take ${name} out of ${empire.name}`, () => assignSystem(name, null), {
-      className: 'empire-member', title: 'Take out', content: [name, createElement('span', { textContent: ' ×' })]
-    })
-  )));
-}
+const buildMembers = empire => createElement('div', { className: 'chips' }, ...[...empire.systems].sort((left, right) => left.localeCompare(right)).map(name => (
+  createButton(`Take ${name} out`, () => assignSystem(name, null), { className: 'chip', content: [name, createElement('span', { textContent: '×' })] })
+)));
 
 /** Shows the list of emblems where the user has left it, or at the chosen one. */
 function scrollToEmblem(editor) {
-  const grid = editor.querySelector('.empire-emblems');
+  const grid = editor.querySelector('.emblems');
   const chosen = grid?.querySelector('[aria-pressed="true"]');
   // In a closed panel nothing has a place yet.
   if (!grid?.clientHeight || (emblemScroll === null && !chosen)) return;
@@ -148,9 +128,9 @@ export function setupEmpirePanel({ onEdit }) {
   };
 
   function buildEditor(empire) {
-    const name = createElement('input', { type: 'text', maxLength: MAX_NAME_LENGTH, value: empire.name, className: 'empire-name-input' });
+    const name = createElement('input', { type: 'text', maxLength: MAX_NAME_LENGTH, value: empire.name, className: 'text-input' });
     name.defaultValue = empire.name;
-    name.setAttribute('aria-label', 'Name of the empire');
+    name.setAttribute('aria-label', 'Name');
     name.addEventListener('input', () => {
       if (!name.value.trim()) return;
       isNaming = true;
@@ -158,49 +138,45 @@ export function setupEmpirePanel({ onEdit }) {
       isNaming = false;
     });
     name.addEventListener('change', () => { if (!name.value.trim()) name.value = getActiveEmpire()?.name ?? ''; });
-    const edit = createButton(isEditing ? 'Done with adding stars' : 'Add stars by clicking on the maps', () => setEditing(!isEditing), { className: 'empire-edit' });
+    const edit = createButton(isEditing ? 'Done' : 'Add Stars', () => setEditing(!isEditing), { className: 'edit-stars' });
     edit.setAttribute('aria-pressed', String(isEditing));
-    const remove = createButton('Dissolve this empire', () => {
+    const remove = createButton('Delete Empire', () => {
       if (remove.dataset.isSure) { setEditing(false); removeEmpire(empire.id); return; }
       remove.dataset.isSure = 'true';
-      remove.textContent = `Really dissolve ${empire.name}?`;
-    }, { className: 'empire-remove' });
-    const heading = text => createElement('h4', { className: 'filter-subhead', textContent: text });
-    editor.replaceChildren(
-      heading('Name'), name, heading('Color'), buildColors(empire), heading('Emblem'), buildEmblems(empire), heading('Stars'), edit, buildMembers(empire), remove
-    );
+      remove.textContent = `Delete ${empire.name}?`;
+    }, { className: 'wide delete' });
+    editor.replaceChildren(createLine('Name', name), buildColors(empire), ...buildEmblems(empire), createLine('Stars', edit), buildMembers(empire), remove);
   }
 
   function render() {
-    keepFocus(list, () => buildList(list));
+    keepFocus(list, () => buildList(list, () => {
+      createEmpire();
+      setEditing(true);
+    }));
     const empire = getActiveEmpire();
     editor.hidden = !empire;
-    panel.classList.toggle('is-active', getEmpires().length > 0 && document.getElementById('show-empires').checked);
     if (!empire) { isEditing = false; editor.replaceChildren(); shownId = null; return; }
     // While the name is typed, its field has to stay.
     if (isNaming && shownId === empire.id) return;
-    const { scrollTop } = panel.closest('.sidebar') ?? {};
+    const settings = document.getElementById('settings-list');
+    const { scrollTop } = settings;
     if (shownId !== empire.id) emblemScroll = null;
     keepFocus(editor, () => buildEditor(empire));
     scrollToEmblem(editor);
-    if (scrollTop !== undefined) panel.closest('.sidebar').scrollTop = scrollTop;
+    settings.scrollTop = scrollTop;
     shownId = empire.id;
   }
 
   // These are no settings, so they are not saved or reset with them.
   ['change', 'input'].forEach(type => [list, editor].forEach(part => part.addEventListener(type, event => event.stopPropagation())));
   panel.addEventListener('toggle', () => { if (panel.open) scrollToEmblem(editor); });
-  document.getElementById('new-empire').addEventListener('click', () => {
-    createEmpire();
-    setEditing(true);
-  });
   document.getElementById('show-empires').addEventListener('change', event => {
     if (!event.target.checked) setEditing(false);
     render();
   });
   onEmpiresChange(({ isSaved }) => {
     render();
-    if (!isSaved) notify('Your empires could not be saved', 'This browser does not allow it, so they are lost when you close the page.', { type: 'error' });
+    if (!isSaved) notify('The empires could not be saved', 'They are lost when this page closes.', { type: 'error' });
   });
   render();
 

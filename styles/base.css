@@ -230,6 +230,33 @@ input[type="search"]:focus {
   font-size: 12px;
 }
 
+/* ---- Words that explain themselves ---- */
+
+.term {
+  text-decoration: underline dotted var(--fg-dim);
+  text-underline-offset: 3px;
+  cursor: help;
+}
+
+label .term {
+  cursor: inherit;
+}
+
+#tip {
+  position: fixed;
+  z-index: 60;
+  width: max-content;
+  max-width: min(260px, calc(100vw - 16px));
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-control);
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+
 /* ---- Page frame ---- */
 
 .main-container {
@@ -292,7 +319,6 @@ input[type="search"]:focus {
 
 /* ---- Messages ---- */
 
-/* On the left, because the details of a star open to the right of the middle. */
 #app-notification-region {
   position: fixed;
   bottom: 16px;
@@ -357,7 +383,7 @@ input[type="search"]:focus {
 }
 
 @media (max-width: 800px) {
-  /* The bottom of a phone screen belongs to the star details. */
+  /* The bottom of a phone screen belongs to the card of a star. */
   #app-notification-region {
     top: calc(var(--header-height) + 12px);
     right: 16px;

@@ -14,6 +14,7 @@ import { configureRendererForCanvas, getClampedDevicePixelRatio } from '../share
 import { requestRenderIfAvailable } from '../shared/renderScheduler.js';
 import { addWebGLContextLossHandlers, assertWebGLAvailable } from '../shared/webglSupport.js';
 import { drawLegend, layoutLegend } from '../render/layers/legend.js';
+import { MapCard } from '../ui/mapCard.js';
 
 const SELECTED_COLOR = '#ffd58a';
 const HOVERED_COLOR = '#f2f5fb';
@@ -46,10 +47,8 @@ export class MapView {
     this.overlayCanvas.setAttribute('aria-hidden', 'true');
     this.canvas.insertAdjacentElement('afterend', this.overlayCanvas);
     this.overlayContext = this.overlayCanvas.getContext('2d');
-    this.placeTitle = document.createElement('div');
-    this.placeTitle.className = 'map-place';
-    this.placeTitle.hidden = true;
-    this.overlayCanvas.insertAdjacentElement('afterend', this.placeTitle);
+    /** Says what the pointer is on and what is selected. */
+    this.card = new MapCard(this.canvas.parentElement);
     /** Finds the sea or continent at a point, see createPlaceFinder(). */
     this.placeFinder = null;
     /** Finds and outlines the space around stars, see drawTerritories(). */
@@ -278,27 +277,8 @@ export class MapView {
   }
 
   /** Name of the sea or continent at a point of the page, or null. */
-
   pickPlace(clientX, clientY) {
     return this.placeFinder?.(this.view, clientX, clientY) ?? null;
-  }
-
-  /** Says in the corner of the map what the pointer is on or what is selected, with buttons and a second line. */
-  showPlaceTitle(text, actions = [], hint = null) {
-    const content = actions.map(({ label, hint: help = label, isDisabled = false, run }) => {
-      const button = document.createElement('button');
-      Object.assign(button, { type: 'button', textContent: label, title: help, disabled: isDisabled });
-      button.setAttribute('aria-label', help);
-      button.addEventListener('click', run);
-      return button;
-    });
-    const line = document.createElement('span');
-    line.textContent = text ?? '';
-    const second = document.createElement('small');
-    second.textContent = hint ?? '';
-    this.placeTitle.replaceChildren(line, ...content, ...(hint ? [second] : []));
-    this.placeTitle.classList.toggle('has-actions', content.length > 0);
-    this.placeTitle.hidden = !text;
   }
 
   pickLabel(clientX, clientY) {
@@ -469,6 +449,8 @@ export class MapView {
     this.overlayRatio = getClampedDevicePixelRatio();
     this.overlayCanvas.width = Math.round(this.size.width * this.overlayRatio);
     this.overlayCanvas.height = Math.round(this.size.height * this.overlayRatio);
+    // The card of a star can lie below the map in the same box.
+    this.overlayCanvas.style.height = `${this.size.height}px`;
   }
 
   onResize() {
@@ -494,7 +476,7 @@ export class MapView {
     this.layers.forEach(({ object }) => disposeObject3D(object));
     this.layers.clear();
     this.overlayCanvas.remove();
-    this.placeTitle.remove();
+    this.card.remove();
     this.renderer.dispose();
   }
 }

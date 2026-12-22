@@ -7,7 +7,9 @@ import { LOCAL_CLOUD } from '../../features/clouds/cloudModel.js';
 import { describePlace } from '../../features/places/placeData.js';
 import { CATALOGUE_COMPLETE_LIMIT_LY, DUST_CLOUDS } from '../../shared/constants.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
-import { bindRangeItems, syncRangeItems } from './rangeControl.js';
+import { addTerm } from '../tips.js';
+import { createButton, createCheck, createElement, createSwatch } from './controls.js';
+import { buildPanels } from './panels.js';
 import { setupSettingsSearch } from './settingsSearch.js';
 import { buildStellarClassControls } from './stellarClassControls.js';
 
@@ -35,82 +37,27 @@ function setupMenu() {
   });
 }
 
-/** Groups of controls that only matter while another control is on. */
-function syncDependentControls(form) {
-  form.querySelectorAll('.dependent').forEach(group => {
-    group.disabled = !document.getElementById(group.dataset.needs).checked;
-  });
-}
-
-function syncActivePanels(form) {
-  const data = new FormData(form);
-  form.querySelectorAll('[data-active-when]').forEach(panel => {
-    panel.classList.toggle('is-active', data.has(panel.dataset.activeWhen));
-  });
-}
-
-/** Moving one end of the distance range past the other one takes it along. */
-function bindDistanceRange() {
-  const nearest = document.getElementById('min-distance-slider');
-  const farthest = document.getElementById('max-distance-slider');
-  const setValue = (slider, value) => {
-    slider.value = value;
-    slider.dispatchEvent(new Event('input', { bubbles: true }));
-  };
-  const keepOrder = event => {
-    if (!event.target.id.startsWith('min-distance') && !event.target.id.startsWith('max-distance')) return;
-    const isNearest = event.target.id.startsWith('min-distance');
-    if (Number(nearest.value) < Number(farthest.value)) return;
-    if (isNearest) setValue(farthest, Math.min(100, Number(nearest.value) + 1));
-    if (Number(nearest.value) >= Number(farthest.value)) setValue(nearest, Number(farthest.value) - 1);
-  };
-  document.getElementById('panel-distance').addEventListener('change', keepOrder);
-}
-
 function buildDustCloudList() {
   const container = document.getElementById('dust-cloud-selection-container');
-  const counts = new Map();
-  DUST_CLOUDS.forEach(({ name, file, color }) => {
-    const row = document.createElement('label');
-    row.className = 'filter-item';
-    const input = document.createElement('input');
-    input.type = 'checkbox';
-    input.id = `dust-cloud-${name.replace(/\s+/g, '-').toLowerCase()}`;
-    input.name = 'dust-clouds';
-    input.value = file;
-    const swatch = document.createElement('span');
-    swatch.className = 'swatch';
-    swatch.style.background = color;
-    const text = document.createElement('span');
-    text.textContent = name;
-    const count = document.createElement('span');
-    count.className = 'item-count';
-    counts.set(file, count);
-    row.append(input, swatch, text, count);
+  const readings = new Map();
+  // Called as on the maps.
+  DUST_CLOUDS.forEach(({ name, latin, file, color }) => {
+    const row = createCheck({ id: `dust-cloud-${name.replace(/\s+/g, '-').toLowerCase()}`, name: 'dust-clouds', value: file, label: latin });
+    row.querySelector('input').after(createSwatch(color));
+    const reading = createElement('span', { className: 'reading' });
+    readings.set(file, reading);
+    row.append(reading);
     container.append(row);
   });
 
-  const inputs = Array.from(container.querySelectorAll('input'));
-  const button = document.getElementById('toggle-all-dust-clouds');
-  const sync = () => {
-    button.textContent = inputs.every(input => input.checked) ? 'Clear all' : 'Select all';
-  };
-  button.addEventListener('click', () => {
-    const select = !inputs.every(input => input.checked);
-    inputs.forEach(input => { input.checked = select; });
-    button.form.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  button.form.addEventListener('change', sync);
-
   /** Says how close the clouds are, once that is known. */
-  return cloudMap => {
-    sync();
-    counts.forEach((element, file) => {
-      const cloud = cloudMap?.clouds.find(other => other.file === file);
-      if (!cloud) return;
-      element.textContent = cloud.name === LOCAL_CLOUD ? 'around the Sun' : `closer than ${Math.ceil(cloud.nearest)} LY`;
-    });
-  };
+  return cloudMap => readings.forEach((element, file) => {
+    const cloud = cloudMap?.clouds.find(other => other.file === file);
+    if (!cloud) return;
+    const isAround = cloud.name === LOCAL_CLOUD;
+    element.textContent = isAround ? 'at the Sun' : `< ${Math.ceil(cloud.nearest)} LY`;
+    if (!isAround) addTerm(element, 'cloud-distance');
+  });
 }
 
 /**
@@ -124,31 +71,19 @@ export function buildPlaceList(places, onSelect) {
   const container = document.getElementById('place-list');
   const buttons = new Map();
   const isPressed = button => button.getAttribute('aria-pressed') === 'true';
-  const createButton = place => {
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.className = 'place-button';
-    const swatch = document.createElement('span');
-    swatch.className = 'swatch';
-    swatch.style.background = place.color;
-    const name = document.createElement('span');
-    name.className = 'place-name';
-    name.textContent = place.name;
-    const text = document.createElement('span');
-    text.className = 'place-text';
-    text.textContent = describePlace(place);
-    button.append(swatch, name, text);
+  const createRow = place => {
+    const button = createButton(place.name, () => onSelect(isPressed(button) ? null : place.name), {
+      className: 'row',
+      content: [createSwatch(place.color), createElement('span', { className: 'row-name', textContent: place.name }), createElement('span', { className: 'reading', textContent: describePlace(place) })]
+    });
     button.setAttribute('aria-pressed', 'false');
-    button.addEventListener('click', () => onSelect(isPressed(button) ? null : place.name));
     buttons.set(place.name, button);
     return button;
   };
   const createLevel = parent => {
-    const list = document.createElement('ul');
-    list.className = 'place-level';
+    const list = createElement('ul', { className: 'tree' });
     places.filter(place => place.parent === parent).forEach(place => {
-      const item = document.createElement('li');
-      item.append(createButton(place));
+      const item = createElement('li', {}, createRow(place));
       if (places.some(other => other.parent === place.name)) item.append(createLevel(place.name));
       list.append(item);
     });
@@ -175,22 +110,25 @@ function setNote(element, text) {
 /** Says when a setting cannot do what its number suggests. */
 function updateNotes({ filters, overlays }) {
   const farthest = getViewpointPosition().length() + filters.maxDistance;
-  const isBeyondCatalogue = farthest > CATALOGUE_COMPLETE_LIMIT_LY;
-  setNote(document.getElementById('distance-note'), isBeyondCatalogue
-    ? `The catalogue has only a few stars beyond ${CATALOGUE_COMPLETE_LIMIT_LY} LY from the Sun, so space looks emptier there than it is.`
+  setNote(document.getElementById('distance-note'), farthest > CATALOGUE_COMPLETE_LIMIT_LY
+    ? `Most stars beyond ${CATALOGUE_COMPLETE_LIMIT_LY} LY from the Sun are missing.`
     : '');
-  document.querySelectorAll('[data-overlay-note]').forEach(element => {
-    const overlay = overlays.find(({ name }) => name === element.dataset.overlayNote);
+  ['density', 'isolation'].forEach(name => {
+    const overlay = overlays.find(other => other.name === name);
     const notes = [];
-    if (overlay && overlay.gridSize > overlay.requestedGridSize + 0.05) {
-      notes.push(`Cells are ${overlay.gridSize.toFixed(1)} LY wide, because this distance range is too large for smaller ones.`);
-    }
+    if (overlay && !overlay.cells.length) notes.push('No place is like this.');
+    else if (overlay && overlay.gridSize > overlay.requestedGridSize + 0.05) notes.push(`Blocks are ${overlay.gridSize.toFixed(1)} LY wide at this distance.`);
     if (overlay && farthest + overlay.reach > CATALOGUE_COMPLETE_LIMIT_LY) {
-      notes.push(`Places less than ${overlay.reach} LY from the end of the catalogue are left out, because the stars around them are not all known.`);
+      notes.push(`Nothing is marked beyond ${CATALOGUE_COMPLETE_LIMIT_LY - overlay.reach} LY, because stars are missing there.`);
     }
-    if (overlay && !overlay.cells.length) notes.push('No place matches these settings.');
-    setNote(element, notes.join(' '));
+    setNote(document.getElementById(`${name}-note`), notes.join(' '));
   });
+}
+
+/** What the most important settings are, to be read while their panels are closed. */
+function updateReadings({ filters, stars }) {
+  document.getElementById('panel-distance-reading').textContent = `${filters.minDistance}–${filters.maxDistance} LY`;
+  document.getElementById('panel-classes-reading').textContent = stars.length.toLocaleString('en');
 }
 
 /** Reset button. `onReset` runs after all controls are back at their defaults. */
@@ -213,31 +151,25 @@ export async function buildSidebar() {
   const form = document.getElementById('filters-form');
   form.addEventListener('submit', event => event.preventDefault());
   await loadStellarClassData();
+  const syncPanels = buildPanels(form, document.getElementById('settings-list'));
 
   const classControls = buildStellarClassControls(form);
   const updateClouds = buildDustCloudList();
-  bindRangeItems(form);
-  bindDistanceRange();
   setupMenu();
   setupReset(form);
   setupSettingsSearch(form);
 
-  /** Brings everything that follows from other controls up to date. */
-  const sync = () => {
-    syncRangeItems(form);
-    syncDependentControls(form);
-    syncActivePanels(form);
-  };
-  form.addEventListener('change', sync);
-  sync();
+  form.addEventListener('change', syncPanels);
+  syncPanels();
 
   return {
-    sync,
+    sync: syncPanels,
     /** After a filter run: star counts, distances of the clouds and notes. */
-    update({ filters, candidates, cloudMap, overlays }) {
+    update({ filters, candidates, stars, cloudMap, overlays }) {
       classControls.update(candidates);
       updateClouds(cloudMap);
       updateNotes({ filters, overlays });
+      updateReadings({ filters, stars });
     }
   };
 }

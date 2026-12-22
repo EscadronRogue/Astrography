@@ -20,24 +20,25 @@ export function setupSettingsSearch(form, input = document.getElementById('setti
     }
 
     openBefore ??= new Set(panels.filter(panel => panel.open));
-    let anyMatch = false;
+    const includes = element => element.textContent.toLowerCase().includes(query);
     panels.forEach(panel => {
-      const isTitleMatch = panel.querySelector('summary').textContent.toLowerCase().includes(query);
-      let hasMatch = isTitleMatch;
+      const isTitleMatch = includes(panel.querySelector('.panel-title')) || panel.dataset.words.includes(query);
+      const items = [...panel.querySelectorAll('.control, .class-row, .tree > li')];
       if (!isTitleMatch) {
-        panel.querySelectorAll('.filter-item, .class-row:not(.class-head), .class-sizes').forEach(item => {
-          const matches = item.textContent.toLowerCase().includes(query);
-          item.classList.toggle(HIDDEN, !matches);
-          hasMatch ||= matches;
+        items.forEach(item => item.classList.toggle(HIDDEN, !includes(item)));
+        panel.querySelectorAll('.about, .note, hr').forEach(item => item.classList.add(HIDDEN));
+        panel.querySelectorAll('.more').forEach(more => {
+          more.open = items.some(item => more.contains(item) && includes(item));
+          more.classList.toggle(HIDDEN, !more.open);
         });
-        panel.querySelectorAll('.filter-subhead, .hint').forEach(item => item.classList.add(HIDDEN));
       }
-      panel.classList.toggle(HIDDEN, !hasMatch);
-      panel.open = hasMatch;
-      anyMatch ||= hasMatch;
+      const isMatch = isTitleMatch || items.some(includes);
+      panel.parentElement.classList.toggle(HIDDEN, !isMatch);
+      panel.open = isMatch;
     });
-    form.querySelectorAll('.ag-section').forEach(title => title.classList.add(HIDDEN));
-    emptyNote.hidden = anyMatch;
+    const sections = [...form.querySelectorAll('section')];
+    sections.forEach(section => section.classList.toggle(HIDDEN, !section.querySelector(`.panel-box:not(.${HIDDEN})`)));
+    emptyNote.hidden = sections.some(section => !section.classList.contains(HIDDEN));
   }
 
   input.addEventListener('input', search);

@@ -10,7 +10,8 @@ import { getStellarClassData } from '../../features/filters/logic/stellarClassDa
 import { STELLAR_CLASS_NAMES, STELLAR_SIZE_SLIDER } from '../../shared/constants.js';
 import { getStarId } from '../../shared/starUtils.js';
 import { groupStarsByClass } from '../../shared/stellarClassUtils.js';
-import { createRangeItem } from './rangeControl.js';
+import { addTerm } from '../tips.js';
+import { createAmount, createElement, createSwatch } from './controls.js';
 
 const ROWS_PER_STEP = 200;
 
@@ -19,19 +20,11 @@ function createCheckbox(label, attributes = {}) {
   const input = document.createElement('input');
   input.type = 'checkbox';
   input.setAttribute('aria-label', label);
-  wrapper.title = label;
   Object.assign(input, attributes);
   input.defaultChecked = true;
   input.checked = true;
   wrapper.append(input);
   return { wrapper, input };
-}
-
-function createSwatch(color) {
-  const swatch = document.createElement('span');
-  swatch.className = 'swatch';
-  swatch.style.background = color;
-  return swatch;
 }
 
 class ClassGroup {
@@ -51,14 +44,9 @@ class ClassGroup {
     this.toggle.setAttribute('aria-expanded', 'false');
     this.toggle.setAttribute('aria-controls', `class-${stellarClass}-list`);
     this.count = document.createElement('span');
-    this.count.className = 'item-count';
+    this.count.className = 'reading';
     const text = document.createElement('span');
-    if (stellarClass !== 'Other') {
-      const letter = document.createElement('span');
-      letter.className = 'class-letter';
-      letter.textContent = stellarClass;
-      text.append(letter, ' ');
-    }
+    if (stellarClass !== 'Other') text.append(createElement('b', { textContent: stellarClass }), ' ');
     text.append(title);
     this.toggle.append(createSwatch(getStellarClassData()[stellarClass]?.color ?? '#888888'), text, this.count);
 
@@ -117,7 +105,7 @@ class ClassGroup {
     row.className = 'star-row';
     const nameElement = document.createElement('span');
     nameElement.className = 'star-name';
-    nameElement.title = name;
+    nameElement.dataset.tip = name;
     const distance = document.createElement('small');
     distance.textContent = formatDistance(star.viewpointDistance ?? star.distance);
     nameElement.append(name, distance);
@@ -163,9 +151,7 @@ class ClassGroup {
 function createHead(form, groups) {
   const head = document.createElement('div');
   head.className = 'class-row class-head';
-  const title = document.createElement('span');
-  title.textContent = 'All classes';
-  head.append(title);
+  head.append(createElement('span', {}, addTerm(createElement('span', { textContent: 'Class' }), 'class')));
   const inputs = [['Stars', 'starInput'], ['Names', 'nameInput']].map(([label, key]) => {
     const { wrapper, input } = createCheckbox(`${label} of all classes`, { id: `all-stellar-${label.toLowerCase()}` });
     wrapper.style.flexDirection = 'column';
@@ -188,28 +174,20 @@ function createHead(form, groups) {
   return { head, refresh };
 }
 
-function buildSizeControls(container, stellarClasses) {
-  stellarClasses.forEach(stellarClass => {
-    const section = document.createElement('div');
-    section.className = 'class-sizes';
-    const title = document.createElement('div');
-    title.className = 'class-sizes-title';
-    title.append(
-      createSwatch(getStellarClassData()[stellarClass]?.color ?? '#888888'),
-      stellarClass === 'Other' ? STELLAR_CLASS_NAMES.Other : `${stellarClass} – ${STELLAR_CLASS_NAMES[stellarClass]}`
-    );
-    section.append(title);
-    [['star-size', 'Star size'], ['label-size', 'Name size']].forEach(([key, label]) => {
-      section.append(createRangeItem({
-        ...STELLAR_SIZE_SLIDER,
-        id: `class-${stellarClass}-${key}`,
-        name: `class-${stellarClass}-${key}`,
-        label,
-        value: getClassSize(stellarClass)
-      }));
+/** A size for each class, for its stars or for their names. */
+function buildSizeControls(container, stellarClasses, key) {
+  container.append(createElement('h4', { textContent: 'Size of each class' }), ...stellarClasses.map(stellarClass => {
+    const name = STELLAR_CLASS_NAMES[stellarClass];
+    const item = createAmount({
+      ...STELLAR_SIZE_SLIDER,
+      id: `class-${stellarClass}-${key}`,
+      name: `class-${stellarClass}-${key}`,
+      label: stellarClass === 'Other' ? name : `${stellarClass} ${name}`,
+      value: getClassSize(stellarClass)
     });
-    container.append(section);
-  });
+    item.prepend(createSwatch(getStellarClassData()[stellarClass]?.color ?? '#888888'));
+    return item;
+  }));
 }
 
 /** @returns {{ update: Function }} `update(stars)` takes all stars of the distance range. */
@@ -221,7 +199,8 @@ export function buildStellarClassControls(form) {
   const { head, refresh } = createHead(form, groups);
   document.getElementById('stellar-class-selection-container')
     .replaceChildren(head, ...groups.map(group => group.element));
-  buildSizeControls(document.getElementById('stellar-class-preferences-container'), stellarClasses);
+  buildSizeControls(document.getElementById('star-sizes'), stellarClasses, 'star-size');
+  buildSizeControls(document.getElementById('name-sizes'), stellarClasses, 'label-size');
 
   return {
     update(stars) {

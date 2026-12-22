@@ -274,8 +274,10 @@ test('the legend explains what is on the map', () => {
     getLegend({ ...DEFAULT_FILTERS, ...changes }, { stars: shown, ...others }).map(item => item.label)
   );
   assert(labels().some(label => label.startsWith('G ')) && !labels().some(label => label.startsWith('O ')), 'Only classes that are shown');
-  assert(labels({ enableDensityFilter: true }).includes('Crowded space'), 'Overlays');
-  assert(labels({}, { clouds: [DUST_CLOUDS.find(({ name }) => name === 'Leo')] }).includes('Nubes Leonis'), 'Clouds');
+  assert(labels({ enableDensityFilter: true }).includes('Most crowded'), 'Overlays');
+  const clouds = [DUST_CLOUDS.find(({ name }) => name === 'Leo')];
+  assert(labels({ showCloudNames: false }, { clouds }).includes('Nubes Leonis'), 'Clouds');
+  assert(!labels({ showCloudNames: true }, { clouds }).includes('Nubes Leonis'), 'But not a second time while their names are on the maps');
   const allPlanes = { showGalacticPlane: true, showEclipticPlane: true, showCelestialEquator: true };
   assertArrayEqual(getShownPlanes(allPlanes, false), ['galactic'], 'The ecliptic and the equator belong to the Earth');
   assert(labels({}, { planes: getShownPlanes(allPlanes, true) }).includes('Ecliptic'), 'Planes');

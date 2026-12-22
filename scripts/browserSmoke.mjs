@@ -28,13 +28,13 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2'
 };
 const MAPS = ['map3D', 'uvMap', 'sphereMap'];
-/** Button, start of the file, smallest believable size. */
+/** Button, map, start of the file, smallest believable size. */
 const EXPORTS = [
-  ['export-true-png', '\x89PNG', 200_000],
-  ['export-uv-png', '\x89PNG', 200_000],
-  ['export-globe-pdf', '%PDF', 100_000],
-  ['export-stl', '', 100_000],
-  ['export-stl-kit', 'PK', 100_000]
+  ['export-true-png', 'map3D', '\x89PNG', 200_000],
+  ['export-uv-png', 'uvMap', '\x89PNG', 200_000],
+  ['export-globe-pdf', 'sphereMap', '%PDF', 100_000],
+  ['export-stl', 'map3D', '', 100_000],
+  ['export-stl-kit', 'map3D', 'PK', 100_000]
 ];
 /** Far more than needed; the first version of the app took minutes here, or crashed. */
 const ALL_STARS_LIMIT_MS = 20_000;
@@ -85,6 +85,8 @@ function createUser(page, label) {
     },
     getCount: async () => Number((await get('star-count').innerText()).match(/^[\d,]+/)[0].replaceAll(',', '')),
     getValue: id => get(id).inputValue(),
+    /** The card of what is selected. */
+    getCard: () => page.locator('.map-card.is-open:not([hidden])'),
     screenshot: name => page.screenshot({ path: join(artifacts, `${label}-${name}.png`) }),
     /** Waits until the maps show what the settings say. */
     async settle(change) {
@@ -162,13 +164,10 @@ const TESTS = {
         assert(colors > 200, `Nothing follows after 24 hours: ${colors} colors`);
       },
       async 'draws every overlay'(user) {
-        for (const [panel, id] of [
-          ['panel-connections', 'enable-connections'], ['panel-density', 'enable-density-filter'],
-          ['panel-isolation', 'enable-isolation-filter'], ['panel-places', 'enable-places'], ['panel-clouds', 'toggle-all-dust-clouds'],
-          ['panel-constellations', 'show-constellation-overlay'], ['panel-planes', 'show-galactic-plane']
-        ]) {
-          await user.openPanel(panel);
-          await user.settle(() => user.get(id).click());
+        for (const title of ['Connections', 'Density', 'Isolation', 'Seas and Continents', 'Gas Clouds', 'Planes']) {
+          const layer = user.page.getByRole('switch', { name: title });
+          await user.settle(() => layer.click());
+          assert(await layer.isChecked(), `${title} is not on`);
         }
         await user.checkMaps();
         await user.screenshot('overlays');
@@ -211,6 +210,21 @@ const TESTS = {
         await user.openPanel('panel-places');
         await user.settle(() => user.get('cut-places').uncheck());
       },
+      async 'finds settings, explains words, and switches a layer on with its controls'(user) {
+        const { page } = user;
+        await user.get('settings-search').fill('voronoi');
+        assert(await page.locator('.panel-title:visible').allInnerTexts().then(titles => titles.join() === 'Star Cells'), 'The search does not find the cells');
+        await user.settle(() => page.getByRole('radio', { name: 'Slice' }).click());
+        assert(await page.getByRole('switch', { name: 'Star Cells' }).isChecked(), 'A change does not switch the layer on');
+        assert(await user.get('territory-height-slider').isVisible() && !await user.get('territory-gap-slider').isVisible(), 'Controls without an effect are there');
+        await page.getByRole('radio', { name: 'One' }).hover();
+        await user.get('tip').waitFor();
+        assert(/Only the cell/.test(await user.get('tip').innerText()), 'The word is not explained');
+        await user.settle(() => user.get('territory-view-map').click());
+        await user.settle(() => page.getByRole('switch', { name: 'Star Cells' }).click());
+        await user.get('settings-search').fill('');
+        assert(await page.locator('.panel-title:visible').count() > 10, 'The settings do not come back');
+      },
       async 'shows the space around stars and selects one'(user) {
         const map = user.get('map3D');
         await map.scrollIntoViewIfNeeded();
@@ -221,18 +235,12 @@ const TESTS = {
         assert(!before.equals(await map.screenshot()), 'No cells on the 3D map');
         await user.checkMaps();
         await user.screenshot('territories');
-        // The details would hide the cell, so they only open on request.
         await user.get('star-search-input').fill('procyon');
         await user.settle(() => user.page.keyboard.press('Enter'));
-        const title = user.page.locator('.map-viewport:has(#map3D) .map-place');
-        assert(/^Procyon: \d+ cubic LY/.test(await title.innerText()), 'The map does not say what is selected');
-        assert(!await user.get('tooltip').isVisible(), 'The details hide the cell');
-        await title.getByRole('button', { name: 'Details' }).click();
-        assert(/Space around it\s+\d+ cubic LY/.test(await user.get('tooltip').innerText()), 'The details do not say how much space it has');
-        await user.page.keyboard.press('Escape');
-        assert(!await user.get('tooltip').isVisible() && await title.getByRole('button', { name: 'Details' }).isVisible(), 'Closing the details ends the selection');
+        const card = user.getCard();
+        assert(/^Procyon A[\s\S]*Cell\s+\d+ cubic LY/.test(await card.innerText()), 'The card does not say what is selected');
         await user.settle(() => user.page.keyboard.press('Escape'));
-        assert(!await title.getByRole('button', { name: 'Details' }).isVisible(), 'Still selected');
+        assert(!await card.isVisible(), 'Still selected');
       },
       async 'founds an empire and keeps it'(user) {
         await user.openPanel('panel-empires');
@@ -245,7 +253,7 @@ const TESTS = {
         await user.settle(() => globe.click({ position: { x: width * 0.5, y: height * 0.45 } }));
         assert((await read())[0].systems.length === 1, 'The click did not add a star');
         await user.openPanel('panel-empires');
-        await user.page.getByLabel('Name of the empire').fill('Sirian League');
+        await user.page.getByRole('textbox', { name: 'Name', exact: true }).fill('Sirian League');
         // Every choice has to be saved, marked in the panel, and visible on the maps.
         const look = async () => { await globe.scrollIntoViewIfNeeded(); await user.page.mouse.move(1, 1); return globe.screenshot(); };
         const choose = async label => {
@@ -261,12 +269,12 @@ const TESTS = {
         await choose('Both');
         const [{ name, emblem }] = await read();
         assert(name === 'Sirian League' && emblem.constellation === 'CrB' && emblem.style === 'both', `Not kept: ${name}, ${JSON.stringify(emblem)}`);
-        await user.settle(() => user.page.getByRole('button', { name: 'Done with adding stars' }).click());
+        await user.settle(() => user.page.locator('#empire-editor').getByRole('button', { name: 'Done' }).click());
         await user.checkMaps();
         await user.screenshot('empire');
         await user.openPanel('panel-empires');
-        await user.page.getByRole('button', { name: 'Dissolve this empire' }).click();
-        await user.settle(() => user.page.getByRole('button', { name: /^Really dissolve/ }).click());
+        await user.page.getByRole('button', { name: 'Delete Empire' }).click();
+        await user.settle(() => user.page.getByRole('button', { name: 'Delete Sirian League?' }).click());
         assert((await read()).length === 0, 'The empire is still there');
         await user.openPanel('panel-territories');
         await user.settle(() => user.get('show-territories').uncheck());
@@ -274,9 +282,10 @@ const TESTS = {
       async 'finds a star and looks at the sky from there'(user) {
         await user.get('star-search-input').fill('gliese581');
         await user.page.keyboard.press('Enter');
-        await user.get('tooltip').waitFor();
-        assert((await user.get('tooltip').innerText()).includes('Gliese 581'), 'Wrong star');
-        await user.settle(() => user.get('tooltip-viewpoint').click());
+        const card = user.getCard();
+        await card.waitFor();
+        assert((await card.innerText()).includes('Gliese 581'), 'Wrong star');
+        await user.settle(() => card.getByRole('button', { name: 'View from Here' }).click());
         assert((await user.get('viewpoint-banner-text').innerText()).includes('Gliese 581'), 'Wrong viewpoint');
         await user.checkMaps();
         await user.settle(() => user.get('viewpoint-banner-reset').click());
@@ -284,7 +293,6 @@ const TESTS = {
       },
       async 'remembers and resets the settings'(user) {
         const { page } = user;
-        await user.openPanel('panel-settings');
         await user.get('enable-save-presets').check();
         await user.openPanel('panel-classes');
         await page.locator('[aria-controls="class-G-list"]').click();
@@ -296,7 +304,6 @@ const TESTS = {
         await user.reload();
         assert(await user.getCount() === count, 'Not the same stars after a reload');
         assert(await user.getValue('max-distance-slider') === '25', 'The distance is lost');
-        await user.openPanel('panel-settings');
         await user.settle(() => user.get('reset-filters').click());
         assert(await user.getValue('max-distance-number') === '20', 'Not reset');
         assert(!await user.get('enable-connections').isChecked(), 'Connections are still on');
@@ -305,7 +312,8 @@ const TESTS = {
         const { page } = user;
         await user.openPanel('panel-connections');
         await user.settle(() => user.get('enable-connections').check());
-        for (const [id, start, minSize] of EXPORTS) {
+        for (const [id, map, start, minSize] of EXPORTS) {
+          if (!await user.get(id).isVisible()) await page.locator(`.map-viewport:has(#${map})`).getByRole('button', { name: 'Save' }).click();
           const [download] = await Promise.all([page.waitForEvent('download', { timeout: 120_000 }), user.get(id).click()]);
           const path = join(artifacts, download.suggestedFilename());
           await download.saveAs(path);

@@ -2,10 +2,12 @@
  * @file Hovering, clicking and selecting stars on the maps.
  */
 import { cancelScheduledAnimationFrame, scheduleAnimationFrame } from '../../shared/renderScheduler.js';
-import { getPlaceTitle } from '../../features/places/placeLayer.js';
+import { getPlaceCard } from '../../features/places/placeLayer.js';
 import { getEmpireOf } from '../../features/empires/empireStore.js';
-import { describeTerritory, getSystemOf } from '../../features/territories/territoryData.js';
-import { hideTooltip, isTooltipPinned, showTooltip } from './tooltips.js';
+import { getSystemOf } from '../../features/territories/territoryData.js';
+import { getStarId, getStarSystemName, isSolStar } from '../../shared/starUtils.js';
+import { getViewpointStarId, isDefaultViewpoint } from '../../shared/viewpoint.js';
+import { getStarCard } from './starCard.js';
 
 /** How far from a star, in pixels, the pointer still counts as on it. */
 const TOLERANCE = Object.freeze({ mouse: 6, touch: 18 });
@@ -21,65 +23,56 @@ function areInteractionsEnabled() {
   return document.getElementById('enable-star-interactions')?.checked ?? true;
 }
 
-/** Whether the maps show the space around stars, so that a click selects that instead of opening the details. */
+/** Whether the maps show the space around stars, which changes with the selected one. */
 const hasTerritories = ctx => Object.values(ctx.getMaps()).some(map => map.isVisible && map.territories);
 
-/**
- * Marks a star on all maps and pins its details near a point of the page. Null clears the selection. Where the space
- * around stars is shown, the details would hide it, so there they only open on request.
- */
-export function selectStar(ctx, star, point = null) {
-  ctx.state.selectedStarData = star;
-  if (star && point && !hasTerritories(ctx)) showTooltip(star, point.x, point.y, { isPinned: true });
-  else hideTooltip();
+/** Marks a star on all maps, and opens its card on one of them. Null clears the selection. */
+export function selectStar(ctx, star, map = null) {
+  Object.assign(ctx.state, { selectedStarData: star, cardMap: star ? map : null });
+  Object.values(ctx.getMaps()).forEach(other => showCard(ctx, other));
+  if (star) map?.card.avoid(map.getScreenPoint(star));
   ctx.requestRender();
   if (hasTerritories(ctx)) ctx.applyFilters();
 }
 
-/** Closes the details. The space around the star stays lit up. */
-export function closeDetails(ctx) {
-  if (hasTerritories(ctx)) hideTooltip();
-  else selectStar(ctx, null);
-}
+const isViewpoint = star => (isSolStar(star) ? isDefaultViewpoint() : getViewpointStarId() === getStarId(star));
 
-/** "Procyon: 133 cubic LY, 0.4 times the average, in Empire 1" */
-function describeSystem({ name, star }) {
-  const empire = getEmpireOf(name);
-  return `${name}: ${describeTerritory(star)}${empire ? `, in ${empire.name}` : ''}`;
-}
-
-/** Says in the corner of a map what is selected, with buttons, and what the pointer is on. */
-export function showTitle(ctx, map, { system = null, place = null } = {}) {
-  const { selectedStarData, selectedPlace } = ctx.state;
-  const selected = map.territories && getSystemOf(selectedStarData);
-  const hovered = system && system !== selected ? describeSystem(system) : getPlaceTitle(place);
-  const hint = map.territories && ctx.getEmpireHint?.(system);
-  if (hint) {
-    map.showPlaceTitle(hint, [{ label: 'Done', run: () => ctx.stopEditingEmpire() }]);
-    return;
-  }
-  if (!selected) {
-    map.showPlaceTitle(hovered ?? getPlaceTitle(selectedPlace));
-    return;
-  }
-  const showDetails = () => {
-    const { left, bottom } = map.placeTitle.getBoundingClientRect();
-    showTooltip(selectedStarData, left - 16, bottom - 8, { isPinned: true });
+/** The card of the selected star, with everything one can do with it. */
+function getOpenCard(ctx, star, pointed) {
+  const system = getSystemOf(star);
+  const actions = [
+    ...(isViewpoint(star) ? [] : [{ label: 'View from Here', isMain: true, run: () => ctx.changeViewpoint(isSolStar(star) ? null : star) }]),
+    ...(system ? ctx.getEmpireActions?.(system) ?? [] : [])
+  ];
+  return {
+    ...withEmpire(getStarCard(star, true), star),
+    key: ['open', getStarId(star), getViewpointStarId(), ...actions.map(({ label }) => label)].join('|'),
+    siblings: ctx.getSystemStars(star).filter(other => other !== star).map(other => ({ label: other.Common_name_of_the_star, run: () => ctx.revealStar(other) })),
+    actions,
+    line: pointed && pointed !== star ? pointed.Common_name_of_the_star : null,
+    onClose: () => selectStar(ctx, null)
   };
-  map.showPlaceTitle(describeSystem(selected), [
-    { label: 'Details', run: showDetails },
-    ...(ctx.getEmpireActions?.(selected) ?? []),
-    { label: '×', hint: 'Show all again', run: () => selectStar(ctx, null) }
-  ], hovered);
 }
 
-/** Where a star is on a map, as a point of the page. */
-export function getStarPagePoint(map, star) {
-  const rect = map.canvas.getBoundingClientRect();
-  const point = map.getScreenPoint(star);
-  return point
-    ? { x: rect.left + point.x, y: rect.top + point.y }
-    : { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+function withEmpire(card, star) {
+  const empire = getEmpireOf(getStarSystemName(star));
+  return empire ? { ...card, rows: [...card.rows, { label: 'Empire', text: empire.name }] } : card;
+}
+
+/** What the card of a map says: about what is selected on it, or else about what the pointer is on. */
+function getCard(ctx, map, { star, system, place }) {
+  const { selectedStarData: selected, selectedPlace, cardMap } = ctx.state;
+  const hint = ctx.getEmpireHint?.(system);
+  if (hint) return { key: hint, title: hint, actions: [{ label: 'Done', isMain: true, run: () => ctx.stopEditingEmpire() }] };
+  const pointed = star ?? system?.star ?? null;
+  if (selected && map === cardMap) return getOpenCard(ctx, selected, pointed);
+  if (pointed) return { ...withEmpire(getStarCard(pointed, false), pointed), key: ['star', getStarId(pointed), getEmpireOf(getStarSystemName(pointed))?.name].join('|') };
+  if (place) return getPlaceCard(place);
+  return selectedPlace ? getPlaceCard(selectedPlace, () => ctx.selectPlace(null)) : null;
+}
+
+export function showCard(ctx, map, pointed = {}) {
+  map.card.show(getCard(ctx, map, { star: null, system: null, place: null, ...pointed }));
 }
 
 export function initStarInteractions(ctx, map) {
@@ -98,11 +91,7 @@ export function initStarInteractions(ctx, map) {
     map.setHoveredStar(star ?? system?.star ?? null);
     map.canvas.style.cursor = star || place || system ? 'pointer' : '';
     outline(system);
-    showTitle(ctx, map, { system, place });
-    // The details of a selected star stay open; the ring still shows what is under the cursor.
-    if (ctx.state.selectedStarData || map.territories) return;
-    if (star) showTooltip(star, event.clientX, event.clientY);
-    else hideTooltip();
+    showCard(ctx, map, { star, system, place });
   };
 
   const onPointerMove = event => {
@@ -117,7 +106,6 @@ export function initStarInteractions(ctx, map) {
 
   const onPointerDown = event => {
     pressed = pressed ? { isMulti: true } : { x: event.clientX, y: event.clientY, id: event.pointerId, time: performance.now() };
-    if (!ctx.state.selectedStarData) hideTooltip();
   };
 
   const onPointerUp = event => {
@@ -133,7 +121,7 @@ export function initStarInteractions(ctx, map) {
     const system = map.territories && !place ? getSystemOf(star) ?? map.pickTerritory(event.clientX, event.clientY) : null;
     if (system && ctx.editEmpire?.(system)) return;
     const isKnown = system !== null && system === getSystemOf(ctx.state.selectedStarData);
-    selectStar(ctx, isKnown ? null : star ?? system?.star ?? null, { x: event.clientX, y: event.clientY });
+    selectStar(ctx, isKnown ? null : star ?? system?.star ?? null, map);
     // A click on a sea or continent lights it up, another one there or anywhere else ends that.
     const { selectedPlace } = ctx.state;
     if (place !== selectedPlace && !star) ctx.selectPlace(place, map);
@@ -148,8 +136,7 @@ export function initStarInteractions(ctx, map) {
     latestMove = null;
     map.setHoveredStar(null);
     outline(null);
-    showTitle(ctx, map);
-    if (!ctx.state.selectedStarData) hideTooltip();
+    showCard(ctx, map);
   };
 
   const listeners = {
@@ -167,12 +154,11 @@ export function initStarInteractions(ctx, map) {
   };
 }
 
-/** Escape closes the details, and so does switching them off in the settings. */
+/** Escape ends the selection, and so does switching the cards off in the settings. */
 export function setupSelectionControls(ctx, maps) {
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape') return;
     if (ctx.isEditingEmpire?.()) ctx.stopEditingEmpire();
-    else if (ctx.state.selectedStarData && isTooltipPinned()) closeDetails(ctx);
     else if (ctx.state.selectedStarData) selectStar(ctx, null);
     else if (ctx.state.selectedPlace) ctx.selectPlace(null);
   });

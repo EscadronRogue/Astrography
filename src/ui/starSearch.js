@@ -130,7 +130,7 @@ export function setupStarSearch(stars, onSelect) {
     if (!results.length) {
       const item = document.createElement('li');
       item.className = 'search-detail';
-      item.textContent = 'No star with this name in the catalogue.';
+      item.textContent = 'No star found.';
       list.append(item);
     }
     list.hidden = false;

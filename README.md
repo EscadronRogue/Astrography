@@ -6,9 +6,9 @@ Maps of 9,500 stars within 100 light-years of the Sun, in the browser.
 
 - **3D map** – where the stars really are, with distance rings.
 - **Sky map** – the whole sky unrolled, by right ascension and declination. It goes on past its left and right edges, so any part of the sky can be moved to the middle.
-- **Globe** – the same sky on a ball, seen from outside.
+- **Sky globe** – the same sky on a ball, seen from outside.
 
-You can search for a star by any of its names, open its details, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, the space around each star, seas and continents, interstellar gas clouds, constellations, and the planes of the galaxy, the ecliptic and the equator.
+You can search for a star by any of its names, open its card, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, the space around each star, seas and continents, interstellar gas clouds, constellations, and the planes of the galaxy, the ecliptic and the equator.
 
 **The space around each star** can be shown like the countries of a political map, as a slice, or for a single star. **Star empires** join stars of your choice: the space of all of them becomes one territory with a name, a color and an emblem, which is one of the 88 constellations or a picture of your own.
 
@@ -74,8 +74,8 @@ After changing the catalogue or `src/data/starCorrections.js`, run `npm run data
 | --- | --- |
 | `src/app/` | Start of the page, the maps, viewpoint, saved settings, export buttons. |
 | `src/features/` | One folder for each thing on the maps: filters, connections, density, isolation, places (seas and continents), territories (space around each star), empires, clouds, constellations, planes, labels, export. |
-| `src/render/` | Drawing: projections, cameras, stars, lines, names, legend, tooltips. |
-| `src/ui/` | Settings, search and map buttons. |
+| `src/render/` | Drawing: projections, cameras, stars, lines, names, legend, what the card of a star says. |
+| `src/ui/` | Settings, search, map buttons, the card of a star, and tips. |
 | `src/data/` | Loading, checking and correcting the star data. |
 | `src/shared/` | Helpers without a home of their own. |
 | `vendor/`, `src/vendor/` | Three.js, jsPDF, JSZip, and the geometry library for 3D printing. |
@@ -83,6 +83,8 @@ After changing the catalogue or `src/data/starCorrections.js`, run `npm run data
 Some things worth knowing:
 
 - **One frame for everything.** `src/shared/celestialFrame.js` defines how sky directions become scene axes. The frame is right-handed, like space, so models and prints are not mirrored. All maps go through it.
+- **Settings come from one list,** `src/features/filters/state/settings.js`: every panel, control, default value and word. `src/ui/sidebar/controls.js` builds each kind of control, so all of its members look and work the same: a switch in the title turns a layer on, joined buttons choose one of a few, a checkbox is a part of a layer, and an amount is a line with a slider. Controls without an effect are left out, and changing something of a layer switches it on.
+- **Few words.** Text is the last resort. A panel has at most one short sentence. Technical words are explained once, in `src/shared/terms.js`, and show it when they are pointed at (`src/ui/tips.js`). `tests/settings.test.mjs` checks their length and that none is missing.
 - **A change of settings** runs `src/features/filters/pipeline/filterPipeline.js`: read the form, choose the stars, then `drawMaps.js` redraws only the layers whose signature changed.
 - **The three maps are one map in three projections.** `src/app/mapView.js` is the only map class. What differs between them is one small file each in `src/render/projections/`: where stars and lines go, and which camera looks at them. How things look, such as the size of stars, the strength of text, and how both change with the zoom, the distance and the number of stars, is decided once in `src/render/mapStyle.js`.
 - **Text is part of the maps.** `src/render/text/` draws names, distances and scales in the same scene as the stars: flat on the sky map, bent along the ground of the globe, and facing the viewer in the 3D map. Names have the color of their star. On the two sky maps (`skyLayout.js`) every text has a fixed place that depends only on the zoom, so moving the map never makes it jump or vanish, and zooming in only adds more. What would overlap is left out. In the 3D map (`spaceLayout.js`), where stars pass in front of each other, the names of nearer stars take precedence: a name is only missing when nearer text or a nearer star is in its way. How visible a name is depends only on the current view: it fades as nearer text comes close and returns as the gap opens, so nothing is left to change when the map stops.

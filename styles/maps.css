@@ -12,57 +12,10 @@
   margin: 0 auto 28px;
 }
 
-.map-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 10px 24px;
-  margin-bottom: 10px;
-}
-
 .map-container h2 {
+  margin-bottom: 8px;
   font: 500 18px/1.3 var(--font-display);
   letter-spacing: 0.04em;
-}
-
-.map-subtitle {
-  color: var(--fg-muted);
-  font-size: 13px;
-}
-
-.export-controls {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.export-label {
-  margin-right: 2px;
-  color: var(--fg-dim);
-  font-size: 12.5px;
-}
-
-.export-btn {
-  min-height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-control);
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-}
-
-.export-btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent-strong);
-}
-
-.export-btn[aria-busy="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  opacity: 1;
 }
 
 .map-viewport {
@@ -141,6 +94,40 @@
   outline-offset: -2px;
 }
 
+/* What a map can be saved as. */
+.menu {
+  position: absolute;
+  top: 54px;
+  right: 12px;
+  z-index: 3;
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--bg-control);
+  box-shadow: var(--shadow);
+}
+
+.menu button {
+  min-width: 150px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 0;
+  background: none;
+  font-size: 13px;
+  text-align: left;
+}
+
+.menu button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.menu button[aria-busy="true"] {
+  background: var(--accent-soft);
+  opacity: 1;
+}
+
 .map-hint {
   position: absolute;
   bottom: 50%;
@@ -213,120 +200,118 @@
   color: var(--accent-strong);
 }
 
-#viewpoint-banner-reset {
-  padding: 6px 12px;
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 13px;
-  font-weight: 600;
-}
+/* ---- The card of a star or place ---- */
 
-/* ---- Star details ---- */
-
-.tooltip {
-  position: fixed;
-  z-index: 45;
-  width: max-content;
-  max-width: min(320px, calc(100vw - 16px));
-  max-height: calc(100vh - 16px);
+.map-card {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  width: 236px;
+  max-height: calc(100% - 24px);
   overflow-y: auto;
-  padding: 12px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
-  background: rgba(14, 20, 40, 0.97);
-  box-shadow: var(--shadow);
+  background: rgba(11, 16, 32, 0.88);
   font-size: 12.5px;
   pointer-events: none;
+  scrollbar-width: thin;
 }
 
-.tooltip.is-pinned {
+.map-card.is-open {
   border-color: var(--accent);
   pointer-events: auto;
 }
 
-.tooltip.is-pinned .tooltip-name {
-  padding-right: 24px;
+/* Out of the way of the star that it is about. */
+.map-card.is-aside {
+  top: 60px;
+  right: 12px;
+  left: auto;
 }
 
-.tooltip-name {
-  color: var(--accent-strong);
-  font-size: 15px;
+.map-card h3 {
+  font-size: 14.5px;
   font-weight: 600;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
-.tooltip-kind {
-  margin-bottom: 8px;
+.map-card.is-open h3 {
+  padding-right: 22px;
+}
+
+.card-kind {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  margin-top: 2px;
   color: var(--fg-muted);
 }
 
-.tooltip dl {
+.map-card dl {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 3px 14px;
+  margin-top: 8px;
 }
 
-.tooltip dt {
+.map-card dt {
   color: var(--fg-dim);
 }
 
-.tooltip dd {
+.map-card dd {
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
-.tooltip dd.is-unknown {
-  color: var(--fg-dim);
-}
-
-.tooltip-note {
-  margin-top: 8px;
+.map-card dd small {
+  display: block;
   color: var(--fg-dim);
   font-size: 12px;
 }
 
-.tooltip-companions {
-  display: flex;
-  flex-wrap: wrap;
+.map-card dd.is-unknown {
+  color: var(--fg-dim);
+}
+
+.map-card .chips,
+.map-card .more {
+  margin-top: 8px;
+}
+
+.map-card .more dl {
+  margin: 0 0 8px;
+}
+
+.card-actions {
+  display: grid;
   gap: 6px;
-  align-items: center;
   margin-top: 10px;
 }
 
-.tooltip button {
-  padding: 5px 10px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--bg-control);
+.card-line {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+  color: var(--fg-muted);
 }
 
-.tooltip button:hover:not(:disabled) {
-  border-color: var(--accent);
-}
-
-.tooltip .tooltip-action {
-  width: 100%;
-  margin-top: 10px;
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
-.tooltip .tooltip-close {
+.map-card .close {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 4px;
+  right: 4px;
   width: 28px;
   height: 28px;
-  padding: 0;
   border: 0;
   background: none;
   color: var(--fg-muted);
   font-size: 18px;
   line-height: 1;
+}
+
+.map-card .close:hover {
+  color: var(--accent-strong);
 }
 
 /* ---- Wide screens: settings beside the maps instead of on top ---- */
@@ -352,66 +337,45 @@
     height: 42px;
   }
 
-  .export-btn {
-    min-height: 38px;
+  .menu {
+    top: 60px;
   }
 
-  /* Pinned details become a sheet at the bottom, clear of the finger. */
-  .tooltip.is-pinned {
-    inset: auto 8px 8px !important;
+  .menu button {
+    min-height: 44px;
+  }
+}
+
+/* Phones. With a mouse, the card would push the page around whenever the pointer moves over a star. */
+@media (max-width: 800px) and (pointer: coarse) {
+  /* Below the map, so it hides nothing, with its rows in two columns. */
+  .map-card,
+  .map-card.is-aside {
+    position: relative;
+    inset: auto;
     width: auto;
-    max-width: none;
-    max-height: 48vh;
+    max-height: none;
+    border-width: 1px 0 0;
+    border-radius: 0;
   }
-}
 
-/* Names the sea or continent under the pointer. */
-.map-place {
-  position: absolute;
-  top: 12px;
-  left: 12px;
-  max-width: calc(100% - 200px);
-  margin: 0;
-  padding: 6px 10px;
-  border: 1px solid rgba(141, 153, 181, 0.3);
-  border-radius: 7px;
-  background: rgba(7, 10, 18, 0.78);
-  color: var(--fg);
-  font-size: 13px;
-  pointer-events: none;
-}
+  /* A whole screen has no room below it. */
+  .map-viewport:fullscreen .map-card,
+  .map-viewport.is-maximized .map-card {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    max-height: 45%;
+  }
 
-/* What is selected, with buttons. Without them it lets the pointer through. */
-.map-place.has-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  align-items: center;
-  pointer-events: auto;
-}
+  .map-card dl {
+    grid-template-columns: repeat(2, auto minmax(0, 1fr));
+    gap: 3px 10px;
+  }
 
-.map-place[hidden] {
-  display: none;
-}
-
-.map-place small {
-  flex-basis: 100%;
-  color: var(--fg-muted);
-  font-size: 12px;
-}
-
-.map-place button {
-  min-height: 26px;
-  padding: 2px 9px;
-  border: 1px solid rgba(141, 153, 181, 0.45);
-  border-radius: 6px;
-  background: rgba(141, 153, 181, 0.14);
-  color: var(--fg);
-  font: inherit;
-  cursor: pointer;
-}
-
-.map-place button:hover,
-.map-place button:focus-visible {
-  border-color: var(--accent);
+  .map-card .card-actions {
+    grid-auto-columns: 1fr;
+    grid-auto-flow: column;
+  }
 }

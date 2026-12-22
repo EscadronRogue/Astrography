@@ -52,12 +52,6 @@ export function getTerritory(star) {
 
 export const formatVolume = volume => `${Math.round(volume).toLocaleString('en-US')} cubic LY`;
 
-/** "412 cubic LY, 1.3 times the average", or null. */
-export function describeTerritory(star) {
-  const cell = getTerritory(star);
-  return cell && `${formatVolume(cell.volume)}${cell.size ? `, ${cell.size.toFixed(1)} times the average` : ''}`;
-}
-
 export function getDistanceFromViewpoint({ position }) {
   const { x, y, z } = getViewpointPosition();
   return Math.hypot(position[0] - x, position[1] - y, position[2] - z);

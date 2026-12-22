@@ -64,6 +64,20 @@ function checkImports() {
     if (!existsSync(path)) failures.push(`${show(file)}: imports ${show(path)}, which does not exist`);
   }));
 
+  // Names that are imported although the other module does not export them. The page would not start.
+  const isExported = (text, name) => (
+    new RegExp(`^export (?:async )?(?:function\\*?|const|let|class) ${name}\\b`, 'm').test(text) || new RegExp(`^export \\{[^}]*\\b${name}\\b`, 'm').test(text) || /^export \*/m.test(text)
+  );
+  [...sourceFiles, ...nodeFiles].forEach(file => {
+    [...read(file).matchAll(/import\s*\{([^}]+)\}\s*from\s*'(\.[^']+\.m?js)'/g)].forEach(([, names, path]) => {
+      const target = resolve(dirname(file), path);
+      if (!existsSync(target) || show(target).includes('vendor')) return;
+      names.split(',').map(name => name.trim().split(/\s+as\s+/)[0]).filter(Boolean)
+        .filter(name => !isExported(read(target), name))
+        .forEach(name => failures.push(`${show(file)}: imports ${name}, which ${show(target)} does not export`));
+    });
+  });
+
   const used = new Set();
   const visit = file => {
     if (used.has(file) || !existsSync(file)) return;
@@ -104,9 +118,12 @@ function checkHtml() {
     if (!ids.includes(id)) failures.push(`index.html: refers to ${id}, which does not exist`);
   });
   const created = sourceFiles.map(read).join('\n');
+  // Settings are listed by id, and amounts consist of a slider and a number.
+  const settings = read(join(root, 'src/features/filters/state/settings.js'));
+  const isSetting = id => settings.includes(`'${id.replace(/-(slider|number)$/, '')}'`) || settings.includes(`'${id.replace(/-reading$/, '')}'`);
   sourceFiles.forEach(file => {
     [...read(file).matchAll(/getElementById\('([^']+)'\)/g)].map(match => match[1]).forEach(id => {
-      if (!ids.includes(id) && !created.includes(`.id = '${id}'`)) failures.push(`${show(file)}: #${id} does not exist`);
+      if (!ids.includes(id) && !isSetting(id) && !created.includes(`.id = '${id}'`)) failures.push(`${show(file)}: #${id} does not exist`);
     });
   });
 

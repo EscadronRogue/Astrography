@@ -26,7 +26,7 @@ import { getBudgetedOverlayGridSettings, getRuntimeOverlayMaxCells } from '../..
 import { getPlaceMap } from '../../places/placeData.js';
 import { createPlaceCast, createPlaceFinder, getPlaceAreas } from '../../places/placeLabels.js';
 import {
-  buildCutFace, buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getPlaceLegend, getPlaceTitle,
+  buildCutFace, buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getPlaceLegend,
   getSelectedPlace, getShownZones, paintPlaces
 } from '../../places/placeLayer.js';
 import {
@@ -207,7 +207,6 @@ function drawPlaces(map, filters) {
     map.view.setHomeDirection(isCut || (!isOn && getSliceHeight(filters) !== null) ? CUT_DIRECTION : undefined);
   }
   map.placeFinder = isOn ? createPlaceFinder(projection, filters) : null;
-  map.showPlaceTitle(isOn ? getPlaceTitle(selected?.name) : null);
   map.setAreas(isOn && filters.showPlaceNames ? getPlaceAreas(filters) : [], createPlaceCast(projection, filters));
 }
 

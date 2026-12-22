@@ -13,7 +13,7 @@ import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
 import { cutBox, getBody, getBodyNumber, smoothBox } from '../../shared/volumeGrid.js';
 import { LINE_LIFT, buildBorders, buildSkyBorders, getPictureBorders, getSkinBorders, liftLines } from './placeBorders.js';
-import { PLACE_TYPES, ZONE_SETTINGS, getPlaceMap, getPlaceNumbers, getPlacePath, getZone } from './placeData.js';
+import { PLACE_TYPES, ZONE_SETTINGS, describePlace, getPlaceMap, getPlaceNumbers, getPlacePath, getZone } from './placeData.js';
 import { getSkyParts } from './placeParts.js';
 import {
   CHOSEN_SHARE, getReliefGradient, getSkyRelief, getSlice, lookInDirection, paintSky, paintSlice
@@ -412,15 +412,19 @@ export function paintPlaces(skyOverlay, filters) {
   skyOverlay.paintImage(SKY_PIXELS, image => paintSky(image, relief, selected !== null, filters.placeOpacity));
 }
 
-/** "Oceanus Boötis › Fretum Struve", or null. */
-export function getPlaceTitle(name) {
+/** What the card of a place says, see MapCard.show(). */
+export function getPlaceCard(name, onClose = null) {
   const place = getPlaceMap()?.places.find(other => other.name === name);
-  return place ? getPlacePath(place).map(other => other.name).reverse().join(' › ') : null;
+  if (!place) return null;
+  return {
+    key: [name, Boolean(onClose)].join('|'), title: name, color: place.color, kind: describePlace(place),
+    rows: place.parent ? [{ label: 'Part of', text: place.parent }] : [], onClose
+  };
 }
 
 /** The colors of the relief, for the legend. Whole bodies in the 3D map have a color for each place instead. */
 export function getPlaceLegend(projection, { showPlaces, cutPlaces, showMargins }) {
   return showPlaces && getPlaceMap() && (projection.isSky || cutPlaces)
-    ? [{ labelBefore: 'Sea: few stars', gradient: getReliefGradient(showMargins), label: 'land: many stars' }]
+    ? [{ labelBefore: 'Few stars', gradient: getReliefGradient(showMargins), label: 'Many stars' }]
     : [];
 }

@@ -107,6 +107,6 @@ export function drawTerritories(map, territories, filters, { arePlacesShown }) {
 /** The colors of the cells, for the legend. Those of a political map have no meaning, and those of stars are explained already. */
 export const getTerritoryLegend = ({ showTerritories, territoryView, territoryColor }) => (
   showTerritories && territoryView !== 'single' && territoryColor === 'space'
-    ? [{ labelBefore: 'Much space around a star', gradient: getReliefGradient(true).slice(1), label: 'little' }]
+    ? [{ labelBefore: 'Large cells', gradient: getReliefGradient(true).slice(1), label: 'Small cells' }]
     : []
 );

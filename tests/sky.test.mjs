@@ -24,7 +24,7 @@ import { getRingDistances } from '../src/features/planes/planeLayer.js';
 import { projectStars } from '../src/app/starPreprocessor.js';
 import { getApparentMagnitudeFromViewpoint, setViewpointStar } from '../src/shared/viewpoint.js';
 import { getAngularProjectionStars } from '../src/features/filters/state/filterProjectionStars.js';
-import { formatDeclination, formatRightAscension, getDetailRows } from '../src/render/interactions/tooltips.js';
+import { formatDeclination, formatRightAscension, getMainRows } from '../src/render/interactions/starCard.js';
 
 const getDirection = (raHours, decDegrees) => radToSphere(raHours * Math.PI / 12, degToRad(decDegrees), 1);
 
@@ -138,7 +138,7 @@ test('seen from another star, everything is recalculated', () => {
     assertClose(getApparentMagnitudeFromViewpoint(sun), 4.83 + 5 * Math.log10(sirius.distance / 32.6156), 0.02, 'Brightness of the Sun');
     assertArrayEqual(getAngularProjectionStars([sun, sirius, companion]).map(star => star.Common_name_of_the_star), ['Sol'],
       'Neither the viewpoint nor its companion has a direction');
-    assertEqual(getDetailRows(sun)[0][0], 'Distance from here', 'Details say where the distance counts from');
+    assertEqual(getMainRows(sun)[0].label, 'From here', 'The card says where the distance counts from');
   } finally {
     setViewpointStar(null);
     projectStars(stars);
@@ -161,6 +161,6 @@ test('details are written as astronomers write them', () => {
   assertEqual(formatRightAscension(TAU - 1e-9), '0h 00.0m', 'Never 24h');
   assertEqual(formatDeclination(degToRad(-16.716)), '−16° 43′', 'Declination');
   assertEqual(formatDeclination(degToRad(-0.5)), '−0° 30′', 'South of the equator by less than a degree');
-  const rows = Object.fromEntries(getDetailRows({ distance: 5, RA_in_radian: 0, DEC_in_radian: 0 }));
-  assertEqual(rows.Mass, null, 'Unknown values stay unknown');
+  const rows = getMainRows({ distance: 5, RA_in_radian: 0, DEC_in_radian: 0 });
+  assertEqual(rows.find(({ label }) => label === 'Mass').text, null, 'Unknown values stay unknown');
 });

@@ -13,7 +13,7 @@ import {
 import { getPieces } from '../src/features/places/placeParts.js';
 import { cutDashes, getPictureBorders, joinPieces, smoothLine } from '../src/features/places/placeBorders.js';
 import {
-  buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getBodySkin, getPlaceLegend, getPlaceTitle, getView,
+  buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getBodySkin, getPlaceCard, getPlaceLegend, getView,
   getPlaceOnSky, lookAround, lookAtSelected
 } from '../src/features/places/placeLayer.js';
 import { CHOSEN_SHARE, getReliefColor, getSkyRelief, getSlice, paintSky, paintSlice } from '../src/features/places/placeRelief.js';
@@ -421,8 +421,9 @@ test('the 3D map shows solid land and seas, together or alone', () => {
   assertEqual(getPlaceLegend(FLAT, LAND).length, 1, 'The relief is explained');
   assertEqual(getPlaceLegend(SPACE, { ...LAND, cutPlaces: true }).length, 1, 'Also where bodies are cut open');
   assertEqual(getPlaceLegend(SPACE, LAND).length, 0, 'But not where it is not shown');
-  assertEqual(getPlaceTitle('Fretum Struve'), 'Oceanus Boötis › Fretum Struve', 'What a place belongs to');
-  assertEqual(getPlaceTitle(null), null, 'No place');
+  const { title, kind, rows } = getPlaceCard('Fretum Struve');
+  assertArrayEqual([title, kind.split(',')[0], rows[0].text], ['Fretum Struve', 'Strait', 'Oceanus Boötis'], 'Its name, what it is, and what it belongs to');
+  assertEqual(getPlaceCard(null), null, 'No place');
 });
 
 test('borders between parts are dashed lines on the skin', () => {

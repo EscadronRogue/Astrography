@@ -2,7 +2,7 @@
  * @file Starts the app: loads the stars, creates the maps and connects them to the settings.
  */
 import { state } from './appStateFactory.js';
-import { setupExportBindings } from './exportBindings.js';
+import { createMapFiles } from './exportBindings.js';
 import { hideProgress, setProgress, showStartError } from './loadingProgress.js';
 import { MapView } from './mapView.js';
 import { loadPresets, savePresets } from './presets.js';
@@ -17,10 +17,8 @@ import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipelin
 import { ZONE_SETTINGS, getPlacePoint, getZone, loadPlaces } from '../features/places/placeData.js';
 import { loadEmblems } from '../features/empires/emblems.js';
 import { assignSystem, createEmpire, getActiveEmpire, getEmpireOf, loadEmpires, onEmpiresChange } from '../features/empires/empireStore.js';
-import { getSystemOf, setTerritoryStars } from '../features/territories/territoryData.js';
-import { formatDistance } from '../features/filters/logic/starVisibility.js';
-import { closeDetails, initStarInteractions, selectStar, setupSelectionControls, showTitle } from '../render/interactions/starInteractions.js';
-import { setTooltipActions } from '../render/interactions/tooltips.js';
+import { setTerritoryStars } from '../features/territories/territoryData.js';
+import { initStarInteractions, selectStar, setupSelectionControls, showCard } from '../render/interactions/starInteractions.js';
 import { FLAT } from '../render/projections/flat.js';
 import { GLOBE } from '../render/projections/globe.js';
 import { SPACE } from '../render/projections/space.js';
@@ -35,6 +33,7 @@ import { setupMapTools } from '../ui/mapTools.js';
 import { buildPlaceList, buildSidebar } from '../ui/sidebar/buildSidebar.js';
 import { setupEmpirePanel } from '../ui/sidebar/empirePanel.js';
 import { setupStarSearch } from '../ui/starSearch.js';
+import { setupTips } from '../ui/tips.js';
 
 const FONT_TIMEOUT_MS = 3000;
 /** Wait after a change, so a burst of changes causes one update. */
@@ -55,9 +54,7 @@ async function loadMapFonts() {
 }
 
 function updateStarCount({ filters, stars }) {
-  const range = filters.minDistance > 0
-    ? `from ${filters.minDistance} to ${formatDistance(filters.maxDistance)}`
-    : `within ${formatDistance(filters.maxDistance)}`;
+  const range = filters.minDistance > 0 ? `${filters.minDistance} to ${filters.maxDistance} light-years away` : `within ${filters.maxDistance} light-years`;
   document.getElementById('star-count').textContent =
     `${stars.length.toLocaleString('en')} ${stars.length === 1 ? 'star' : 'stars'} ${range}`;
 }
@@ -106,8 +103,8 @@ function createContext(form, maps, sidebar, requestRender) {
       sidebar.update(result);
       updateStarCount(result);
       ctx.markPlace?.(state.selectedPlace);
-      Object.values(maps).forEach(map => showTitle(ctx, map));
-      // Details of a star that is no longer on the maps would point at nothing.
+      Object.values(maps).forEach(map => showCard(ctx, map));
+      // The card of a star that is no longer on the maps would point at nothing.
       if (state.selectedStarData && !result.stars.includes(state.selectedStarData)) selectStar(ctx, null);
     },
 
@@ -151,10 +148,10 @@ function setupEmpires(ctx) {
   ctx.getEmpireHint = system => {
     const empire = panel.isEditing() ? getActiveEmpire() : null;
     if (!empire) return null;
-    if (!system) return `Click on stars to add them to ${empire.name}`;
-    return empire.systems.includes(system.name) ? `Click to take ${system.name} out of ${empire.name}` : `Click to add ${system.name} to ${empire.name}`;
+    if (!system) return `Click stars to add them to ${empire.name}`;
+    return empire.systems.includes(system.name) ? `Take ${system.name} out of ${empire.name}` : `Add ${system.name} to ${empire.name}`;
   };
-  /** Buttons for a system in the bar on the maps and in the details of its star. */
+  /** Buttons for a system on the card of its star. */
   ctx.getEmpireActions = ({ name, star }) => {
     const [owner, active] = [getEmpireOf(name), getActiveEmpire()];
     const showAll = () => {
@@ -164,7 +161,7 @@ function setupEmpires(ctx) {
     if (owner) return [{ label: `Leave ${owner.name}`, run: () => assignSystem(name, null) }];
     return [
       ...(active ? [{ label: `Add to ${active.name}`, run: () => { showAll(); assignSystem(name, active.id, star.constellation); } }] : []),
-      { label: active ? 'New empire' : 'Found an empire', run: () => { showAll(); assignSystem(name, createEmpire().id, star.constellation); panel.open(); } }
+      { label: 'New Empire', run: () => { showAll(); assignSystem(name, createEmpire().id, star.constellation); panel.open(); } }
     ];
   };
 }
@@ -178,17 +175,11 @@ function setupInteractions(ctx, maps) {
     systems.get(system).push(star);
   });
 
-  setTooltipActions({
-    onViewFrom: star => ctx.changeViewpoint(star),
-    onSelect: star => revealStar(ctx, maps, star),
-    onClose: () => closeDetails(ctx),
-    getEmpireActions: star => ctx.getEmpireActions(getSystemOf(star)),
-    getSystemStars: star => systems.get(getStarSystemName(star)) ?? []
-  });
+  ctx.getSystemStars = star => systems.get(getStarSystemName(star)) ?? [];
+  ctx.revealStar = star => revealStar(ctx, maps, star);
   maps.forEach(map => initStarInteractions(ctx, map));
   setupSelectionControls(ctx, maps);
-  setupMapTools(maps);
-  setupStarSearch(state.cachedStars, star => revealStar(ctx, maps, star));
+  setupStarSearch(state.cachedStars, ctx.revealStar);
   document.getElementById('viewpoint-banner-reset').addEventListener('click', () => ctx.changeViewpoint(null));
 }
 
@@ -279,7 +270,8 @@ export async function bootstrapApp() {
     ctx.markPlace = buildPlaceList(places, ctx.selectPlace);
     setupEmpires(ctx);
     setupInteractions(ctx, mapList);
-    setupExportBindings({ state, maps, yieldToUI });
+    setupMapTools(createMapFiles({ state, maps, yieldToUI }));
+    setupTips();
     setProgress(1, 'Ready');
     setTimeout(hideProgress, 500);
     endPerformanceMeasure(timer, { stars: stars.length, failed: false });
