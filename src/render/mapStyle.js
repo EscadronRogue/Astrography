@@ -79,6 +79,10 @@ export function getMinorZoom(crowding) {
 const STAR_PX = 1.35;
 const USUAL_MAP_SIZE = 560;
 export const MIN_STAR_RADIUS_PX = 1.3;
+/** Pixels between a star and its name, with room for the ring that marks it. */
+export const NAME_GAP = 4.5;
+/** Pixels between a star and the middle of that ring. */
+export const RING_GAP = 2.5;
 
 /**
  * Pixels per step of the star size setting. Stars grow slower than the map, so zooming in

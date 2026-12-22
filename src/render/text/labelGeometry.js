@@ -2,6 +2,7 @@
  * @file Where the text of a label goes: beside its star, and on the globe bent
  * along the ground. textMesh.js does the same on the graphics card.
  */
+import { NAME_GAP } from '../mapStyle.js';
 
 /** Directions in which a name can stand from its star, best first. */
 export const SIDES = Object.freeze({
@@ -17,8 +18,6 @@ export const SIDES = Object.freeze({
 /** For labels that sit on their point. */
 export const CENTERED = Object.freeze([0, 0]);
 
-/** Pixels between a star's edge and its name. */
-export const NAME_GAP = 3.5;
 /** Free space around a text, in pixels. */
 export const PADDING = Object.freeze({ x: 12, y: 5 });
 /** Names above or below their star need more of it than those on one line with it, or they seem to belong to another star. */

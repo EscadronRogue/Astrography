@@ -8,7 +8,7 @@ import * as THREE from '../vendor/three.js';
 import { StarLayer } from '../render/layers/starLayer.js';
 import { MapControls } from '../render/interactions/mapControls.js';
 import { disposeObject3D } from '../render/engine/renderUtils.js';
-import { SPACE_COLOR, getStarRadius, getStarScale } from '../render/mapStyle.js';
+import { RING_GAP, SPACE_COLOR, getStarRadius, getStarScale } from '../render/mapStyle.js';
 import { configureRendererForCanvas, getClampedDevicePixelRatio } from '../shared/canvasSizing.js';
 import { requestRenderIfAvailable } from '../shared/renderScheduler.js';
 import { addWebGLContextLossHandlers, assertWebGLAvailable } from '../shared/webglSupport.js';
@@ -316,9 +316,9 @@ export class MapView {
     context.textAlign = 'left';
 
     if (!isExport && this.hoveredStar !== this.state.selectedStarData) {
-      this.drawRing(context, this.hoveredStar, project, camera, HOVERED_COLOR, 1.25);
+      this.drawRing(context, this.hoveredStar, project, camera, HOVERED_COLOR, 1.1);
     }
-    this.drawRing(context, this.state.selectedStarData, project, camera, SELECTED_COLOR, 1.75);
+    this.drawRing(context, this.state.selectedStarData, project, camera, SELECTED_COLOR, 1.5);
     if (legend) drawLegend(context, legend);
     this.projection.drawScale?.(context, camera, width, height, legend);
   }
@@ -332,7 +332,7 @@ export class MapView {
     context.strokeStyle = color;
     context.lineWidth = lineWidth;
     context.beginPath();
-    context.arc(point.x, point.y, this.starLayer.getRadiusOnScreen(star, point.depth, this.view.getDepths()) + 4, 0, Math.PI * 2);
+    context.arc(point.x, point.y, this.starLayer.getRadiusOnScreen(star, point.depth, this.view.getDepths()) + RING_GAP, 0, Math.PI * 2);
     context.stroke();
     context.globalAlpha = 1;
   }

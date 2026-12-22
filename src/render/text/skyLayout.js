@@ -6,9 +6,9 @@
  * steps. Text that has a place at one step keeps it at all later ones, where
  * there is more room, so zooming in only ever adds text.
  */
-import { getCrowding, getMinorZoom } from '../mapStyle.js';
+import { NAME_GAP, getCrowding, getMinorZoom } from '../mapStyle.js';
 import {
-  APART, CENTERED, NAME_GAP, PADDING, SIDES, UNCROWDED_STAR_COUNT, getFlatPoint, getGlobeFrame, getGlobePoint, getTextOrigin
+  APART, CENTERED, PADDING, SIDES, UNCROWDED_STAR_COUNT, getFlatPoint, getGlobeFrame, getGlobePoint, getTextOrigin
 } from './labelGeometry.js';
 
 export const ZOOM_STEP = 1.25;
