@@ -1,9 +1,9 @@
 /**
  * @file The flat (equirectangular) sky map. Sideways it goes on without an end:
- * past 24 hours of right ascension follow 0 hours.
+ * past its right edge follows the left one.
  */
 import * as THREE from '../../vendor/three.js';
-import { equatorialToCartesian, wrapRightAscension } from '../../shared/celestialFrame.js';
+import { directionToCartesian, equatorialToCartesian, formatLongitude, wrapRightAscension } from '../../shared/celestialFrame.js';
 import { GLOBE_RADIUS } from '../../shared/constants.js';
 import {
   EQUIRECT_HEIGHT, EQUIRECT_WIDTH, spherePositionToUv, splitWrappedUvSegment, unwrapUvAroundReference
@@ -32,7 +32,7 @@ function drawShade(context, line, amounts, box) {
   context.fillRect(...box);
 }
 
-/** Hours and degrees along the edges, which stay in view while the map is moved. */
+/** The longitudes and latitudes along the edges, which stay in view while the map is moved. */
 function drawScale(context, camera, width, height, legend) {
   const viewWidth = (camera.right - camera.left) / camera.zoom;
   const viewHeight = (camera.top - camera.bottom) / camera.zoom;
@@ -62,7 +62,7 @@ function drawScale(context, camera, width, height, legend) {
   const firstHour = Math.ceil(toHour(camera.position.x - viewWidth / 2) / hourStep) * hourStep;
   for (let hour = firstHour; hour <= toHour(camera.position.x + viewWidth / 2); hour += hourStep) {
     const x = (((hour * hourWidth - EQUIRECT_WIDTH / 2) - camera.position.x) / viewWidth + 0.5) * width;
-    if (x > 34 && x < width - 12) context.fillText(`${((hour % 24) + 24) % 24}h`, x, hourY);
+    if (x > 34 && x < width - 12) context.fillText(formatLongitude(hour * 15), x, hourY);
   }
   context.textAlign = 'left';
   const degreeStep = isClose ? 15 : 30;
@@ -88,10 +88,11 @@ export const FLAT = Object.freeze({
   getPlace: position => uvToScene(spherePositionToUv(position)),
   getLine: getSkyArc,
   getSkyPoint: (ra, dec) => equatorialToCartesian(ra, dec, GLOBE_RADIUS),
+  getMapPoint: (longitude, latitude) => directionToCartesian(longitude, latitude, GLOBE_RADIUS),
   toScene: point => uvToScene(spherePositionToUv(point)),
   toDirection: ({ x, y }) => ({
-    ra: wrapRightAscension((x / EQUIRECT_WIDTH + 0.5) * 2 * Math.PI),
-    dec: Math.max(-1, Math.min(1, y / EQUIRECT_HEIGHT * 2)) * Math.PI / 2
+    longitude: wrapRightAscension((x / EQUIRECT_WIDTH + 0.5) * 2 * Math.PI),
+    latitude: Math.max(-1, Math.min(1, y / EQUIRECT_HEIGHT * 2)) * Math.PI / 2
   }),
 
   /** A line that leaves the map at one edge enters it again at the other. */

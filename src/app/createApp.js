@@ -16,7 +16,7 @@ import { updateViewpointControls } from './viewpointControls.js';
 import { loadStarData } from '../data/loaders/loadStarData.js';
 import { loadConstellationData } from '../features/constellations/constellationDataService.js';
 import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipeline.js';
-import { ZONE_SETTINGS, getPlacePoint, getZone, loadPlaces } from '../features/places/placeData.js';
+import { ZONE_SETTINGS, getPlaceMap, getPlacePoint, getZone, loadPlaces } from '../features/places/placeData.js';
 import { loadEmblems } from '../features/empires/emblems.js';
 import { assignSystem, createEmpire, getActiveEmpire, getEmpireOf, loadEmpires, onEmpiresChange } from '../features/empires/empireStore.js';
 import { setTerritoryStars } from '../features/territories/territoryData.js';
@@ -30,6 +30,7 @@ import { endPerformanceMeasure, startPerformanceMeasure } from '../shared/perfor
 import { scheduleAfterPaint, setRenderRequester } from '../shared/renderScheduler.js';
 import { getStarId, getStarSystemName } from '../shared/starUtils.js';
 import { notify, notifyError } from '../shared/userNotifications.js';
+import { getBase, setBase } from '../shared/celestialFrame.js';
 import { getViewpointPosition, getViewpointStarId, setViewpointStar } from '../shared/viewpoint.js';
 import { setupMapTools } from '../ui/mapTools.js';
 import { buildPlaceList, buildSidebar } from '../ui/sidebar/buildSidebar.js';
@@ -115,6 +116,16 @@ function createContext(form, maps, sidebar, requestRender, history) {
       Object.values(maps).forEach(map => showCard(ctx, map));
       // The card of a star that is no longer on the maps would point at nothing.
       if (state.selectedStarData && !result.stars.includes(state.selectedStarData)) selectStar(ctx, null);
+    },
+
+    /** Lays all maps on another base plane. The sky maps keep looking at the same part of the sky. */
+    changeBase(name) {
+      if (name === getBase()) return;
+      const middles = Object.values(maps).map(map => map.getMiddle());
+      if (!setBase(name)) return;
+      projectStars(state.cachedStars);
+      setTerritoryStars(state.cachedStars);
+      Object.values(maps).forEach((map, index) => map.setMiddle(middles[index]));
     },
 
     /** Moves the origin of all maps to a star, or back to the Sun with null. */
@@ -296,7 +307,7 @@ export async function bootstrapApp() {
     await ctx.applyFilters();
 
     ctx.selectPlace = (name, clickedMap) => (
-      selectPlace(ctx, mapList, places.find(place => place.name === name) ?? null, clickedMap)
+      selectPlace(ctx, mapList, getPlaceMap()?.places.find(place => place.name === name) ?? null, clickedMap)
     );
     ctx.markPlace = buildPlaceList(places, ctx.selectPlace);
     setupEmpires(ctx);

@@ -19,7 +19,7 @@ import { GLOBE } from '../src/render/projections/globe.js';
 import { addPath, getPathLength, getPathMiddle } from '../src/render/projections/paths.js';
 import { SPACE } from '../src/render/projections/space.js';
 import { SegmentBuffer } from '../src/render/layers/lineLayer.js';
-import { eclipticToEquatorial, galacticToEquatorial } from '../src/features/planes/planeDefinitions.js';
+import { eclipticToEquatorial, galacticToEquatorial } from '../src/shared/planeDefinitions.js';
 import { getRingDistances } from '../src/features/planes/planeLayer.js';
 import { projectStars } from '../src/app/starPreprocessor.js';
 import { getApparentMagnitudeFromViewpoint, setViewpointStar } from '../src/shared/viewpoint.js';

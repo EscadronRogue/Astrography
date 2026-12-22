@@ -6,14 +6,15 @@ import { SegmentBuffer, createLineLayer } from '../../render/layers/lineLayer.js
 import { SCALE_COLOR, TEXT_STYLES, getTextColor } from '../../render/mapStyle.js';
 import { addPath, getPathMiddle, getSkyCurve } from '../../render/projections/paths.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
-import { eclipticToEquatorial, galacticToEquatorial } from './planeDefinitions.js';
+import { formatLongitude } from '../../shared/celestialFrame.js';
+import { eclipticToEquatorial, galacticToEquatorial } from '../../shared/planeDefinitions.js';
 
 const DISC_FILL = 0.22;
 const RING_STEPS = 180;
 /** Lifts text off the line it belongs to, in pixels. */
 const ABOVE_LINE = 7;
-/** Right ascensions at which the label of a distance ring can stand, from the front of the first view. */
-const RING_LABEL_HOURS = Object.freeze([6, 5, 7, 4, 8, 3, 9, 2, 10, 1, 11, 0, 12, 23, 13, 22, 14, 21, 15, 20, 16, 19, 17, 18]);
+/** Longitudes at which the label of a distance ring can stand, in steps of 15°, from the front of the first view. */
+const RING_LABEL_STEPS = Object.freeze([6, 5, 7, 4, 8, 3, 9, 2, 10, 1, 11, 0, 12, 23, 13, 22, 14, 21, 15, 20, 16, 19, 17, 18]);
 
 /** The planes, in one color each on every map. */
 export const PLANES = Object.freeze({
@@ -62,7 +63,7 @@ function buildDisc(points, color, opacity) {
 /** A line around the sky. In space it is the rim of a see-through disc. */
 export function buildPlane(plane, projection, { opacity, radius }) {
   const { color, toEquatorial } = PLANES[plane];
-  const points = getSkyCurve(projection, toEquatorial, radius, RING_STEPS);
+  const points = getSkyCurve(angle => { const { ra, dec } = toEquatorial(angle); return projection.getSkyPoint(ra, dec, radius); }, RING_STEPS);
   const segments = new SegmentBuffer(RING_STEPS * 2);
   addPath(segments, projection, points, { color: hexToUnitRgb(color), width: 1.75 });
   const group = new THREE.Group();
@@ -97,11 +98,11 @@ export function getRingDistances(maxDistance) {
   return rings;
 }
 
-/** Distance rings around the viewpoint in the plane of the celestial equator. */
+/** Distance rings around the viewpoint in the base plane. */
 export function buildDistanceRings(projection, maxDistance) {
   const segments = new SegmentBuffer(RING_STEPS * 6);
   getRingDistances(maxDistance).forEach(distance => {
-    addPath(segments, projection, getSkyCurve(projection, PLANES.equator.toEquatorial, distance, RING_STEPS), {
+    addPath(segments, projection, getSkyCurve(angle => projection.getMapPoint(angle, 0, distance), RING_STEPS), {
       color: hexToUnitRgb(SCALE_COLOR),
       width: 1,
       alpha: distance === maxDistance ? 0.4 : 0.22
@@ -113,7 +114,7 @@ export function buildDistanceRings(projection, maxDistance) {
 /** Each ring has one label, which can stand anywhere on it. */
 export function getDistanceRingLabels(projection, maxDistance) {
   return getRingDistances(maxDistance).map(distance => {
-    const places = RING_LABEL_HOURS.map(hour => projection.toScene(projection.getSkyPoint(hour * Math.PI / 12, 0, distance)));
+    const places = RING_LABEL_STEPS.map(step => projection.toScene(projection.getMapPoint(step * Math.PI / 12, 0, distance)));
     const { x, y, z } = places[0];
     return {
       ...TEXT_STYLES.scale,
@@ -131,7 +132,7 @@ export function getDistanceRingLabels(projection, maxDistance) {
 
 const GRID_STEP = 15;
 
-/** Lines every 15° of right ascension (one hour) and declination. */
+/** Lines every 15° along the base plane, which is an hour of right ascension on the equator, and above and below it. */
 export function buildSkyGrid(projection) {
   const segments = new SegmentBuffer(4096);
   const toRadians = Math.PI / 180;
@@ -139,27 +140,26 @@ export function buildSkyGrid(projection) {
   const pushCurve = (getDirection, from, to, alpha) => {
     const points = [];
     for (let angle = from; angle <= to; angle += 3) {
-      const { ra, dec } = getDirection(angle);
-      points.push(projection.getSkyPoint(ra * toRadians, dec * toRadians));
+      points.push(projection.getMapPoint(...getDirection(angle).map(degrees => degrees * toRadians)));
     }
     addPath(segments, projection, points, { color, width: 1, alpha });
   };
-  for (let ra = 0; ra < 360; ra += GRID_STEP) pushCurve(dec => ({ ra, dec }), -90, 90, ra === 0 ? 0.3 : 0.13);
-  for (let dec = -90 + GRID_STEP; dec < 90; dec += GRID_STEP) pushCurve(ra => ({ ra, dec }), 0, 360, dec === 0 ? 0.3 : 0.13);
+  for (let longitude = 0; longitude < 360; longitude += GRID_STEP) pushCurve(latitude => [longitude, latitude], -90, 90, longitude === 0 ? 0.3 : 0.13);
+  for (let latitude = -90 + GRID_STEP; latitude < 90; latitude += GRID_STEP) pushCurve(longitude => [longitude, latitude], 0, 360, latitude === 0 ? 0.3 : 0.13);
   return createLineLayer(segments, { renderOrder: 0 });
 }
 
-/** Hours along the equator and degrees along the 0h line, written on the ground. */
+/** Longitudes along the base plane and latitudes along the first line, written on the ground. */
 export function getSkyGridLabels(projection) {
-  const getLabel = (ra, dec, text) => ({
+  const getLabel = (longitude, latitude, text) => ({
     ...TEXT_STYLES.scale,
-    ...projection.toScene(projection.getSkyPoint(ra * Math.PI / 180, dec * Math.PI / 180)),
+    ...projection.toScene(projection.getMapPoint(longitude * Math.PI / 180, latitude * Math.PI / 180)),
     centered: true,
     raise: ABOVE_LINE,
     text
   });
   return [
-    ...Array.from({ length: 8 }, (_, index) => getLabel(index * 45, 0, `${index * 3}h`)),
-    ...[-60, -30, 30, 60].map(dec => getLabel(0, dec, `${dec > 0 ? '+' : '−'}${Math.abs(dec)}°`))
+    ...Array.from({ length: 8 }, (_, index) => getLabel(index * 45, 0, formatLongitude(index * 45))),
+    ...[-60, -30, 30, 60].map(latitude => getLabel(0, latitude, `${latitude > 0 ? '+' : '−'}${Math.abs(latitude)}°`))
   ];
 }

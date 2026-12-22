@@ -24,6 +24,7 @@ export async function buildAndApplyFilters(ctx) {
   const run = latestRun;
 
   const filters = { ...readFilterState(getFilterForm(ctx)), selectedPlace: state.selectedPlace };
+  ctx.changeBase(filters.basePlane);
   const cloudMap = filters.selectedDustClouds.length ? await loadCloudMap(state.cachedStars, reportCloudError) : null;
   if (run !== latestRun) return false;
 

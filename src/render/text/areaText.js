@@ -74,11 +74,12 @@ const mix = (a, b, share) => add(a, add(b, a, -1), share);
 const clamp = (value, from, to) => Math.max(from, Math.min(to, value));
 
 /**
- * Areas are { key, numbers, openNumbers, rows, minSize, maxSize, maxSpread, font, color, alpha } with
+ * Areas are { key, frame, numbers, openNumbers, rows, minSize, maxSize, maxSpread, font, color, alpha } with
  * - `numbers`: Set of the numbers that belong to it. Areas that lie inside of others have some of the same.
  * - `openNumbers`: the part of it that has no other name. It is named there. If there is no room, it is named
  *   across all of it, but only after its parts have their names.
  * - `rows`: ways to break the name into rows, such as [['Altair Strait'], ['Altair', 'Strait']]
+ * - `frame`: changes when everything lies elsewhere. No name stays where it was then.
  * - `smoothing`: how smoothly it goes over edges of the surface, if that differs from the usual
  * - `isStrong`: whether large letters are as strong as small ones
  * - `emblemRows`: how many rows are left free above the name for an emblem, 0 if there is none
@@ -260,7 +261,7 @@ export class AreaText {
     const middle = sum.map(value => (value / patch.length + 0.5) * fieldSize);
     const extent = Math.sqrt(patch.length) * fieldSize;
     let best = null;
-    this.names.filter(name => name.area.key === area.key && !name.isWanted).forEach(name => {
+    this.names.filter(name => name.area.key === area.key && name.area.frame === area.frame && !name.isWanted).forEach(name => {
       const points = this.getScreenPoints(name, view);
       if (points.length < CHECKS) return;
       const scale = this.getScale(name, view) / name.scale;

@@ -17,7 +17,7 @@ import { FLAT } from '../src/render/projections/flat.js';
 import { GLOBE } from '../src/render/projections/globe.js';
 import { SPACE } from '../src/render/projections/space.js';
 import { AreaText } from '../src/render/text/areaText.js';
-import { cartesianToEquatorial, equatorialToCartesian } from '../src/shared/celestialFrame.js';
+import { cartesianToDirection, directionToCartesian } from '../src/shared/celestialFrame.js';
 import { getViewpointPosition, setViewpointStar } from '../src/shared/viewpoint.js';
 import * as THREE from '../src/vendor/three.js';
 
@@ -189,15 +189,15 @@ test('the sky maps show what lies farthest out in every direction', () => {
     setViewpointStar(name === 'Sol' ? null : findStar(stars, name));
     const territories = getRegions({ ...changes, territoryDistance: 13 }, { empires });
     const random = createRandom(3);
-    const isRight = ({ ra, dec }) => (getFaceOnSky(territories, { ra, dec })?.region ?? null) === walkOutward(equatorialToCartesian(ra, dec), territories);
-    const right = Array.from({ length: 100 }, () => ({ ra: random() * 2 * Math.PI, dec: Math.asin(random() * 1.96 - 0.98) })).filter(isRight).length;
+    const isRight = at => (getFaceOnSky(territories, at)?.region ?? null) === walkOutward(directionToCartesian(at.longitude, at.latitude), territories);
+    const right = Array.from({ length: 100 }, () => ({ longitude: random() * 2 * Math.PI, latitude: Math.asin(random() * 1.96 - 0.98) })).filter(isRight).length;
     // At a border a pixel of the picture can belong to either side.
     assert(right > 94, `Seen from ${name}, ${right} of 100 directions are right`);
     if (empires !== EMPIRES) {
-      const { ra, dec } = cartesianToEquatorial(...getSystemByName('Gliese 229').position);
-      const around = Array.from({ length: 40 }, () => ({ ra: ra + (random() - 0.5) * 0.3, dec: dec + (random() - 0.5) * 0.3 }));
+      const { longitude, latitude } = cartesianToDirection(...getSystemByName('Gliese 229').position);
+      const around = Array.from({ length: 40 }, () => ({ longitude: longitude + (random() - 0.5) * 0.3, latitude: latitude + (random() - 0.5) * 0.3 }));
       const isNear = system => system.name !== 'Gliese 229';
-      const hiding = around.filter(at => walkOutward(equatorialToCartesian(at.ra, at.dec), territories, isNear)).filter(at => walkOutward(equatorialToCartesian(at.ra, at.dec), territories)?.name === 'Far west');
+      const hiding = around.filter(at => walkOutward(directionToCartesian(at.longitude, at.latitude), territories, isNear)).filter(at => walkOutward(directionToCartesian(at.longitude, at.latitude), territories)?.name === 'Far west');
       assert(hiding.length > 15, `The far empire lies behind another one in ${hiding.length} directions`);
       assert(hiding.filter(isRight).length > 0.9 * hiding.length, 'And is the one that is shown');
     }
@@ -361,14 +361,14 @@ test('a selected star shows all of its space and its neighbors', () => {
   assertEqual(territories.regions.length, 0, 'All others are gone');
   assertEqual(territories.neighbors.length, getTerritory(sirius).faces.length, 'With everyone around it');
   assertEqual(getTerritory(findStar(stars, 'Sirius B')), getTerritory(sirius), 'Stars of a system share it');
-  assert(isSelectedOnSky(territories, { ra: sirius.RA_in_radian, dec: sirius.DEC_in_radian }), 'On the sky, it is where the star is');
-  assert(!isSelectedOnSky(territories, { ra: sirius.RA_in_radian + Math.PI, dec: -sirius.DEC_in_radian }), 'And not on the other side');
+  assert(isSelectedOnSky(territories, { longitude: sirius.RA_in_radian, latitude: sirius.DEC_in_radian }), 'On the sky, it is where the star is');
+  assert(!isSelectedOnSky(territories, { longitude: sirius.RA_in_radian + Math.PI, latitude: -sirius.DEC_in_radian }), 'And not on the other side');
   assertEqual(buildGlassCell(territories).children.length, territories.neighbors.length + 2, 'Glass, its edges, and the outlines around it');
   const strength = getStarStrength(SPACE, territories, ALL);
   assertEqual(strength(sirius).star, 1, 'It is as strong as before');
   assert(strength(findStar(stars, 'Delta Pavonis')).star < 0.5, 'Others step back');
   // The Sun is in the middle of its own space, so on the sky that is everywhere.
-  assert(!isSelectedOnSky(getRegions({}, { star: findStar(stars, 'Sol') }), { ra: 1, dec: 0.5 }), 'No outline around the viewpoint');
+  assert(!isSelectedOnSky(getRegions({}, { star: findStar(stars, 'Sol') }), { longitude: 1, latitude: 0.5 }), 'No outline around the viewpoint');
   assertEqual(getRegions({ territoryView: 'single' }).regions.length, 0, 'Before a star is selected there can be none');
 
 });

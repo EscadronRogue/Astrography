@@ -2,7 +2,7 @@
  * @file Regions: the space of a single star, or the joined space of all stars of an empire. This file says which ones
  * are shown, and finds their faces and borders.
  */
-import { getViewpointPosition, getViewpointStarId } from '../../shared/viewpoint.js';
+import { getFrameKey, getViewpointPosition } from '../../shared/viewpoint.js';
 import { getCell, getNeighbors, getPoliticalColors, getSystemByName, getSystemOf, getSystemsWithin } from './territoryData.js';
 import { shrinkCell } from './territoryModel.js';
 
@@ -27,7 +27,7 @@ export function getTerritoryRegions(filters, empires, selectedStar) {
   const selected = getSystemOf(selectedStar);
   const shownEmpires = showEmpires ? empires : [];
   const key = JSON.stringify([
-    getViewpointStarId(), minDistance, maxDistance, showTerritories && [territoryView === 'single', territoryDistance], selected?.name,
+    getFrameKey(), minDistance, maxDistance, showTerritories && [territoryView === 'single', territoryDistance], selected?.name,
     shownEmpires.map(({ id, name, color, systems }) => [id, name, color, systems])
   ]);
   if (last?.key === key) {

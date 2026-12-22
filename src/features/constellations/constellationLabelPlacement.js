@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three.js';
 
+import { getBase } from '../../shared/celestialFrame.js';
 import {
   radToSphere,
   vectorToRaDecRad
@@ -509,14 +510,17 @@ function placeName(abbrev, name, outline) {
   return { ra, dec, up: basis.north, name, fontSize, abbrev, fitsInside: Boolean(place) };
 }
 
-let cachedAnchors = null;
+/** By base plane, because the names lie along it. */
+const cachedAnchors = new Map();
 
 /** Position, direction and font size of every constellation name. */
 export function getConstellationLabelAnchors() {
-  if (cachedAnchors) return cachedAnchors;
+  const base = getBase();
+  if (cachedAnchors.has(base)) return cachedAnchors.get(base);
   const names = getConstellationFullNames();
-  cachedAnchors = [...getConstellationOutlines()]
+  const anchors = [...getConstellationOutlines()]
     .map(([abbrev, outline]) => placeName(abbrev, names[abbrev] || abbrev, outline))
     .filter(Boolean);
-  return cachedAnchors;
+  cachedAnchors.set(base, anchors);
+  return anchors;
 }

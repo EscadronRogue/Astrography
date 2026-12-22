@@ -3,7 +3,7 @@
  */
 import { getKnownDensity } from '../../shared/knownDensity.js';
 import { getStarSystemName } from '../../shared/starUtils.js';
-import { getViewpointPosition, getViewpointStarId } from '../../shared/viewpoint.js';
+import { getFrameKey, getViewpointPosition } from '../../shared/viewpoint.js';
 import { buildCell, getSystems } from './territoryModel.js';
 
 /** Light-years from the Sun within which it is known how many stars there are, so that space can be compared. */
@@ -69,7 +69,7 @@ export const getSystemsWithin = (from, to) => getAllSystems()
  * first, so nothing changes its color when more of them are shown.
  */
 export function getPoliticalColors(shown) {
-  const key = getViewpointStarId();
+  const key = getFrameKey();
   if (coloring.key !== key) coloring = { key, colors: new Map() };
   const { colors } = coloring;
   const uses = POLITICAL_COLORS.map(color => [...colors.values()].filter(other => other === color).length);

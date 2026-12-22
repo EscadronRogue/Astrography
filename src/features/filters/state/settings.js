@@ -34,6 +34,9 @@ export const SETTINGS = Object.freeze([
         check('map-equirectangular', 'Sky map', true, { name: 'map-projection' }),
         check('map-globe', 'Sky globe', true, { name: 'map-projection' }),
         divider,
+        choice('base-plane', 'Base plane', [
+          ['base-equator', 'equator', 'Equator', 'base-equator'], ['base-galaxy', 'galaxy', 'Galaxy', 'base-galaxy'], ['base-ecliptic', 'ecliptic', 'Ecliptic', 'base-ecliptic']
+        ]),
         check('show-grid', 'Grid and distances', true),
         check('show-legend', 'Legend', true),
         check('enable-star-interactions', 'Star cards', true, { term: 'star-cards' }),

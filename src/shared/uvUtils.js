@@ -1,18 +1,20 @@
 import * as THREE from '../vendor/three.js';
-import { TAU, wrapRightAscension } from './celestialFrame.js';
+import { TAU, cartesianToDirection, equatorialToDirection, wrapRightAscension } from './celestialFrame.js';
 import { getStarCoordinates } from './starUtils.js';
-import { vectorToRaDecRad } from './geometryUtils.js';
 
 export const EQUIRECT_WIDTH = 200;
 export const EQUIRECT_HEIGHT = 100;
 
-export function raDecToUV(ra, dec) {
-  const safeDec = THREE.MathUtils.clamp(dec, -Math.PI / 2, Math.PI / 2);
+/** Place of a direction along the base plane in a picture of the whole sky, from 0 to 1 to the right and down. */
+function directionToUV({ longitude, latitude }) {
+  const safeLatitude = THREE.MathUtils.clamp(latitude, -Math.PI / 2, Math.PI / 2);
   return {
-    u: wrapRightAscension(ra) / TAU,
-    v: 1 - ((safeDec + Math.PI / 2) / Math.PI)
+    u: wrapRightAscension(longitude) / TAU,
+    v: 1 - ((safeLatitude + Math.PI / 2) / Math.PI)
   };
 }
+
+export const raDecToUV = (ra, dec) => directionToUV(equatorialToDirection(ra, dec));
 
 /** Position of a star on the flat map, in the units of its plane. */
 export function getStarEquirectangularPosition(star) {
@@ -21,10 +23,7 @@ export function getStarEquirectangularPosition(star) {
   return new THREE.Vector3((u - 0.5) * EQUIRECT_WIDTH, (0.5 - v) * EQUIRECT_HEIGHT, 0);
 }
 
-export function spherePositionToUv(position) {
-  const { ra, dec } = vectorToRaDecRad(position);
-  return raDecToUV(ra, dec);
-}
+export const spherePositionToUv = ({ x, y, z }) => directionToUV(cartesianToDirection(x, y, z));
 
 export function unwrapUvAroundReference(referenceU, candidateU) {
   let u = candidateU;

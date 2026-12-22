@@ -8,7 +8,7 @@ Maps of 9,500 stars within 100 light-years of the Sun, in the browser.
 - **Sky map** – the whole sky unrolled, by right ascension and declination. It goes on past its left and right edges, so any part of the sky can be moved to the middle.
 - **Sky globe** – the same sky on a ball, seen from outside.
 
-You can search for a star by any of its names, open its card, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, the space around each star, seas and continents, interstellar gas clouds, constellations, and the planes of the galaxy, the ecliptic and the equator.
+You can search for a star by any of its names, open its card, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, the space around each star, seas and continents, interstellar gas clouds, constellations, and the planes of the galaxy, the ecliptic and the equator. All maps can lie on any of these three planes.
 
 **Presets** show ready-made maps with one click. Everything can be undone: settings, presets, a reset, and changes of empires. A map can be shared as a link or a file. One from elsewhere is only shown at first, so opening it never overwrites the own empires.
 

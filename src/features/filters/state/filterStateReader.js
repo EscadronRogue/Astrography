@@ -27,6 +27,7 @@ export function readFilterState(form) {
   return {
     minDistance: distances[0],
     maxDistance: distances[1],
+    basePlane: choice('base-plane'),
     showGrid: isOn('show-grid'),
     showLegend: isOn('show-legend'),
     globeOpaqueSurface: isOn('globe-opaque-surface'),

@@ -1,12 +1,14 @@
 /**
  * @file Loads what is known about the gas clouds and works out where they are.
  */
+import { getBase } from '../../shared/celestialFrame.js';
 import { DUST_CLOUDS } from '../../shared/constants.js';
 import { getCloudEntryName, normalizeCloudStarName } from './cloudNameUtils.js';
 import { loadCachedCloudData } from './cloudDataCache.js';
 import { buildCloudModel, getSightLines } from './cloudModel.js';
 
-let cloudMap = null;
+/** By base plane, because the clouds lie elsewhere on each. */
+const cloudMaps = new Map();
 
 /** @param {Array<{ name: string, entries: Object[] }>} files */
 export function createCloudMap(files, stars) {
@@ -30,7 +32,7 @@ export function createCloudMap(files, stars) {
  * @returns {Promise<{ grid: Object, clouds: Object[], lines: Object[] }>}
  */
 export async function loadCloudMap(stars, onError = () => {}) {
-  if (cloudMap) return cloudMap;
+  if (cloudMaps.has(getBase())) return cloudMaps.get(getBase());
   const files = await Promise.all(DUST_CLOUDS.map(async ({ name, file }) => {
     try {
       return { name, entries: await loadCachedCloudData(file) };
@@ -42,6 +44,6 @@ export async function loadCloudMap(stars, onError = () => {}) {
   const loaded = files.filter(Boolean);
   if (!loaded.length) return null;
   const map = createCloudMap(loaded, stars);
-  if (loaded.length === files.length) cloudMap = map;
+  if (loaded.length === files.length) cloudMaps.set(getBase(), map);
   return map;
 }

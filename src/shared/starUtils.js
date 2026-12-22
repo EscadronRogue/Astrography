@@ -29,9 +29,7 @@ export function getStarSystemName(star) {
   return star.Common_name_of_the_star_system || star.Common_name_of_the_star || getStarId(star);
 }
 
-/** Position of a star in light-years around the viewpoint. */
-export function getStarTruePosition(star) {
-  if (star.truePosition) return star.truePosition.clone();
-  const { ra, dec } = getStarCoordinates(star);
-  return radToSphere(ra, dec, Number.isFinite(star.distance) ? star.distance : 0);
-}
+/** Position of a star in light-years around the Sun, on the base plane of the maps. */
+export const getPositionFromSun = ({ RA_in_radian: ra = 0, DEC_in_radian: dec = 0, distance }) => (
+  radToSphere(ra, dec, Number.isFinite(distance) ? distance : 0)
+);

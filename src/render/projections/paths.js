@@ -1,7 +1,7 @@
 /**
  * @file Draws lines and measures them, the same way for every projection.
  *
- * A path is a list of points as getLine() and getSkyPoint() of a projection return them.
+ * A path is a list of points as getLine(), getSkyPoint() and getMapPoint() of a projection return them.
  */
 import { lerp } from '../../shared/colorParsing.js';
 
@@ -38,10 +38,7 @@ export function getPathMiddle(projection, points) {
   return { x, y, z, turn: projection.getTurn?.(points[middle - 1], points[middle + 1]) };
 }
 
-/** Closed path given by a function from an angle (0 to 2π) to { ra, dec }. `radius` is its distance in space. */
-export function getSkyCurve(projection, getDirection, radius, steps = 180) {
-  return Array.from({ length: steps + 1 }, (_, index) => {
-    const { ra, dec } = getDirection((index / steps) * Math.PI * 2);
-    return projection.getSkyPoint(ra, dec, radius);
-  });
-}
+/** Closed path given by a function from an angle (0 to 2π) to a point of the projection. */
+export const getSkyCurve = (getPoint, steps = 180) => (
+  Array.from({ length: steps + 1 }, (_, index) => getPoint((index / steps) * Math.PI * 2))
+);

@@ -4,7 +4,7 @@
  * around the viewpoint itself lies in every direction, so it is left out.
  */
 import { SegmentBuffer, createLineLayer } from '../../render/layers/lineLayer.js';
-import { cartesianToEquatorial, equatorialToCartesian } from '../../shared/celestialFrame.js';
+import { cartesianToDirection, directionToCartesian } from '../../shared/celestialFrame.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { getCell } from './territoryData.js';
 import { getLines, getRegionBody, toViewpoint } from './territoryRegions.js';
@@ -29,10 +29,10 @@ const mixWithWhite = ({ r, g, b }, share) => ({ r: r + (1 - r) * share, g: g + (
 /** Whether the viewpoint lies inside of a cell. */
 const isAround = faces => faces.every(({ height }) => height > 0);
 
-function getIndex({ ra, dec }) {
+function getIndex({ longitude, latitude }) {
   const { width, height } = SKY_PIXELS;
-  const row = Math.max(0, Math.min(height - 1, Math.floor((0.5 - dec / Math.PI) * height)));
-  return row * width + Math.floor(ra / 2 / Math.PI * width) % width;
+  const row = Math.max(0, Math.min(height - 1, Math.floor((0.5 - latitude / Math.PI) * height)));
+  return row * width + Math.floor(longitude / 2 / Math.PI * width) % width;
 }
 
 /** Which face is the farthest in every direction, as its position in the list counted from 1 in a picture of the sky. */
@@ -46,17 +46,17 @@ function lookAtFaces(faces) {
     const directions = points.map(normalize);
     const center = normalize([0, 1, 2].map(axis => directions.reduce((sum, direction) => sum + direction[axis], 0)));
     const reach = Math.acos(Math.max(-1, Math.min(...directions.map(direction => dot(direction, center)))));
-    const { ra, dec } = cartesianToEquatorial(...center);
+    const { longitude, latitude } = cartesianToDirection(...center);
     const sides = directions.map((direction, index) => cross(direction, directions[(index + 1) % directions.length]));
     const turn = Math.sign(dot(sides[0], center)) || 1;
     const rowOf = angle => (0.5 - angle / Math.PI) * height - 0.5;
-    const isAtPole = Math.abs(dec) + reach >= Math.PI / 2 - 0.01;
-    const halfWidth = isAtPole ? Math.PI : Math.asin(Math.min(1, Math.sin(reach) / Math.cos(dec)));
-    const [first, last] = [Math.floor((ra - halfWidth) / 2 / Math.PI * width), Math.ceil((ra + halfWidth) / 2 / Math.PI * width)];
-    for (let row = Math.max(0, Math.floor(rowOf(dec + reach))); row <= Math.min(height - 1, Math.ceil(rowOf(dec - reach))); row += 1) {
-      const declination = (0.5 - (row + 0.5) / height) * Math.PI;
+    const isAtPole = Math.abs(latitude) + reach >= Math.PI / 2 - 0.01;
+    const halfWidth = isAtPole ? Math.PI : Math.asin(Math.min(1, Math.sin(reach) / Math.cos(latitude)));
+    const [first, last] = [Math.floor((longitude - halfWidth) / 2 / Math.PI * width), Math.ceil((longitude + halfWidth) / 2 / Math.PI * width)];
+    for (let row = Math.max(0, Math.floor(rowOf(latitude + reach))); row <= Math.min(height - 1, Math.ceil(rowOf(latitude - reach))); row += 1) {
+      const latitude = (0.5 - (row + 0.5) / height) * Math.PI;
       for (let column = first; column <= Math.min(last, first + width - 1); column += 1) {
-        const { x, y, z } = equatorialToCartesian((column + 0.5) / width * 2 * Math.PI, declination);
+        const { x, y, z } = directionToCartesian((column + 0.5) / width * 2 * Math.PI, latitude);
         const direction = [x, y, z];
         const steepness = dot(normal, direction);
         if (steepness <= 0 || sides.some(side => dot(side, direction) * turn < 0)) continue;
@@ -129,11 +129,11 @@ const isFar = height => height > 0;
 /** The borders of the regions on a sky map, or the outline of the selected cell. */
 export function buildRegionLines(projection, territories) {
   const segments = new SegmentBuffer();
-  const toPoint = direction => { const { ra, dec } = cartesianToEquatorial(...direction); return projection.getSkyPoint(ra, dec); };
+  const toPoint = direction => { const { longitude, latitude } = cartesianToDirection(...direction); return projection.getMapPoint(longitude, latitude); };
   const { faces, selected } = lookAtRegions(territories);
   // Whatever lies behind something else does not count, so one looks which region is seen on both sides of a line.
   const getRegion = (middle, beside, side) => (
-    getFaceOnSky(territories, cartesianToEquatorial(...middle.map((value, axis) => value + beside[axis] * BESIDE * side)))?.region
+    getFaceOnSky(territories, cartesianToDirection(...middle.map((value, axis) => value + beside[axis] * BESIDE * side)))?.region
   );
   // Between two regions, or where one ends in front of another.
   const lines = getLines(faces).filter(({ regions, heights }) => heights.some(isFar) && (regions.length > 1 || heights.length < 2 || !heights.every(isFar)));
@@ -154,7 +154,7 @@ export function buildRegionLines(projection, territories) {
 function addOutline(segments, projection, faces) {
   const lines = getLines(faces).filter(({ heights }) => heights.some(isFar) && !heights.every(isFar));
   cutLines(lines, (from, to) => {
-    const [start, end] = [from, to].map(direction => { const { ra, dec } = cartesianToEquatorial(...direction); return projection.getSkyPoint(ra, dec); });
+    const [start, end] = [from, to].map(direction => { const { longitude, latitude } = cartesianToDirection(...direction); return projection.getMapPoint(longitude, latitude); });
     projection.addSegment(segments, start, end, OUTLINE);
   });
 }

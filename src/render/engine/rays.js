@@ -26,7 +26,7 @@ export function createRays(camera, width, height, ray) {
 }
 
 /**
- * Creates a function that finds what a point of the screen shows on a sky map, as the direction { ra, dec }, its
+ * Creates a function that finds what a point of the screen shows on a sky map, as { longitude, latitude }, its
  * `point` in the scene, the `normal` of the map there and the `steepness` at which it is seen, or null beside the map.
  */
 export function createSkyRays(projection, camera, width, height) {

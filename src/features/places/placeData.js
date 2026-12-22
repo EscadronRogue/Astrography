@@ -3,6 +3,7 @@
  * coasts in between, and the parts of all of them. scripts/findPlaces.mjs finds them in the catalogue.
  */
 import { fetchWithTimeout } from '../../data/fetchWithTimeout.js';
+import { fromEquatorFrame, getBase, toEquatorFrame } from '../../shared/celestialFrame.js';
 import { getBodyNumber } from '../../shared/volumeGrid.js';
 
 const FILE = 'data/places.json';
@@ -65,7 +66,8 @@ function mixColors(color, other, share) {
   return `#${from.map((channel, index) => Math.round(channel + (to[index] - channel) * share).toString(16).padStart(2, '0')).join('')}`;
 }
 
-let map = null;
+/** The map for every base plane that was used. That of the equator is the one in the file, and all others are made from it. */
+const maps = new Map();
 
 /** Turns "count×number" pairs into the number of the place of every cell, 0 for open space. */
 export function decodeCells(text, size) {
@@ -96,23 +98,90 @@ export function decodeDensities(text, { size, cellSize, radius }) {
   return densities;
 }
 
+/** The zone in which a density lies, by its natural logarithm. */
+const findZone = (density, levels) => Object.keys(ZONES).find(zone => ZONES[zone].to === null || density < Math.log(levels[ZONES[zone].to]));
+
+/** The cells of a map turned onto the base plane: their densities between those of the file, and the places they lie in. */
+function turnCells({ size, cellSize, radius, mapRadius, levels, numbers, densities, places }) {
+  const turned = { numbers: new Uint8Array(numbers.length), densities: new Float32Array(numbers.length).fill(NaN) };
+  const zones = [null, ...places.map(({ type }) => PLACE_TYPES[type].zone)];
+  const getIndex = (i, j, k) => (i < 0 || j < 0 || k < 0 || i >= size || j >= size || k >= size ? -1 : (i * size + j) * size + k);
+  for (let index = 0; index < numbers.length; index += 1) {
+    const [x, y, z] = [Math.floor(index / size / size), Math.floor(index / size) % size, index % size].map(position => position * cellSize - radius);
+    if (Math.hypot(x, y, z) > radius) continue;
+    const place = toEquatorFrame({ x, y, z });
+    const at = [place.x, place.y, place.z].map(value => (value + radius) / cellSize);
+    const from = at.map(Math.floor);
+    let [sum, total] = [0, 0];
+    for (let corner = 0; corner < 8; corner += 1) {
+      const steps = [corner >> 2, (corner >> 1) & 1, corner & 1];
+      const weight = steps.reduce((product, step, axis) => product * (step ? at[axis] - from[axis] : 1 - at[axis] + from[axis]), 1);
+      const density = densities[getIndex(...from.map((value, axis) => value + steps[axis]))];
+      if (!(density > -Infinity)) continue;
+      sum += weight * density;
+      total += weight;
+    }
+    if (!total) continue;
+    turned.densities[index] = sum / total;
+    if (Math.hypot(x, y, z) > mapRadius) continue;
+    // The nearest place in the same zone, so that skins and places keep fitting together.
+    const zone = findZone(sum / total, levels);
+    const middle = at.map(Math.round);
+    let nearest = Infinity;
+    for (let step = 0; step < 27; step += 1) {
+      const cell = [Math.floor(step / 9) - 1, Math.floor(step / 3) % 3 - 1, step % 3 - 1].map((move, axis) => middle[axis] + move);
+      const distance = Math.hypot(...cell.map((value, axis) => value - at[axis]));
+      const number = numbers[getIndex(...cell)];
+      if (distance >= nearest || number === undefined || (number && zones[number] !== zone)) continue;
+      // Clear space of the same zone is a body too small to have a name.
+      if (!number && findZone(densities[getIndex(...cell)], levels) !== zone) continue;
+      nearest = distance;
+      turned.numbers[index] = number;
+    }
+  }
+  return turned;
+}
+
+/** The height above the base plane at which most of every place is seen. */
+function measureHeights(map) {
+  const { size, cellSize, radius, numbers, places } = map;
+  places.forEach(place => {
+    const own = getPlaceNumbers(place, map);
+    const layers = new Uint32Array(size);
+    numbers.forEach((number, index) => { if (own.has(number)) layers[Math.floor(index / size) % size] += 1; });
+    place.height = layers.indexOf(Math.max(...layers)) * cellSize - radius;
+  });
+}
+
+/** The same landscape on the base plane that the maps lie on now. */
+function turnMap(original) {
+  const turn = ([x, y, z]) => { const vector = fromEquatorFrame({ x, y, z }); return [vector.x, vector.y, vector.z]; };
+  const map = {
+    ...original,
+    ...turnCells(original),
+    places: original.places.map(place => ({
+      ...place, ...(place.point && { point: turn(place.point) }), ...(place.anchors && { anchors: place.anchors.map(turn) })
+    }))
+  };
+  measureHeights(map);
+  return map;
+}
+
 /** @returns {Promise<Object[]>} The places. Every one comes after the one it is a part of. */
 export async function loadPlaces() {
   const response = await fetchWithTimeout(FILE);
   if (!response.ok) throw new Error(`Failed to load ${FILE}: ${response.status}`);
   const { cells, densities, places, ...data } = await response.json();
-  const { size, cellSize, radius } = data;
-  const numbers = decodeCells(cells, size);
-  map = {
+  const map = {
     ...data,
-    numbers,
+    numbers: decodeCells(cells, data.size),
     densities: decodeDensities(densities, data),
     places: places.map((place, index) => ({ ...place, number: index + 1 }))
   };
   const counts = Object.fromEntries(Object.keys(ZONES).map(zone => [zone, { bodies: 0, parts: 0 }]));
   map.places.forEach(place => {
     /** Number of the body it belongs to. */
-    place.body = getPlacePath(place).at(-1).number;
+    place.body = getPlacePath(place, map).at(-1).number;
     const { zone, isBody, isCore, isNarrow, color } = PLACE_TYPES[place.type];
     const { bodies, tints } = ZONES[zone];
     if (isBody) place.color = bodies[counts[zone].bodies++ % bodies.length];
@@ -121,36 +190,38 @@ export async function loadPlaces() {
       const tint = isNarrow ? color : tints[counts[zone].parts++ % tints.length];
       place.color = mixColors(map.places[place.body - 1].color, tint, TINT_SHARE);
     }
-    // The height above the Sun at which most of it is seen.
-    const own = getPlaceNumbers(place);
-    const layers = new Uint32Array(size);
-    numbers.forEach((number, index) => { if (own.has(number)) layers[Math.floor(index / size) % size] += 1; });
-    place.height = layers.indexOf(Math.max(...layers)) * cellSize - radius;
   });
+  measureHeights(map);
+  maps.clear();
+  maps.set('equator', map);
   return map.places;
 }
 
 /** The places and the VolumeGrid of the smallest ones at every point, or null while there is none. */
 export function getPlaceMap() {
-  return map;
+  const base = getBase();
+  if (!maps.has(base) && maps.has('equator')) maps.set(base, turnMap(maps.get('equator')));
+  return maps.get(base) ?? null;
 }
 
 /** A place and everything it is a part of, the smallest first. */
-export function getPlacePath(place) {
+export function getPlacePath(place, map = getPlaceMap()) {
   const parent = place && map.places.find(({ name }) => name === place.parent);
-  return parent ? [place, ...getPlacePath(parent)] : [place].filter(Boolean);
+  return parent ? [place, ...getPlacePath(parent, map)] : [place].filter(Boolean);
 }
 
 /** The numbers of a place and all of its parts. */
-export function getPlaceNumbers(place) {
-  return new Set(map.places.filter(other => getPlacePath(other).includes(place)).map(({ number }) => number));
+export function getPlaceNumbers(place, map = getPlaceMap()) {
+  return new Set(map.places.filter(other => getPlacePath(other, map).some(({ number }) => number === place.number)).map(({ number }) => number));
 }
 
 /** The smallest place a star lies in, or null. */
 export function getPlaceOfStar(star) {
+  // In the map of the file, so that it does not depend on the base plane.
+  const map = maps.get('equator');
   if (!map || !star.helioPosition) return null;
-  const { x, y, z } = star.helioPosition;
-  return map.places[getBodyNumber(map, x, y, z) - 1] ?? null;
+  const { x, y, z } = toEquatorFrame(star.helioPosition);
+  return getPlaceMap().places[getBodyNumber(map, x, y, z) - 1] ?? null;
 }
 
 /** Where a place is, seen from the Sun. */

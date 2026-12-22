@@ -11,6 +11,8 @@ import { MapControls } from '../render/interactions/mapControls.js';
 import { disposeObject3D } from '../render/engine/renderUtils.js';
 import { RING_GAP, SPACE_COLOR, getStarRadius, getStarScale } from '../render/mapStyle.js';
 import { configureRendererForCanvas, getClampedDevicePixelRatio } from '../shared/canvasSizing.js';
+import { directionToCartesian, fromEquatorFrame, toEquatorFrame } from '../shared/celestialFrame.js';
+import { getFrameKey } from '../shared/viewpoint.js';
 import { requestRenderIfAvailable } from '../shared/renderScheduler.js';
 import { addWebGLContextLossHandlers, assertWebGLAvailable } from '../shared/webglSupport.js';
 import { drawLegend, layoutLegend } from '../render/layers/legend.js';
@@ -157,7 +159,7 @@ export class MapView {
 
   /** Names of areas, see AreaText.setAreas(). */
   setAreas(areas, createCast) {
-    this.text.setAreas(areas, createCast);
+    this.text.setAreas(areas.map(area => ({ ...area, frame: getFrameKey() })), createCast);
     this.requestRender();
   }
 
@@ -195,7 +197,8 @@ export class MapView {
    * Shows an object under a name, replacing the one shown before. `build` only
    * runs when the signature changed; it may return null for "nothing to show".
    */
-  setLayer(name, signature, build) {
+  setLayer(name, contents, build) {
+    const signature = `${getFrameKey()}|${contents}`;
     const current = this.layers.get(name);
     if (current?.signature === signature) return false;
     if (current?.object) {
@@ -235,6 +238,20 @@ export class MapView {
     }
     this.picture.visible = !isEmpty;
     this.requestRender();
+  }
+
+  /** The part of the sky in the middle of the view, whatever the base plane. Null unless the user has moved the map. */
+  getMiddle() {
+    if (!this.projection.isSky || !this.view.hasUserMoved) return null;
+    const { longitude, latitude } = this.projection.toDirection(this.camera.position);
+    return toEquatorFrame(directionToCartesian(longitude, latitude));
+  }
+
+  /** Brings a result of getMiddle() back there. */
+  setMiddle(middle) {
+    if (!middle) return;
+    const { x, y, z } = fromEquatorFrame(middle);
+    this.view.focus(this.projection.getPlace(new THREE.Vector3(x, y, z)), this.view.getZoom());
   }
 
   /* ---- Picking ---- */

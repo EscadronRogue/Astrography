@@ -2,6 +2,7 @@
  * @file Uses the page in real browsers: draws the maps, changes settings, finds a star, exports.
  *
  * ASTROGRAPHY_BROWSERS  Browsers to use, separated by commas (default: chromium). A missing browser is an error.
+ * ASTROGRAPHY_TARGETS   Parts to run, separated by commas: desktop, cells, files, phone (default: all).
  * ASTROGRAPHY_HEADED    Set to 1 to open windows. Firefox has no 3D graphics without one on many machines.
  * ASTROGRAPHY_URL       Test a published page instead of the files of this folder.
  */
@@ -15,7 +16,7 @@ const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const artifacts = join(root, 'artifacts', 'browser-smoke');
 const readList = text => text.split(',').map(name => name.trim()).filter(Boolean);
 const browserNames = readList(process.env.ASTROGRAPHY_BROWSERS || 'chromium');
-/** Devices to test, so that they can run next to each other. All of them if there is no choice. */
+/** Parts of the test, so that they can run next to each other. All of them if there is no choice. */
 const targets = readList(process.env.ASTROGRAPHY_TARGETS || '');
 
 const MAPS = ['map3D', 'uvMap', 'sphereMap'];
@@ -120,6 +121,15 @@ const TESTS = {
         await user.screenshot('all-stars');
         await user.settle(() => user.setNumber('max-distance-number', 20));
       },
+      async 'lays the maps on the galaxy'(user) {
+        const count = await user.getCount();
+        await user.openPanel('panel-maps');
+        await user.settle(() => user.page.getByRole('radio', { name: 'Galaxy' }).click());
+        assert(await user.getCount() === count, 'The base plane changes what is shown');
+        await user.checkMaps();
+        await user.screenshot('galaxy');
+        await user.settle(() => user.page.getByRole('radio', { name: 'Equator' }).click());
+      },
       async 'moves the sky map past its edge'(user) {
         const { page } = user;
         const map = user.get('uvMap');
@@ -213,7 +223,12 @@ const TESTS = {
         await user.settle(() => page.getByRole('switch', { name: 'Star Cells' }).click());
         await user.get('settings-search').fill('');
         assert(await page.locator('.panel-title:visible').count() > 10, 'The settings do not come back');
-      },
+      }
+    }
+  },
+  cells: {
+    options: { viewport: { width: 1440, height: 1000 } },
+    steps: {
       async 'shows the space around stars and selects one'(user) {
         const map = user.get('map3D');
         await map.scrollIntoViewIfNeeded();
@@ -281,7 +296,12 @@ const TESTS = {
         await user.checkMaps();
         await user.settle(() => user.get('viewpoint-banner-reset').click());
         assert(!await user.get('viewpoint-banner').isVisible(), 'Still at the other star');
-      },
+      }
+    }
+  },
+  files: {
+    options: { viewport: { width: 1440, height: 1000 } },
+    steps: {
       async 'opens a map from a file without losing the own one'(user) {
         const { page } = user;
         const readNames = () => page.evaluate(() => (JSON.parse(localStorage.getItem('astrography-empires')) ?? { empires: [] }).empires.map(({ name }) => name).join());
@@ -289,6 +309,7 @@ const TESTS = {
           await user.get('history').getByRole('button', { name: 'Share' }).click();
           await user.get('history').getByRole('button', { name: item }).click();
         };
+        await user.openPanel('panel-distance');
         await user.openPanel('panel-empires');
         await user.settle(() => user.get('new-empire').click());
         await user.settle(() => page.getByRole('textbox', { name: 'Name', exact: true }).fill('Theirs'));

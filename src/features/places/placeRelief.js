@@ -4,7 +4,7 @@
  *
  * `relief` values are natural logarithms of the density compared with the average, as in the place map.
  */
-import { equatorialToCartesian } from '../../shared/celestialFrame.js';
+import { directionToCartesian } from '../../shared/celestialFrame.js';
 import { PLACE_TYPES, ZONES } from './placeData.js';
 
 /** Density → color, from sea to land. */
@@ -255,7 +255,7 @@ export function getSkyRelief(view, chosen = null) {
   const isChosen = Uint8Array.from({ length: map.places.length + 1 }, (_, number) => (chosen?.has(number) ? 1 : 0));
   const toCell = value => Math.round((value + radius) / cellSize);
   for (let index = 0; index < count; index += 1) {
-    const { x: right, y: up, z: back } = equatorialToCartesian(
+    const { x: right, y: up, z: back } = directionToCartesian(
       (index % SKY_COLUMNS) / SKY_COLUMNS * 2 * Math.PI,
       (0.5 - (Math.floor(index / SKY_COLUMNS) + 0.5) / SKY_ROWS) * Math.PI
     );
@@ -320,7 +320,7 @@ export function blurSky(field, columns, rows) {
   return current;
 }
 
-/** Paints the relief of the sky into `image`, unrolled by right ascension and declination. */
+/** Paints the relief of the sky into `image`, unrolled along the base plane. */
 export function paintSky(image, fields, hasChosen, opacity) {
   const { width, height, data } = image;
   const enlarge = field => {

@@ -2,7 +2,7 @@
  * @file Which part of a sea or continent one sees where on the sky. A line of sight often passes through several
  * parts. If the largest one counted everywhere, they would fall into splinters. So the picture is looked at as a whole.
  */
-import { cartesianToEquatorial, equatorialToCartesian } from '../../shared/celestialFrame.js';
+import { cartesianToDirection, directionToCartesian } from '../../shared/celestialFrame.js';
 import { PLACE_TYPES, getPlacePath } from './placeData.js';
 import { blurSky, lookInDirection } from './placeRelief.js';
 
@@ -72,8 +72,8 @@ export function getSkyParts(view, columns, rows) {
   const bodies = new Uint8Array(columns * rows);
   const shares = places.map(() => new Float32Array(columns * rows));
   for (let field = 0; field < bodies.length; field += 1) {
-    const [ra, dec] = [(field % columns + 0.5) / columns * 2 * Math.PI, (0.5 - (Math.floor(field / columns) + 0.5) / rows) * Math.PI];
-    const { body, shares: own } = lookInDirection(view, equatorialToCartesian(ra, dec));
+    const [longitude, latitude] = [(field % columns + 0.5) / columns * 2 * Math.PI, (0.5 - (Math.floor(field / columns) + 0.5) / rows) * Math.PI];
+    const { body, shares: own } = lookInDirection(view, directionToCartesian(longitude, latitude));
     bodies[field] = body;
     places.forEach(({ number }) => { shares[number - 1][field] = own[number]; });
   }
@@ -100,8 +100,8 @@ export function getSkyParts(view, columns, rows) {
     let level = CENTER_SHARE * own[middle];
     if (place.point) {
       const { x, y, z } = view.origin;
-      const { ra, dec } = cartesianToEquatorial(place.point[0] - x, place.point[1] - y, place.point[2] - z);
-      const field = Math.min(rows - 1, Math.floor((0.5 - dec / Math.PI) * rows)) * columns + Math.floor(ra / 2 / Math.PI * columns) % columns;
+      const { longitude, latitude } = cartesianToDirection(place.point[0] - x, place.point[1] - y, place.point[2] - z);
+      const field = Math.min(rows - 1, Math.floor((0.5 - latitude / Math.PI) * rows)) * columns + Math.floor(longitude / 2 / Math.PI * columns) % columns;
       if (own[field] > 0.1 * own[middle]) [middle, level] = [field, Math.min(level, 0.9 * own[field])];
     }
     if (!(level > 0)) return;

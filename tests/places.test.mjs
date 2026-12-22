@@ -21,7 +21,7 @@ import { buildSurface } from '../src/render/layers/volumeMesh.js';
 import { FLAT } from '../src/render/projections/flat.js';
 import { GLOBE } from '../src/render/projections/globe.js';
 import { SPACE } from '../src/render/projections/space.js';
-import { cartesianToEquatorial } from '../src/shared/celestialFrame.js';
+import { cartesianToDirection } from '../src/shared/celestialFrame.js';
 import { DUST_CLOUDS } from '../src/shared/constants.js';
 import { getKnownDensity } from '../src/shared/knownDensity.js';
 import { getGenitive } from '../scripts/latin.mjs';
@@ -192,7 +192,7 @@ test('on the sky, what is nearer covers what is behind it', () => {
 
 /** Sight from the Sun as far as the maps show it. */
 const VIEW = getView(BOTH);
-const toDirection = (hours, degrees) => ({ ra: hours / 12 * Math.PI, dec: degrees / 180 * Math.PI });
+const toDirection = (hours, degrees) => ({ longitude: hours / 12 * Math.PI, latitude: degrees / 180 * Math.PI });
 
 test('the sky shows one place in every direction, and calls it by its name', () => {
   assertEqual(places[getPlaceOnSky(BOTH, toDirection(3.4, -47)) - 1].name, 'Montes Tau Ceti', 'A patch of the continent');
@@ -238,7 +238,7 @@ test('on the sky, parts of seas and continents do not fall into splinters', () =
   });
   // The deep is called after the constellation of its loneliest point, so it has to be there.
   const deep = places.find(({ type }) => type === 'deep');
-  const direction = cartesianToEquatorial(...deep.point);
+  const direction = cartesianToDirection(...deep.point);
   assertEqual(places[getPlaceOnSky(BOTH, direction) - 1].name, deep.name, 'The loneliest point is a part of what one sees');
 });
 
@@ -286,8 +286,8 @@ test('the average is the line between water and land', () => {
     const [red, , blue] = image.data.slice(index * 4, index * 4 + 3);
     const place = places[number - 1];
     count[getZoneName(place)] += 1;
-    sky += Math.cos(direction.dec);
-    if (isWater(place)) wet += Math.cos(direction.dec);
+    sky += Math.cos(direction.latitude);
+    if (isWater(place)) wet += Math.cos(direction.latitude);
     if (isWater(place) === blue > red) same += 1;
   }
   Object.entries(count).forEach(([zone, number]) => assert(number > 0.05 * width * height, `${zone}: ${number}`));

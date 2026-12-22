@@ -8,7 +8,7 @@ import { CUT_DIRECTION } from '../../../render/cameras/turningCamera.js';
 import { createLineLayer } from '../../../render/layers/lineLayer.js';
 import { SkyOverlay } from '../../../render/layers/skyOverlay.js';
 import { PointIndex } from '../../../shared/pointIndex.js';
-import { getViewpointPosition, getViewpointStarId, isDefaultViewpoint } from '../../../shared/viewpoint.js';
+import { getFrameKey, getViewpointPosition, isDefaultViewpoint } from '../../../shared/viewpoint.js';
 import { buildCloudVolumes, buildSightLines, getCloudLabels, paintClouds } from '../../clouds/cloudOverlay.js';
 import { buildConnectionLayer, getConnectionSignature } from '../../connections/connectionLayer.js';
 import {
@@ -69,7 +69,7 @@ function sampleOverlay(name, filters, { requestedGridSize, reach = 0, settings }
     requestedGridSize,
     { maxCells: getRuntimeOverlayMaxCells() }
   );
-  const range = [filters.minDistance, filters.maxDistance, gridSize, getViewpointStarId()];
+  const range = [filters.minDistance, filters.maxDistance, gridSize, getFrameKey()];
   const signature = JSON.stringify([...range, ...settings]);
   const cells = remember(name, signature, () => {
     const sun = getViewpointPosition().multiplyScalar(-1);
@@ -82,7 +82,7 @@ export function getOverlays({ filters, allStars }) {
   const overlays = [];
   // Every star of the catalogue counts, also those outside the shown range or hidden by a setting:
   // a place next to a star that is not drawn is neither empty nor isolated.
-  const getStarIndex = () => remember('star-index', getViewpointStarId(), () => (
+  const getStarIndex = () => remember('star-index', getFrameKey(), () => (
     new PointIndex(allStars.map(star => star.truePosition), TYPICAL_STAR_SPACING)
   ));
 
@@ -125,14 +125,14 @@ function drawPlanes(map, filters, atSun) {
   map.setLabels('directions', shown.includes('galactic') ? getGalacticDirectionLabels(projection, radius) : []);
 }
 
-/** Hours and degrees on the sky, distance rings in space. */
+/** Longitudes and latitudes on the sky, distance rings in space. */
 function drawScale(map, { showGrid, maxDistance }) {
   const { projection } = map;
   map.setLayer('grid', showGrid && (projection.isSky || maxDistance), () => {
     if (!showGrid) return null;
     return projection.isSky ? buildSkyGrid(projection) : buildDistanceRings(projection, maxDistance);
   });
-  // The flat map writes its hours and degrees along the edges.
+  // The flat map writes them along its edges.
   if (!showGrid || projection.drawScale) map.setLabels('scale', []);
   else map.setLabels('scale', projection.isSky ? getSkyGridLabels(projection) : getDistanceRingLabels(projection, maxDistance));
 }
@@ -151,7 +151,7 @@ function drawConstellations(map, filters, atSun) {
 
 function drawConnections(map, connections, filters) {
   const style = { width: filters.connectionWidth, labelSize: filters.connectionLabelSize };
-  const signature = `${getConnectionSignature(connections, { ...style, viewpoint: getViewpointStarId() })}`;
+  const signature = `${getConnectionSignature(connections, { ...style, viewpoint: getFrameKey() })}`;
   let labels = null;
   map.setLayer('connections', `${signature}:${filters.connectionSoftness}`, () => {
     const layer = buildConnectionLayer(connections, map.projection, style);
@@ -166,7 +166,7 @@ function drawConnections(map, connections, filters) {
 function drawClouds(map, cloudMap, clouds, filters) {
   const { projection } = map;
   const { minDistance, maxDistance, cloudOpacity } = filters;
-  const signature = clouds.length > 0 && !projection.isSky && `${clouds.map(({ name }) => name)}:${getViewpointStarId()}`;
+  const signature = clouds.length > 0 && !projection.isSky && `${clouds.map(({ name }) => name)}:${getFrameKey()}`;
   map.setLayer('clouds', signature, () => (signature ? buildCloudVolumes(cloudMap.grid, clouds) : null));
   map.setLayerOpacity('clouds', cloudOpacity);
   map.setLayerRange('clouds', minDistance, maxDistance);
@@ -185,7 +185,7 @@ function drawPlaces(map, filters) {
   const { minDistance, maxDistance, cutPlaces, placeHeight, placeOpacity } = filters;
   const zones = Object.values(getShownZones(filters));
   const selected = isOn ? getSelectedPlace(filters) : null;
-  const viewpoint = getViewpointStarId();
+  const viewpoint = getFrameKey();
   if (projection.isSky) {
     const signature = isOn && !selected && [minDistance, maxDistance, ...zones, viewpoint].join();
     map.setLayer('place-borders', signature, () => (signature ? buildPlaceSkyBorders(projection, filters) : null));
@@ -226,7 +226,7 @@ function updateSkyOverlay({ overlays, showFills, cloudMap, clouds, territories, 
   skyOverlay ??= new SkyOverlay();
   const showPlaces = arePlacesShown(filters);
   const { minDistance, maxDistance, placeOpacity, cloudOpacity } = filters;
-  const range = [minDistance, maxDistance, getViewpointStarId()];
+  const range = [minDistance, maxDistance, getFrameKey()];
   const signature = JSON.stringify([
     showFills,
     showPlaces && [...range, ...Object.values(getShownZones(filters)), placeOpacity, getSelectedPlace(filters)?.name],

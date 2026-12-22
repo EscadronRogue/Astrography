@@ -5,11 +5,11 @@
  * pure functions that convert heliocentric star data into
  * viewpoint-relative positions, apparent RA/DEC, and distances.
  *
- * The coordinate frame orientation never changes — only the origin shifts.
+ * The viewpoint only shifts the origin. How the axes lie is set by setBase() in celestialFrame.js.
  */
 
 import * as THREE from '../vendor/three.js';
-import { cartesianToEquatorial, LIGHT_YEARS_PER_PARSEC } from './celestialFrame.js';
+import { cartesianToEquatorial, getBase, LIGHT_YEARS_PER_PARSEC } from './celestialFrame.js';
 import { getStarId, isSolStar } from './starUtils.js';
 
 /* ------------------------------------------------------------------ */
@@ -32,11 +32,13 @@ export function setViewpointStar(star) {
     return;
   }
   _viewpointStar = star;
-  // helioPosition is the immutable heliocentric Vector3 set at load time.
   _viewpointHelioPosition = star.helioPosition
     ? star.helioPosition.clone()
     : new THREE.Vector3(0, 0, 0);
 }
+
+/** Has to be called after the positions of the stars were calculated again. */
+export const refreshViewpoint = () => setViewpointStar(_viewpointStar);
 
 /**
  * @returns {boolean} True when the viewpoint is Sol (default).
@@ -51,6 +53,9 @@ export function isDefaultViewpoint() {
 export function getViewpointStarId() {
   return _viewpointStar ? getStarId(_viewpointStar) : null;
 }
+
+/** Changes with everything that decides where things are on the maps: the viewpoint and the base plane. */
+export const getFrameKey = () => `${getBase()}|${getViewpointStarId() ?? ''}`;
 
 /** Position of the viewpoint as seen from the Sun (new vector). */
 export function getViewpointPosition() {

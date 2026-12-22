@@ -4,7 +4,7 @@
  * and the globe, so the two always agree.
  */
 import * as THREE from '../../vendor/three.js';
-import { equatorialToCartesian } from '../../shared/celestialFrame.js';
+import { directionToCartesian, getBase } from '../../shared/celestialFrame.js';
 import { raDecToUV, spherePositionToUv, unwrapUvSequence } from '../../shared/uvUtils.js';
 import { lookThrough } from '../../shared/volumeGrid.js';
 import { rgbToHex } from '../../shared/colorParsing.js';
@@ -48,7 +48,8 @@ export class SkyOverlay {
   }
 
   /** Repaints when the signature changed. `paint` receives this overlay. */
-  update(signature, paint) {
+  update(contents, paint) {
+    const signature = `${getBase()}|${contents}`;
     if (signature === this.signature) return false;
     this.signature = signature;
     this.context.clearRect(0, 0, this.canvas.width, this.canvas.height);
@@ -144,10 +145,10 @@ export class SkyOverlay {
       return own;
     };
     for (let row = 0; row < VOLUME_HEIGHT; row += 1) {
-      const dec = (0.5 - (row + 0.5) / VOLUME_HEIGHT) * Math.PI;
+      const latitude = (0.5 - (row + 0.5) / VOLUME_HEIGHT) * Math.PI;
       for (let column = 0; column < width; column += 1) {
         sum.fill(0);
-        const direction = equatorialToCartesian((column - SEAM + 0.5) / VOLUME_WIDTH * 2 * Math.PI, dec);
+        const direction = directionToCartesian((column - SEAM + 0.5) / VOLUME_WIDTH * 2 * Math.PI, latitude);
         const covered = lookThrough(grid, origin, direction, options, add);
         if (covered < 0.004) continue;
         const offset = (row * width + column) * 4;

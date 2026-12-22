@@ -3,7 +3,7 @@
  */
 import { readFile, writeFile } from 'node:fs/promises';
 import { findPlaces } from './findPlaces.mjs';
-import { getStarSystemName, getStarTruePosition } from '../src/shared/starUtils.js';
+import { getStarSystemName, getPositionFromSun } from '../src/shared/starUtils.js';
 
 const root = new URL('../', import.meta.url);
 const TARGET = new URL('data/places.json', root);
@@ -15,7 +15,7 @@ function getSystems(stars) {
     const name = getStarSystemName(star);
     const magnitude = star.apparentMagnitude ?? Infinity;
     if (systems.has(name) && systems.get(name).magnitude <= magnitude) return;
-    const { x, y, z } = getStarTruePosition(star);
+    const { x, y, z } = getPositionFromSun(star);
     systems.set(name, { name, x, y, z, distance: star.distance, magnitude });
   });
   return [...systems.values()];
@@ -24,7 +24,7 @@ function getSystems(stars) {
 /** Finds the constellation in a direction: that of the star of the catalogue next to it on the sky. */
 function createConstellationFinder(stars) {
   const directions = stars.filter(star => star.constellation && star.distance > 0).map(star => {
-    const { x, y, z } = getStarTruePosition(star);
+    const { x, y, z } = getPositionFromSun(star);
     return { x: x / star.distance, y: y / star.distance, z: z / star.distance, name: star.constellation };
   });
   return ({ x, y, z }) => {

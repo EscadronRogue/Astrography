@@ -159,12 +159,12 @@ function createSkyCast(projection, filters, camera, width, height, area) {
     Object.assign(out, { number: 0, layer: 0, distance: 0 });
     const hit = look(left, top);
     if (!hit || hit.steepness < MIN_FACING) return;
-    const { ra, dec, point, normal } = hit;
-    const column = Math.floor(ra / (2 * Math.PI) * grid.columns) % grid.columns;
-    const row = Math.max(0, Math.min(grid.rows - 1, Math.floor((0.5 - dec / Math.PI) * grid.rows)));
+    const { longitude, latitude, point, normal } = hit;
+    const column = Math.floor(longitude / (2 * Math.PI) * grid.columns) % grid.columns;
+    const row = Math.max(0, Math.min(grid.rows - 1, Math.floor((0.5 - latitude / Math.PI) * grid.rows)));
     out.number = seen[row * grid.columns + column];
     if (!isExact) return;
-    if (!area) out.number = getPlaceOnSky(filters, { ra, dec });
+    if (!area) out.number = getPlaceOnSky(filters, { longitude, latitude });
     out.point = [point.x, point.y, point.z];
     out.normal = normal;
   };
