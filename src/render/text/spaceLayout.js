@@ -280,8 +280,11 @@ export class SpaceLayout {
       const isHidden = keepsOff && !state.isMain && TEXT_POINTS.every(share => (
         depths.isHidden(box.left + (box.right - box.left) * share, (box.top + box.bottom) / 2, point.depth)
       ));
-      // Once the map rests, a name that ended up on a star moves to a better place, if there is one.
-      const isMisplaced = !isMoving && keepsOff && !covered.isFree(box) && this.findPlace(state, view, false);
+      // Once the map rests, a name that ended up on a star moves to a better place, if there is one. Other text
+      // may take that place first, so it only tries once. Otherwise both could take turns forever.
+      const isMisplaced = !isMoving && keepsOff && state.triedAt !== this.lastMove && !covered.isFree(box) &&
+        this.findPlace(state, view, false);
+      if (isMisplaced) state.triedAt = this.lastMove;
       if (label === firstLabel || (!isHidden && !isMisplaced && taken.isFree(grow(box, -TOLERANCE_X, -tolerance)))) {
         taken.fill(box);
         state.box = box;

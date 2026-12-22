@@ -16,6 +16,8 @@ export const ZOOM_STEP = 1.25;
 const FADE_START = 0.97;
 /** Pixels. The marks are a little finer than half a line of text. */
 const MARK_SIZE = 4;
+/** Large maps at a close zoom use coarser marks, to limit the memory they take. */
+const MAX_MARKS = 2 ** 24;
 /** Smaller than this, text cannot be read. */
 const MIN_READABLE_PX = 6.5;
 /**
@@ -146,8 +148,13 @@ export class SkyLayout {
 
   createGrid(zoom) {
     const unit = this.unit / zoom;
-    const size = MARK_SIZE * unit;
-    return { zoom, unit, size, ...this.surface.createGrid(size) };
+    let size = MARK_SIZE * unit;
+    let grid = this.surface.createGrid(size);
+    if (grid.count > MAX_MARKS) {
+      size *= Math.sqrt(grid.count / MAX_MARKS) * 1.01;
+      grid = this.surface.createGrid(size);
+    }
+    return { zoom, unit, size, ...grid };
   }
 
   startStep(appearsAt) {

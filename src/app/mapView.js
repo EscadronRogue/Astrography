@@ -53,6 +53,7 @@ export class MapView {
     this.legend = [];
     this.hoveredStar = null;
     this.renderDirty = true;
+    this.workTimer = 0;
     this.size = configureRendererForCanvas(this.renderer, this.canvas);
     this.resizeOverlay();
 
@@ -262,6 +263,15 @@ export class MapView {
     this.text.setFocus([this.hoveredStar !== selected && this.hoveredStar, selected].filter(Boolean));
     // Some text comes and goes slowly, so drawing goes on until it is settled.
     if (this.text.update(this.getTextView())) this.requestRender();
+    else this.workAhead();
+  }
+
+  /** Prepares text between frames, in small parts that do not hold up the page. */
+  workAhead() {
+    this.workTimer ||= setTimeout(() => {
+      this.workTimer = 0;
+      if (this.text.prepareNext()) this.workAhead();
+    });
   }
 
   /** What the text needs to know about the view, see SkyText.update() and SpaceText.update(). */
@@ -369,6 +379,7 @@ export class MapView {
     window.removeEventListener('resize', this.handleResize);
     this.resizeObserver?.disconnect();
     this.starInteractionDisposer?.();
+    clearTimeout(this.workTimer);
     this.controls.dispose();
     this.webglContextDisposer();
     this.starLayer.dispose();

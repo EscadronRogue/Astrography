@@ -161,6 +161,15 @@ test('a name never seems to belong to another star', () => {
   assert(layout.items[0].side[1] > 0, 'Away from the third star');
 });
 
+test('a close look at a large map does not take endless memory', () => {
+  [createFlatSurface(200, 100), createGlobeSurface(RADIUS)].forEach(surface => {
+    const layout = new SkyLayout(surface, layoutText);
+    layout.reset({ groups: [], discs: [], unit: 0.03, minZoom: 1, getRadius: radius => radius });
+    assert(layout.createGrid(1).count < layout.createGrid(4).count, 'Finer marks for a closer look');
+    assert(layout.createGrid(30).count <= 2 ** 24, 'Up to a limit');
+  });
+});
+
 test('text on the globe lies on its surface and follows the parallel', () => {
   [0, 25, 50, -40].forEach(degrees => {
     const dec = degrees * Math.PI / 180;
@@ -242,6 +251,25 @@ test('names in the 3D map stay calm while it turns', () => {
     const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
     assert(width < 25 || height < 9, 'Names hardly touch');
   }));
+});
+
+test('text in the 3D map comes to rest', () => {
+  const getView = createTurningView();
+  for (let seed = 1; seed <= 150; seed += 1) {
+    const random = createRandom(seed * 7919);
+    const at = () => ({ x: random() * 26 - 13, y: random() * 20 - 10, z: random() * 26 - 13 });
+    const stars = Array.from({ length: 60 }, (_, index) => ({
+      ...at(), text: `Star ${index}`, note: '12.3 LY', size: 12, radius: 3 + random() * 8, star: {}, stars: []
+    }));
+    const scales = Array.from({ length: 12 }, (_, index) => ({ ...at(), text: `${index} LY`, size: 10, centered: true, raise: 7 }));
+    const layout = new SpaceLayout(layoutText);
+    layout.setGroups([stars.slice(0, 15), scales, stars.slice(15)]);
+    let now = 1000;
+    for (let frame = 0; frame < 10; frame += 1) layout.update(getView(frame * 0.05, now += 16, true, stars));
+    let isBusy = true;
+    for (let frame = 0; frame < 100 && isBusy; frame += 1) isBusy = layout.update(getView(0.45, now += 60, false, stars)).isBusy;
+    assert(!isBusy, `Text keeps switching on a map at rest (scene ${seed})`);
+  }
 });
 
 test('the 3D map shows only text that helps', () => {

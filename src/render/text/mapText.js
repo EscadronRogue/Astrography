@@ -99,6 +99,11 @@ class MapText {
       .map(label => ({ side: this.getFocusSide(label), label, isFirm: true })));
   }
 
+  /** Does some work between two frames. Returns whether there is more. */
+  prepareNext() {
+    return false;
+  }
+
   dispose() {
     this.mesh.dispose();
     this.focusMesh.dispose();
@@ -133,15 +138,20 @@ export class SkyText extends MapText {
       this.isDrawn = false;
       this.layout.reset({ ...view, groups: this.collectGroups(), discs: this.discs });
     }
-    // The next step is prepared ahead, so its text is there when the viewer zooms in.
-    const ahead = view.zoom * ZOOM_STEP;
-    this.place(ahead, performance.now() + (isNew ? CHANGE_BUDGET : FRAME_BUDGET));
-    return !this.layout.isReady(ahead);
+    this.place(view.zoom, performance.now() + (isNew ? CHANGE_BUDGET : FRAME_BUDGET));
+    return !this.layout.isReady(view.zoom);
   }
 
   getFocusSide(label) {
     const place = this.layout.items.find(item => item.label === label);
     return place?.side ?? this.layout.getSideInside(label, this.view.zoom);
+  }
+
+  /** Works on the text of the next step, so it is there when the viewer zooms in. Nothing of it can be seen yet. */
+  prepareNext() {
+    const next = this.view.zoom * ZOOM_STEP;
+    this.place(next, performance.now() + FRAME_BUDGET);
+    return !this.layout.isReady(next);
   }
 
   place(zoom, deadline) {
