@@ -41,7 +41,7 @@ Needs Node.js 22 or later, and `npm ci` once.
 | `npm run test:browser` | Uses the page in Chromium as a desktop and as a phone. Pictures and downloads go to `artifacts/browser-smoke/`. |
 | `npm run vendor:check` | Compares the libraries in `vendor/` with the versions in `package.json`. |
 
-`ASTROGRAPHY_BROWSERS=chromium,firefox,webkit npm run test:browser` tests other browsers too, after `npx playwright install`. GitHub runs all of this after every push.
+`ASTROGRAPHY_BROWSERS=chromium,firefox,webkit npm run test:browser` tests other browsers too, after `npx playwright install`. `ASTROGRAPHY_TARGETS=desktop` or `=phone` runs only one of the two devices, so that both can run next to each other. GitHub runs all of this after every push.
 
 On Windows PowerShell, write `npm.cmd` instead of `npm` if scripts are blocked.
 
