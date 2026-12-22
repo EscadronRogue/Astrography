@@ -27,7 +27,7 @@ const MIN_PATCH_SHARE = 0.15;
 const MIN_PATCH = 8;
 /** Share of what is seen of a body from which its open part is the better place for its name. */
 const OPEN_SHARE = 0.3;
-/** Largest difference in distance between neighboring fields of one surface, in units of the scene. */
+/** Largest difference in distance between neighboring fields of one surface, in units of what is looked at. */
 const MAX_STEP = 3;
 /** Steepest slope of a surface, away from the viewer, on which names are written. */
 const MAX_SLOPE = 1.9;
@@ -208,7 +208,7 @@ export class AreaText {
   look(cast, { columns, rows, fieldSize }, { project, isFlat }) {
     const out = {};
     const count = columns * rows;
-    const seen = { numbers: new Uint16Array(count), layers: new Uint8Array(count), distances: new Float32Array(count) };
+    const seen = { numbers: new Uint16Array(count), layers: new Uint8Array(count), distances: new Float32Array(count), maxStep: MAX_STEP * (cast.unit ?? 1) };
     for (let index = 0; index < count; index += 1) {
       cast((index % columns + 0.5) * fieldSize, (Math.floor(index / columns) + 0.5) * fieldSize, out, false);
       seen.numbers[index] = out.number;
@@ -216,9 +216,9 @@ export class AreaText {
       seen.distances[index] = out.distance;
     }
     if (isFlat || !project(0, 0, 0, out)) return seen;
-    const { numbers, layers, distances } = seen;
+    const { numbers, layers, distances, maxStep } = seen;
     const unitsPerField = fieldSize / out.scale;
-    const isSame = (field, other) => numbers[other] && layers[field] === layers[other] && Math.abs(distances[field] - distances[other]) < 2 * MAX_STEP;
+    const isSame = (field, other) => numbers[other] && layers[field] === layers[other] && Math.abs(distances[field] - distances[other]) < 2 * maxStep;
     /** How much the distance changes from one field to the next, averaged over a few of them. */
     const getSlope = (field, step, across) => {
       let [sum, weight] = [0, 0];
@@ -242,10 +242,10 @@ export class AreaText {
   }
 
   /** Connected parts of what is seen of some areas, the best place for a name first. */
-  getPatches(numbers, { numbers: seen, layers, distances }, grid) {
+  getPatches(numbers, { numbers: seen, layers, distances, maxStep }, grid) {
     const fields = [];
     for (let field = 0; field < seen.length; field += 1) if (seen[field] && numbers.has(seen[field])) fields.push(field);
-    const areJoined = (field, next) => layers[field] === layers[next] && Math.abs(distances[field] - distances[next]) < MAX_STEP;
+    const areJoined = (field, next) => layers[field] === layers[next] && Math.abs(distances[field] - distances[next]) < maxStep;
     const getSize = patch => patch.length * (layers[patch[0]] ? FACE_VALUE : 1);
     const patches = findPatches(fields, grid, areJoined)
       .filter(({ length }) => length >= MIN_PATCH)

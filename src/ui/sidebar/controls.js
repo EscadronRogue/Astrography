@@ -97,11 +97,12 @@ export function bindAmount(slider, field) {
   });
 }
 
-export function createAmount({ id, name, label, term, unit, ...range }) {
+export function createAmount({ id, name, label, term, unit, reach, ...range }) {
   const { min, max, step, value } = range;
-  const slider = createInput('range', { id: `${id}-slider`, name, min, max, step, value, 'aria-label': label });
+  const slider = createInput('range', { id: `${id}-slider`, name, min, max, step, value, 'aria-label': label, 'data-reach': reach });
   const number = createNumberField({ id, label, unit, ...range });
   const item = createElement('div', { className: 'control amount' }, createLabel(label, term), createElement('span', { className: 'track' }, slider), number);
+  if (reach) number.querySelector('input').dataset.reach = reach;
   bindAmount(slider, number.querySelector('input'));
   fill(slider.parentElement);
   return item;

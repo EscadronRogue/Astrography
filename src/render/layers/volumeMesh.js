@@ -106,7 +106,7 @@ export function buildSurface({ values, size: [layers, rows, columns], start }, l
   return { positions: relaxed, normals: getNormals(relaxed, indices), indices };
 }
 
-/** Light-years between the lines on solid bodies. */
+/** Cells between the lines on solid bodies. */
 const LINE_GAP = 2;
 
 const VERTEX_SHADER = `
@@ -163,7 +163,6 @@ const GAS_SHADER = `${SHADER_START}
  * heights above the Sun, like on a hiking map, with a brighter one at the height of the Sun.
  */
 const SOLID_SHADER = `
-  #define LINE_GAP ${LINE_GAP.toFixed(1)}
 ${SHADER_START}
     if (dot(normal, toViewer) < 0.0) normal = -normal;
     vec3 seen = normalize((viewMatrix * vec4(normal, 0.0)).xyz);
@@ -193,7 +192,7 @@ function createGeometry({ positions, normals, indices }, { color, tints, grid: {
   return geometry;
 }
 
-function createMesh(geometry, fragmentShader, { origin, strength = 1, cut = Infinity, hasLines = true, renderOrder = 0 }, options = {}) {
+function createMesh(geometry, fragmentShader, { grid, origin, strength = 1, cut = Infinity, hasLines = true, renderOrder = 0 }, options = {}) {
   const mesh = trackScreenUniforms(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     uniforms: {
       ...createScreenUniforms(),
@@ -205,7 +204,7 @@ function createMesh(geometry, fragmentShader, { origin, strength = 1, cut = Infi
     },
     vertexShader: VERTEX_SHADER,
     fragmentShader,
-    defines: hasLines ? { HAS_LINES: '' } : {},
+    defines: { LINE_GAP: (LINE_GAP * grid.cellSize).toFixed(3), ...(hasLines && { HAS_LINES: '' }) },
     extensions: { derivatives: true },
     transparent: true,
     depthWrite: false,

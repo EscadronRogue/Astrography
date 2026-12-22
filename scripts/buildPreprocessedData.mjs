@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { validateManifestFiles, validateStarBatch } from '../src/data/dataValidation.js';
 import { normalizeStarRecord } from '../src/data/loaders/loadStarData.js';
 import { dropWrongStars } from '../src/data/starCorrections.js';
-import { addMotion } from './addMotion.mjs';
+import { applyGaia } from './applyGaia.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const PREPROCESSED_DATA_DIR = 'data/preprocessed';
@@ -44,10 +44,9 @@ async function main() {
     const batch = validateStarBatch(JSON.parse(sourceText), `data/${sourceFile}`);
     return { sourceFile, sourceText, stars: batch.map(normalizeStarRecord) };
   }));
-  // The source has no motions, see scripts/findMotions.mjs.
-  const motions = await readJson(join(root, 'data', 'motions.json'));
+  const [motions, falseStars] = await Promise.all(['motions', 'falseStars'].map(name => readJson(join(root, 'data', `${name}.json`))));
   // A star can be listed twice in different files.
-  const uniqueStars = new Map(dropWrongStars(batches.flatMap(({ stars }) => stars)).map(star => [star.starId, star]));
+  const uniqueStars = new Map(applyGaia(dropWrongStars(batches.flatMap(({ stars }) => stars)), { motions, falseStars }).map(star => [star.starId, star]));
 
   const generatedFiles = [];
   let totalStars = 0;
@@ -57,7 +56,7 @@ async function main() {
     stars.forEach(({ starId }) => {
       const star = uniqueStars.get(starId);
       if (!star) return;
-      normalized.push(addMotion(star, motions));
+      normalized.push(star);
       uniqueStars.delete(starId);
     });
     const targetFile = getPreprocessedFileName(sourceFile);

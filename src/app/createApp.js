@@ -33,7 +33,8 @@ import { getStarId, getStarSystemName } from '../shared/starUtils.js';
 import { notify, notifyError } from '../shared/userNotifications.js';
 import { setBase } from '../shared/celestialFrame.js';
 import { formatTime, getTime, hasPlace, setTime } from '../shared/starMotion.js';
-import { getViewpointPosition, getViewpointStarId, setViewpointStar } from '../shared/viewpoint.js';
+import * as THREE from '../vendor/three.js';
+import { getViewpointStarId, setViewpointStar } from '../shared/viewpoint.js';
 import { setupMapTools } from '../ui/mapTools.js';
 import { buildSidebar, createPlaceList } from '../ui/sidebar/buildSidebar.js';
 import { setupHistoryButtons } from '../ui/historyButtons.js';
@@ -235,14 +236,14 @@ async function selectPlace(ctx, maps, place, clickedMap) {
     document.getElementById('enable-places').checked = true;
     getZone(place).settings.forEach(setting => { document.getElementById(ZONE_SETTINGS[setting]).checked = true; });
     // Where most of it is seen, if the bodies are cut open.
-    if (clickedMap?.projection.isSky !== false) document.getElementById('place-height-slider').value = place.height;
+    if (clickedMap?.projection.isSky !== false) document.getElementById('place-height-slider').value = Math.round(place.height);
     ctx.syncControls();
     ctx.saveSettings();
   }
   await ctx.applyFilters();
   if (!place) return;
   const { x, y, z } = getPlacePoint(place);
-  const position = getViewpointPosition().multiplyScalar(-1).add({ x, y, z });
+  const position = new THREE.Vector3(x, y, z);
   maps
     .filter(map => map.isVisible && map !== clickedMap)
     .forEach(map => map.view.focus(map.projection.getPlace(position), 1));

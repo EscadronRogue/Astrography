@@ -24,7 +24,7 @@ import { getStarNames } from '../../labels/starLabels.js';
 import { createCellGrid } from '../../overlays/cellGrid.js';
 import { createCellLayer, paintCells } from '../../overlays/cellLayer.js';
 import { getBudgetedOverlayGridSettings, getRuntimeOverlayMaxCells } from '../../overlays/gridBudget.js';
-import { getPlaceMap } from '../../places/placeData.js';
+import { getLandscapeKey, getPlaceMap } from '../../places/placeData.js';
 import { createPlaceCast, createPlaceFinder, getPlaceAreas } from '../../places/placeLabels.js';
 import {
   buildCutFace, buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getPlaceLegend,
@@ -207,14 +207,14 @@ function drawPlaces(map, filters) {
   const { minDistance, maxDistance, cutPlaces, placeHeight, placeOpacity } = filters;
   const zones = Object.values(getShownZones(filters));
   const selected = isOn ? getSelectedPlace(filters) : null;
-  const viewpoint = getFrameKey();
+  const landscape = getLandscapeKey();
   if (projection.isSky) {
-    const signature = isOn && !selected && [minDistance, maxDistance, ...zones, viewpoint].join();
+    const signature = isOn && !selected && [minDistance, maxDistance, ...zones, landscape].join();
     map.setLayer('place-borders', signature, () => (signature ? buildPlaceSkyBorders(projection, filters) : null));
     map.setLayerOpacity('place-borders', placeOpacity);
   } else {
     const setLayer = (name, isShown, signature, build) => {
-      map.setLayer(name, isShown && `${signature}:${viewpoint}`, () => (isShown ? build() : null));
+      map.setLayer(name, isShown && `${signature}:${landscape}`, () => (isShown ? build() : null));
       map.setLayerOpacity(name, placeOpacity);
       map.setLayerRange(name, minDistance, maxDistance);
     };

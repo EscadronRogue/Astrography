@@ -1,7 +1,7 @@
 /**
  * @file Tests of the star catalogue: is what the app shows true?
  */
-import { addMotion } from '../scripts/addMotion.mjs';
+import { applyGaia } from '../scripts/applyGaia.mjs';
 import { test } from 'node:test';
 import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions.mjs';
 import { findStar, loadCatalogue, readJson } from './support.mjs';
@@ -31,8 +31,10 @@ const stars = loadCatalogue();
 test('the prebuilt files are what the source files give', () => {
   const source = readJson('data/manifest.json');
   const names = validateManifestFiles(source, 'manifest');
-  const motions = readJson('data/motions.json');
-  const fresh = dropWrongStars(names.flatMap(name => readJson(`data/${name}`)).map(normalizeStarRecord)).map(star => addMotion(star, motions));
+  const fresh = applyGaia(
+    dropWrongStars(names.flatMap(name => readJson(`data/${name}`)).map(normalizeStarRecord)),
+    { motions: readJson('data/motions.json'), falseStars: readJson('data/falseStars.json') }
+  );
   const prebuilt = readJson('data/preprocessed/manifest.json').files.flatMap(({ file }) => readJson(`data/preprocessed/${file}`));
   assertEqual(prebuilt.length, fresh.length, 'Run "npm run data:preprocess" after changing the data or its rules');
   prebuilt.forEach((star, index) => assertArrayEqual(star, fresh[index], `"npm run data:preprocess" was not run (${star.starId})`));
@@ -118,7 +120,7 @@ test('stars are where their Gaia numbers say', () => {
     });
     assert(Math.min(...offsets) < 0.1, `${star.Common_name_of_the_star} is ${Math.min(...offsets).toFixed(2)}° off`);
   });
-  assert(checked > 8600, `Stars with a Gaia number: ${checked}`);
+  assert(checked > 8000, `Stars with a Gaia number: ${checked}`);
 });
 
 test('stars are where the coordinates in their names say', () => {

@@ -4,16 +4,16 @@
 import * as THREE from '../../vendor/three.js';
 import { SegmentBuffer, createLineLayer } from '../../render/layers/lineLayer.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
-import { getViewpointPosition } from '../../shared/viewpoint.js';
+import { getPlaceMap } from './placeData.js';
 
 const COLOR = hexToUnitRgb('#f3efe2');
 const WIDTH = 1.5;
 const ALPHA = 0.8;
-/** Lengths of dashes and gaps: on bodies in light-years, on the sky in fields of the picture. */
+/** Lengths of dashes and gaps: on bodies in cells of the landscape, on the sky in fields of the picture. */
 const DASHES = Object.freeze({ space: Object.freeze([0.75, 0.55]), sky: Object.freeze([0.95, 0.75]) });
 /** Rounds in which the corners are taken out of a line. */
 const SMOOTHING = 12;
-/** Light-years between a line and the skin below it. */
+/** Cells between a line and the skin below it. */
 export const LINE_LIFT = 0.18;
 /** Shorter lines are only remains of where three places meet. */
 const MIN_LENGTH = 1.6;
@@ -164,20 +164,20 @@ export function getSkinBorders({ points, indices }, weights, count, areApart) {
       crossed.forEach(point => pieces.push([point, middle]));
     }
   }
-  return joinPieces(pieces).map(line => smoothLine(line)).filter(line => getLength(line) > MIN_LENGTH);
+  return joinPieces(pieces).map(line => smoothLine(line)).filter(line => getLength(line) > MIN_LENGTH * getPlaceMap().cellSize);
 }
 
 /**
- * Draws lines in space, given as lists of [x, y, z] in light-years from the Sun.
+ * Draws lines in space, given as lists of [x, y, z] in light-years from the viewpoint.
  * @param {Function} accepts - Whether something is shown at a point.
  * @param {boolean} [options.isDashed] - Borders inside of a sea or continent are, the coast is not.
  */
 export function buildBorders(lines, accepts, { color = COLOR, width = WIDTH, alpha = 1, isDashed = true, renderOrder }) {
-  const origin = getViewpointPosition();
+  const dashes = DASHES.space.map(length => length * getPlaceMap().cellSize);
   const segments = new SegmentBuffer();
-  const split = isDashed ? line => cutDashes(line, DASHES.space) : line => line.slice(1).map((point, index) => [line[index], point]);
+  const split = isDashed ? line => cutDashes(line, dashes) : line => line.slice(1).map((point, index) => [line[index], point]);
   lines.flatMap(split).filter(dash => dash.every(accepts)).forEach(dash => {
-    segments.pushPolyline(dash.map(([x, y, z]) => new THREE.Vector3(x, y, z).sub(origin)), { color, width, alpha: Math.min(1, ALPHA * alpha) });
+    segments.pushPolyline(dash.map(([x, y, z]) => new THREE.Vector3(x, y, z)), { color, width, alpha: Math.min(1, ALPHA * alpha) });
   });
   return createLineLayer(segments, { renderOrder });
 }
@@ -195,5 +195,5 @@ export function buildSkyBorders(projection, lines, getPoint) {
 /** Lifts lines a little off a skin, so it does not cut into them. */
 export const liftLines = (lines, skin) => lines.map(line => line.map(point => {
   const place = skin.project(point, skin.getNormal(point), 2);
-  return place ? place.point.map((value, axis) => value + place.normal[axis] * LINE_LIFT) : point;
+  return place ? place.point.map((value, axis) => value + place.normal[axis] * LINE_LIFT * getPlaceMap().cellSize) : point;
 }));

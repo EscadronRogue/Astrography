@@ -6,10 +6,10 @@ import * as THREE from '../../vendor/three.js';
 import { SegmentBuffer, createLineLayer } from '../../render/layers/lineLayer.js';
 import { createDepthEraser, createGasMesh, createSolidMesh } from '../../render/layers/volumeMesh.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
+import { getViewpointPosition } from '../../shared/viewpoint.js';
 import { buildBorders, getSkinBorders, liftLines } from '../places/placeBorders.js';
-import { getPlaceMap } from '../places/placeData.js';
 import { createFaceFilter, createLineFilter, getDrawnSkins } from '../places/placeLayer.js';
-import { getAllSystems, getCell } from './territoryData.js';
+import { getCell, getNeighbors } from './territoryData.js';
 import { getLines, toViewpoint } from './territoryRegions.js';
 
 /** Before everything else, but after the seas and continents. */
@@ -30,8 +30,6 @@ const BACKGROUND = 0.2;
 const LIFT = 0.03;
 /** On seas and continents the borders are weaker than their own coasts. */
 const GROUND_BORDER_ALPHA = 0.6;
-/** Stars this far beyond the edge of the seas and continents can still be the closest ones there, in light-years. */
-const NEIGHBOR_REACH = 7;
 /** Length of the pieces of lines on the face of a cut, in light-years. */
 const CUT_STEP = 0.4;
 
@@ -113,8 +111,11 @@ export const buildCellOutline = system => buildLines(getLines(toViewpoint(getCel
 
 /** The borders where they cross the skins of seas and continents, like those of countries, and the face of a cut. */
 export function buildGroundBorders({ regions, regionOf, selected }, filters) {
-  const { mapRadius } = getPlaceMap();
-  const near = getAllSystems().filter(({ position }) => getLength(position) < mapRadius + NEIGHBOR_REACH);
+  // The borders of a cell are where one of its neighbors is as close, so no others are needed.
+  const inside = selected ? [selected.system] : [...regionOf.keys()];
+  const near = [...new Set(inside.flatMap(system => [system, ...getNeighbors(system)]))];
+  const middle = getViewpointPosition().toArray();
+  const places = near.map(({ position }) => position.map((value, axis) => value - middle[axis]));
   /** Number of the region each of them belongs to, or 0. */
   const numbers = near.map(system => (selected ? Number(system === selected.system) : regionOf.get(system)?.number ?? 0));
   const isEmpire = number => !selected && Boolean(regions[number - 1]?.empire);
@@ -125,8 +126,8 @@ export function buildGroundBorders({ regions, regionOf, selected }, filters) {
     const weights = new Float32Array(count * near.length);
     for (let corner = 0; corner < count; corner += 1) {
       const [x, y, z] = [points[corner * 3], points[corner * 3 + 1], points[corner * 3 + 2]];
-      near.forEach(({ position }, index) => {
-        weights[corner * near.length + index] = -((position[0] - x) ** 2 + (position[1] - y) ** 2 + (position[2] - z) ** 2);
+      places.forEach(([right, up, back], index) => {
+        weights[corner * near.length + index] = -((right - x) ** 2 + (up - y) ** 2 + (back - z) ** 2);
       });
     }
     return { skin, find: areApart => liftLines(getSkinBorders({ points, indices }, weights, near.length, areApart), skin) };
@@ -149,9 +150,9 @@ export function buildGroundBorders({ regions, regionOf, selected }, filters) {
   return group;
 }
 
-/** Where the borders of some cells cross a height above the Sun, in short pieces. */
+/** Where the borders of some cells cross a height above the viewpoint, in short pieces. */
 function getCutBorders(systems, height, isBorder, getNumber) {
-  return systems.flatMap(system => getCell(system).faces.filter(({ other }) => (
+  return systems.flatMap(system => toViewpoint(getCell(system).faces).filter(({ other }) => (
     getNumber(system) !== getNumber(other) && isBorder(getNumber(system), getNumber(other))
   )).flatMap(({ points }) => {
     const crossings = points.flatMap((point, index) => {

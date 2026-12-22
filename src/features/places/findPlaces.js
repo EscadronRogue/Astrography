@@ -7,6 +7,10 @@
  * of shallow water reaches up to it, and beyond it coasts lead to the land. Bodies have parts, which are volumes inside of them: seas and gulfs around the
  * emptiest points of an ocean, highlands around the most crowded points of a continent, straits and
  * isthmuses where a body is narrow, and at the extremes deeps and mountains.
+ *
+ * A landscape has the same number of cells however far it reaches, like the pages of an atlas: where a page shows more,
+ * small things merge into larger ones. So all lengths in this file are cells. They are one light-year wide if the
+ * landscape reaches 20 light-years, and wider if it reaches farther.
  */
 import { directionToCartesian } from '../../shared/celestialFrame.js';
 import { getKnownDensity } from '../../shared/knownDensity.js';
@@ -15,13 +19,13 @@ import { getPlaceAt } from '../../shared/starMotion.js';
 import { getStarSystemName } from '../../shared/starUtils.js';
 
 const CELL = 1;
-/** Light-years around the Sun that are mapped. */
+/** Around the viewpoint. */
 export const MAP_RADIUS = 20;
 /** Densities are given a little farther out, so that shapes can be drawn smoothly up to the edge. */
 const GRID_RADIUS = MAP_RADIUS + 2;
-/** Width of the smoothing. Systems are about 7 LY apart. */
+/** Width of the smoothing. Systems are about 7 light-years apart. */
 const SMOOTHING = 3;
-/** Light-years at which a system hardly counts any more. */
+/** Where a system hardly counts any more. */
 const REACH = 4 * SMOOTHING;
 /** Densities, compared with the average, below which space is water and above which it is land. */
 const SEA_LEVEL = 0.7;
@@ -37,7 +41,7 @@ const MIN_BODY_SHARE = 0.001;
 /** Shallows and shores around smaller places have no name of their own. */
 const MIN_MARGIN_SHARE = 0.005;
 const SHARES = Object.freeze({ ocean: 0.1, sea: 0.025, continent: 0.05 });
-/** A passage is narrow up to this distance between its middle and the shore, in light-years. */
+/** A passage is narrow up to this distance between its middle and the shore. */
 const NARROW = 3;
 /** Narrower ones are no wider than a cell or two, and may as well not be there. */
 const MIN_PASSAGE = 1.25;
@@ -59,37 +63,72 @@ const MEMORABLE = /^(?!Gaia|Gliese)(\d+ )?[A-Z][a-z]+(?!.*J\d{4})/;
 /** 61 Cygni was the first star whose distance was measured, so it takes precedence over brighter ones. */
 const NAMESAKES = Object.freeze(['61 Cygni']);
 
+/** The width of a cell in light-years, for a landscape that reaches so far. Smaller ones would only show single stars. */
+export const getCellSize = reach => Math.max(1, reach / MAP_RADIUS);
+
+/** Light-years from the Sun within which stars are counted as well as anywhere else. In other years, some have come from beyond. */
+const getLimit = years => 92 - 1.5e-4 * Math.abs(years);
+
 /** The space that systems within the map stand for together. */
 const getMappedSpace = systems => systems.filter(({ distance }) => distance < MAP_RADIUS).reduce((sum, { space }) => sum + space, 0);
 
 /**
- * One entry for every star system, with the brightest of its stars, as { name, x, y, z, distance, space, magnitude }.
- * `space` is how many cubic light-years there are for each known system where it is today: the faintest systems far away
- * have not been found yet, so those that are known stand for them, wherever they go.
+ * One entry for every star system, with the brightest of its stars, as { name, x, y, z, distance, space, magnitude }
+ * around the viewpoint. `space` is how many cells there are for each known system where it is today: the faintest systems
+ * far away have not been found yet, so those that are known stand for them, wherever they go.
  */
-function listSystems(stars, years) {
+function listSystems(stars, { years, viewpoint, reach }) {
+  const cellSize = getCellSize(reach);
+  const center = getCenter({ years, viewpoint });
   const systems = new Map();
   stars.forEach(star => {
     const name = getStarSystemName(star);
     const today = getPlaceAt(star, 0);
     const magnitude = today.magnitude ?? Infinity;
-    if (years && !star.motion && today.distance > 0) return;
+    if (today.distance > getLimit(0) || (years && !star.motion && today.distance > 0)) return;
     if (systems.has(name) && systems.get(name).magnitude <= magnitude) return;
     const { ra, dec, distance } = getPlaceAt(star, years);
-    systems.set(name, { name, ...directionToCartesian(ra, dec, distance), distance, space: 1 / getKnownDensity(today.distance), magnitude });
+    const { x, y, z } = directionToCartesian(ra, dec, distance);
+    const [right, up, back] = [(x - center.x) / cellSize, (y - center.y) / cellSize, (z - center.z) / cellSize];
+    systems.set(name, {
+      name, x: right, y: up, z: back,
+      distance: viewpoint ? Math.hypot(right, up, back) : distance / cellSize,
+      space: 1 / getKnownDensity(today.distance) / cellSize ** 3,
+      magnitude
+    });
   });
   return [...systems.values()];
 }
 
+/** Where the viewpoint is, seen from the Sun. */
+function getCenter({ years, viewpoint }) {
+  if (!viewpoint) return { x: 0, y: 0, z: 0 };
+  const { ra, dec, distance } = getPlaceAt(viewpoint, years);
+  return directionToCartesian(ra, dec, distance);
+}
+
 /**
- * The systems as they are some years from now. Of some nobody knows how they move, and others that come near are not in
- * the catalogue. So that this does not look like water, the rest stands for them too: on average, space is as full as today.
+ * What findPlaces() needs for a landscape.
+ *
+ * Of some systems nobody knows how they move, and others that come near are not in the catalogue. So that this does not
+ * look like water in other years, the rest stands for them too: on average, space is as full as today.
+ *
+ * @param {number} request.years - From now.
+ * @param {Object|null} request.viewpoint - The star in the middle, or null for the Sun.
+ * @param {number} request.reach - In light-years.
  */
-export function getSystems(stars, years = 0) {
-  const systems = listSystems(stars, years);
-  if (!years) return systems;
-  const share = getMappedSpace(listSystems(stars, 0)) / getMappedSpace(systems);
-  return systems.map(system => ({ ...system, space: system.space * share }));
+export function getSurroundings(stars, request) {
+  const { years, reach } = request;
+  const systems = listSystems(stars, request);
+  const share = years ? getMappedSpace(listSystems(stars, { ...request, years: 0 })) / getMappedSpace(systems) : 1;
+  const cellSize = getCellSize(reach);
+  const center = getCenter(request);
+  return {
+    systems: years ? systems.map(system => ({ ...system, space: system.space * share })) : systems,
+    cellSize,
+    // The Sun and what is known around it, seen from the viewpoint.
+    known: { x: -center.x / cellSize, y: -center.y / cellSize, z: -center.z / cellSize, radius: getLimit(years) / cellSize }
+  };
 }
 
 /** The directions of all stars today, with their constellations. */
@@ -111,7 +150,7 @@ export const createConstellationFinder = directions => ({ x, y, z }) => {
 /** Not Math.hypot(), which takes many times as long. */
 const getDistance = (a, b) => Math.sqrt((a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2);
 
-function createGrid() {
+function createGrid(known) {
   const size = 2 * GRID_RADIUS / CELL + 1;
   const cells = [];
   const indices = new Int32Array(size ** 3).fill(-1);
@@ -122,7 +161,7 @@ function createGrid() {
         const distance = Math.hypot(x, y, z);
         if (distance > GRID_RADIUS) continue;
         indices[(i * size + j) * size + k] = cells.length;
-        cells.push({ x, y, z, i, j, k, isMapped: distance <= MAP_RADIUS });
+        cells.push({ x, y, z, i, j, k, isMapped: distance <= MAP_RADIUS && getDistance({ x, y, z }, known) <= known.radius });
       }
     }
   }
@@ -141,29 +180,74 @@ function createGrid() {
   });
   /** Only those that share a face. Cells that touch at an edge or a corner are not connected. */
   const touching = neighbours.map((list, index) => list.filter(other => getDistance(cells[index], cells[other]) < 1.01 * CELL));
-  return { size, cells, neighbours, touching };
+  /** The cell in which something lies, or -1. */
+  const getCellOf = place => {
+    const [i, j, k] = [place.x, place.y, place.z].map(value => Math.round(value / CELL + GRID_RADIUS / CELL));
+    return i < 0 || j < 0 || k < 0 || i >= size || j >= size || k >= size ? -1 : indices[(i * size + j) * size + k];
+  };
+  return { size, cells, neighbours, touching, getCellOf };
+}
+
+/** Integral of the bell curve from the middle (Abramowitz and Stegun 7.1.26). */
+function getBellShare(value) {
+  const x = Math.abs(value) / Math.SQRT2;
+  const step = 1 / (1 + 0.3275911 * x);
+  const sum = step * (0.254829592 + step * (-0.284496736 + step * (1.421413741 + step * (-1.453152027 + step * 1.061405429))));
+  return Math.sign(value) * (1 - sum * Math.exp(-x * x)) / 2;
+}
+
+/** How much of the surroundings of a point is known, if it lies so far from the middle of what is known. */
+export function getKnownShare(distance, radius) {
+  if (distance + REACH < radius) return 1;
+  const [near, far] = [(radius - distance) / SMOOTHING, (radius + distance) / SMOOTHING];
+  const rim = distance > 1e-6 ? SMOOTHING / distance / Math.sqrt(2 * Math.PI) * (Math.exp(-near * near / 2) - Math.exp(-far * far / 2)) : 0;
+  return getBellShare(near) + getBellShare(far) - rim;
 }
 
 /** Density of systems at every cell, compared with the average. */
-function getDensities(cells, systems) {
+function getDensities(cells, systems, known) {
   const scale = 1 / (2 * Math.PI * SMOOTHING ** 2) ** 1.5;
-  const known = systems
+  const getStrength = gap => Math.exp(-(gap ** 2) / (2 * SMOOTHING ** 2));
+  const near = systems
     .filter(({ distance }) => distance < GRID_RADIUS + REACH)
-    .map(({ x, y, z, space }) => ({ x, y, z, weight: scale * space }));
+    .map(({ x, y, z, space }) => ({
+      x, y, z, weight: scale * space,
+      /** Its strength at every place along a row. */
+      along: Float64Array.from({ length: 2 * GRID_RADIUS + 1 }, (_, index) => getStrength(z - index + GRID_RADIUS))
+    }));
+  // Cells come row by row, so a system has the same strength across it for a whole layer and a whole row.
+  let [layer, row] = [{}, {}];
   return Float64Array.from(cells, cell => {
-    let sum = 0;
-    for (const { x, y, z, weight } of known) {
-      const right = x - cell.x;
-      const up = y - cell.y;
-      const back = z - cell.z;
-      // Most are too far away in one direction already.
-      if (right > REACH || right < -REACH || up > REACH || up < -REACH || back > REACH || back < -REACH) continue;
-      const squared = right * right + up * up + back * back;
-      if (squared < REACH ** 2) sum += weight * Math.exp(-squared / (2 * SMOOTHING ** 2));
+    if (cell.x !== layer.x) {
+      layer = {
+        x: cell.x,
+        systems: near.filter(({ x }) => Math.abs(x - cell.x) < REACH)
+          .map(({ x, y, z, weight, along }) => ({ y, z, along, rest: REACH ** 2 - (x - cell.x) ** 2, weight: weight * getStrength(x - cell.x) }))
+      };
+      row = {};
     }
-    return sum;
+    if (cell.y !== row.y) {
+      row = {
+        y: cell.y,
+        systems: layer.systems.filter(({ y, rest }) => (y - cell.y) ** 2 < rest)
+          .map(({ y, z, rest, weight, along }) => ({ z, along, rest: rest - (y - cell.y) ** 2, weight: weight * getStrength(y - cell.y) }))
+      };
+    }
+    const place = cell.z + GRID_RADIUS;
+    let sum = 0;
+    for (const { z, rest, weight, along } of row.systems) {
+      const back = z - cell.z;
+      if (back * back < rest) sum += weight * along[place];
+    }
+    return sum / Math.max(0.05, getKnownShare(getDistance(cell, known), known.radius));
   });
 }
+
+/**
+ * The more space a cell stands for, the smaller the differences between crowded and empty places are. This is how strong
+ * they are, compared with a landscape that reaches 20 light-years.
+ */
+export const getContrast = cellSize => cellSize ** -1.5;
 
 /**
  * Fills a part of a landscape with water from its lowest points up. Returns the basin of every member as
@@ -256,22 +340,44 @@ function getAnchors(region, members, cells, neighbours, count = 20) {
 }
 
 const round = (value, digits = 2) => Number(value.toFixed(digits));
-const toPoint = ({ x, y, z }) => [x, y, z].map(value => round(value));
 
 /** The point of the map that is farthest from every system. */
-function getLoneliestPoint(systems) {
-  const near = systems.filter(({ distance }) => distance < 2 * MAP_RADIUS);
+function getLoneliestPoint(systems, known) {
+  const width = 2;
+  const boxes = new Map();
+  const getBox = (x, y, z) => [x, y, z].map(value => Math.floor(value / width));
+  const getKey = (i, j, k) => (i * 1000 + j) * 1000 + k;
+  systems.filter(({ distance }) => distance < 2 * MAP_RADIUS).forEach(system => {
+    const key = getKey(...getBox(system.x, system.y, system.z));
+    if (!boxes.has(key)) boxes.set(key, []);
+    boxes.get(key).push(system);
+  });
+  /** Distance to the nearest system, or to where others could be unknown, unless that is not more than `least`. */
+  const measure = (point, least) => {
+    let isolation = known.radius - getDistance(point, known);
+    if (isolation <= least) return 0;
+    const [i, j, k] = getBox(point.x, point.y, point.z);
+    // Boxes are searched in shells around the point, until no closer system can come.
+    for (let shell = 0; (shell - 1) * width < isolation && shell < 2 * MAP_RADIUS; shell += 1) {
+      for (let a = -shell; a <= shell; a += 1) {
+        for (let b = -shell; b <= shell; b += 1) {
+          const isRim = Math.abs(a) === shell || Math.abs(b) === shell;
+          for (let c = -shell; c <= shell; c += isRim ? 1 : 2 * shell) {
+            for (const system of boxes.get(getKey(i + a, j + b, k + c)) ?? []) isolation = Math.min(isolation, getDistance(system, point));
+            if (isolation <= least) return 0;
+          }
+        }
+      }
+    }
+    return isolation;
+  };
   const search = (center, reach, step) => {
     let best = { ...center, isolation: 0 };
     for (let x = center.x - reach; x <= center.x + reach; x += step) {
       for (let y = center.y - reach; y <= center.y + reach; y += step) {
         for (let z = center.z - reach; z <= center.z + reach; z += step) {
           if (Math.hypot(x, y, z) > MAP_RADIUS) continue;
-          let isolation = Infinity;
-          for (const system of near) {
-            isolation = Math.min(isolation, getDistance(system, { x, y, z }));
-            if (isolation <= best.isolation) break;
-          }
+          const isolation = measure({ x, y, z }, best.isolation);
           if (isolation > best.isolation) best = { x, y, z, isolation };
         }
       }
@@ -303,6 +409,8 @@ function encodeDensities(densities) {
 }
 
 /** What the places are called in Latin, before the name of a constellation or star: "Mare Persei". */
+/** Of places with the same name, as for craters around a named one. */
+const ORDINALS = Object.freeze(['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X']);
 const KINDS = Object.freeze({
   ocean: 'Oceanus',
   sea: 'Mare',
@@ -322,25 +430,28 @@ const KINDS = Object.freeze({
 });
 
 /**
- * @param {Object[]} systems - From getSystems().
+ * @param {Object} surroundings - From getSurroundings().
  * @param {Function} getConstellation - From createConstellationFinder().
  */
-export function findPlaces(systems, getConstellation) {
-  const { cells, neighbours, touching, size } = createGrid();
-  const densities = getDensities(cells, systems);
+export function findPlaces({ systems, cellSize, known }, getConstellation) {
+  const { cells, neighbours, touching, size, getCellOf } = createGrid(known);
+  const contrast = getContrast(cellSize);
+  // As if the differences were as strong as in a small landscape, so that the same rules make seas and land of them.
+  const densities = getDensities(cells, systems, known).map(density => density ** (1 / contrast));
   const heights = densities.map(density => Math.log(Math.max(density, 1e-3)));
   const depths = heights.map(height => -height);
   const mappedCount = cells.filter(({ isMapped }) => isMapped).length;
-  const isInside = index => Math.hypot(cells[index].x, cells[index].y, cells[index].z) <= MAP_RADIUS - EDGE;
-  const getCellOf = system => cells.findIndex(cell => (
-    Math.abs(cell.x - system.x) <= CELL / 2 && Math.abs(cell.y - system.y) <= CELL / 2 && Math.abs(cell.z - system.z) <= CELL / 2
-  ));
+  const isInside = index => (
+    Math.hypot(cells[index].x, cells[index].y, cells[index].z) <= MAP_RADIUS - EDGE && getDistance(cells[index], known) <= known.radius - EDGE
+  );
   const located = systems.filter(({ distance }) => distance < MAP_RADIUS + 1).map(system => ({ ...system, cell: getCellOf(system) }));
-  /** The constellation in the direction of the middle of a region, as seen from the Sun. */
+  /** The constellation in the direction of a point, as seen from the Sun. */
+  const getConstellationOf = ({ x, y, z }) => getConstellation({ x: x - known.x, y: y - known.y, z: z - known.z });
+  /** The same for the middle of a region. */
   const getDirectionName = region => {
     const middle = { x: 0, y: 0, z: 0 };
-    region.forEach(index => ['x', 'y', 'z'].forEach(axis => { middle[axis] += cells[index][axis]; }));
-    return getConstellation(middle);
+    region.forEach(index => ['x', 'y', 'z'].forEach(axis => { middle[axis] += cells[index][axis] / region.length; }));
+    return getConstellationOf(middle);
   };
   /** A star close to a point that people can remember, once each. */
   const used = new Set();
@@ -348,21 +459,28 @@ export function findPlaces(systems, getConstellation) {
     const { name } = systems
       .filter(system => MEMORABLE.test(system.name))
       // Groombridge, Lalande and Kapteyn found the stars that are called after them.
-      .map(system => ({ ...system, name: system.name.replace(/('s Star|(?<=^[A-Z][a-z]+)\s+\d.*)$/, '') }))
+      .map(system => ({ ...system, name: getShortName(system.name).replace(/('s Star|(?<=^[A-Z][a-z]+)\s+\d.*)$/, '') }))
       .filter(system => !used.has(system.name))
       .map(system => ({ ...system, gap: getDistance(system, point) * (system.magnitude <= NAKED_EYE ? 0.75 : 1) }))
       .sort((left, right) => left.gap - right.gap)[0];
     used.add(name);
     return name;
   };
+  /** "Capella" for the system of Capella Aa. */
+  const getShortName = name => name.replace(/(?<=[a-z]) [A-H][a-z]?\d?$/, '');
   const getNamesake = members => located
     .filter(({ cell }) => members.has(cell))
-    .sort((left, right) => NAMESAKES.includes(right.name) - NAMESAKES.includes(left.name) || left.magnitude - right.magnitude)[0]?.name;
+    .sort((left, right) => NAMESAKES.includes(right.name) - NAMESAKES.includes(left.name) || left.magnitude - right.magnitude)
+    .map(({ name }) => getShortName(name))[0];
 
+  const toPoint = ({ x, y, z }) => [x, y, z].map(value => round(value * cellSize));
   const places = [];
   /** Where places overlap, the cells belong to the one that comes later: straits, deeps and mountains to themselves. */
   const add = (type, namesake, region, parent, details = {}) => {
-    const name = `${KINDS[type]} ${getGenitive(namesake)}`;
+    const first = `${KINDS[type]} ${getGenitive(namesake)}`;
+    const count = places.filter(place => place.name === first || place.name.startsWith(`${first} `) && /^[IVX]+$/.test(place.name.slice(first.length + 1))).length;
+    // Two seas can lie in the direction of one constellation, a near one and a far one.
+    const name = count ? `${first} ${ORDINALS[count] ?? count + 1}` : first;
     places.push({ type, name, namesake, region, parent, details });
     return name;
   };
@@ -436,7 +554,7 @@ export function findPlaces(systems, getConstellation) {
         const passage = flood(cell, index => members.has(index) && getDistance(cells[index], cells[cell]) <= reach, touching);
         const kind = isWater ? 'strait' : 'isthmus';
         add(kind, getLandmarkName(cells[cell]), passage, body, {
-          between: [names.get(first), names.get(second)], width: round(2 * width, 1)
+          between: [names.get(first), names.get(second)], width: round(2 * width * cellSize, 1)
         });
       });
 
@@ -444,8 +562,8 @@ export function findPlaces(systems, getConstellation) {
         const deepest = region.reduce((best, index) => (heights[index] < heights[best] ? index : best));
         const deep = flood(deepest, index => members.has(index) && densities[index] < DEEP_LEVEL, touching);
         if (deep.length / mappedCount < MIN_DEEP_SHARE) return;
-        const lonely = getLoneliestPoint(systems);
-        add('deep', getConstellation(lonely), deep, names.get(basins.get(deepest)), { gap: round(lonely.isolation, 1), point: toPoint(lonely) });
+        const lonely = getLoneliestPoint(systems, known);
+        add('deep', getConstellationOf(lonely), deep, names.get(basins.get(deepest)), { gap: round(lonely.isolation * cellSize, 1), point: toPoint(lonely) });
         return;
       }
       const peaks = getBasins(region, depths, touching, MIN_PROMINENCE);
@@ -461,8 +579,8 @@ export function findPlaces(systems, getConstellation) {
           const level = foot ** (1 - FOOT) * densities[peak] ** FOOT;
           const mountain = flood(peak, index => peaks.get(index) === peak && densities[index] >= level, touching);
           if (mountain.length / mappedCount < MIN_MOUNTAIN_SHARE) return;
-          add('mountain', getConstellation(cells[peak]), mountain, names.get(basins.get(peak)), {
-            peak: round(densities[peak]), point: toPoint(cells[peak])
+          add('mountain', getConstellationOf(cells[peak]), mountain, names.get(basins.get(peak)), {
+            peak: round(densities[peak] ** contrast), point: toPoint(cells[peak])
           });
         });
     });
@@ -510,9 +628,13 @@ export function findPlaces(systems, getConstellation) {
     places[index].name === name || isPartOf(places.findIndex(place => place.name === places[index].parent), name)
   );
   return {
-    mapRadius: MAP_RADIUS,
-    radius: GRID_RADIUS,
-    cellSize: CELL,
+    mapRadius: MAP_RADIUS * cellSize,
+    radius: GRID_RADIUS * cellSize,
+    cellSize: CELL * cellSize,
+    // Only if the landscape reaches beyond it.
+    ...(Math.hypot(known.x, known.y, known.z) + MAP_RADIUS > known.radius && {
+      known: { center: toPoint(known), radius: round(known.radius * cellSize) }
+    }),
     size,
     levels: { sea: SEA_LEVEL, average: AVERAGE, land: LAND_LEVEL },
     places: places.map(({ type, name, parent, details }) => {
@@ -525,8 +647,8 @@ export function findPlaces(systems, getConstellation) {
         parent,
         share: round(region.length / mappedCount, 4),
         systems: located.filter(({ cell }) => members.has(cell)).length,
-        density: round(region.reduce((sum, index) => sum + densities[index], 0) / region.length),
-        anchors: getAnchors(region, members, cells, neighbours),
+        density: round(region.reduce((sum, index) => sum + densities[index] ** contrast, 0) / region.length),
+        anchors: getAnchors(region, members, cells, neighbours).map(([x, y, z]) => toPoint({ x, y, z })),
         ...details
       };
     }),

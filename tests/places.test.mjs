@@ -135,7 +135,7 @@ test('an empty bubble is water and a cluster is land', () => {
     const [x, y, z] = ['x', 'y', 'z'].map(axis => cluster[axis] + (random() - 0.5) * 8);
     systems.push({ name: `Member ${index}`, x, y, z, distance: Math.hypot(x, y, z), space: 1 / getKnownDensity(0), magnitude: index ? 5 : 1 });
   }
-  const { places: found } = findPlaces(systems, ({ x }) => (x > 0 ? 'Leo' : 'Virgo'));
+  const { places: found } = findPlaces({ systems, cellSize: 1, known: { x: 0, y: 0, z: 0, radius: 95 } }, ({ x }) => (x > 0 ? 'Leo' : 'Virgo'));
   const isAt = (place, { x, y, z }) => place.anchors.some(([a, b, c]) => Math.hypot(a - x, b - y, c - z) < 5);
   assert(found.some(place => isWater(place) && place.systems === 0 && isAt(place, hole)), 'The bubble');
   const land = found.find(place => ['continent', 'island'].includes(place.type) && isAt(place, cluster));
@@ -355,7 +355,7 @@ test('the relief has the colors of an atlas', () => {
   const width = 80;
   const paint = shown => {
     const image = { width, data: new Uint8ClampedArray(width * width * 4) };
-    paintSlice(image, map, slice, { height: 0, origin: { x: 0, y: 0, z: 0 }, from: 0, to: 20, ...shown });
+    paintSlice(image, map, slice, { height: 0, from: 0, to: 20, ...shown });
     return image.data;
   };
   const [sea, land, both, water, ground, all] = [SEA, LAND, BOTH, ALL_WATER, ALL_LAND, ALL]

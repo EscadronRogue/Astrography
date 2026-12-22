@@ -59,7 +59,7 @@ export const GALACTIC_SOUTH_COLOR = '#4f7dff';
 
 /**
  * Beyond this distance from the Sun the catalogue is almost empty (71 stars from
- * 95 to 100 LY, where about 1,350 would be expected), so anything measured from star
+ * 95 to 100 LY, where about 1,300 would be expected), so anything measured from star
  * counts there would describe the catalogue, not space.
  */
 export const CATALOGUE_COMPLETE_LIMIT_LY = 95;

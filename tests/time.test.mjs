@@ -5,7 +5,7 @@ import { DEFAULT_FILTERS, findStar, loadCatalogue } from './support.mjs';
 import { projectStars } from '../src/app/starPreprocessor.js';
 import { applyFilters } from '../src/features/filters/pipeline/index.js';
 import { loadStellarClassData } from '../src/features/filters/logic/stellarClassData.js';
-import { getSystems } from '../src/features/places/findPlaces.js';
+import { getSurroundings } from '../src/features/places/findPlaces.js';
 import { getMoreRows } from '../src/render/interactions/starCard.js';
 import { setBase } from '../src/shared/celestialFrame.js';
 import { formatTime, getPlaceAt, getSpeed, hasPlace, setTime } from '../src/shared/starMotion.js';
@@ -96,8 +96,9 @@ test('nothing is made up for stars whose motion is unknown', () => {
 });
 
 test('other years are not emptier because some stars got lost', () => {
-  const getFilled = years => getSystems(stars, years).filter(({ distance }) => distance < 20).reduce((sum, { space }) => sum + space, 0);
+  const getSystems = years => getSurroundings(stars, { years, viewpoint: null, reach: 20 }).systems;
+  const getFilled = years => getSystems(years).filter(({ distance }) => distance < 20).reduce((sum, { space }) => sum + space, 0);
   [-50000, -10000, 30000].forEach(years => assertClose(getFilled(years), getFilled(0), 1e-6 * getFilled(0), `In ${years} years`));
-  const names = getSystems(stars, 30000).map(({ name }) => name);
-  assert(names.includes('Sirius') && names.length < getSystems(stars).length, 'Only systems that can be followed count');
+  const names = getSystems(30000).map(({ name }) => name);
+  assert(names.includes('Sirius') && names.length < getSystems(0).length, 'Only systems that can be followed count');
 });

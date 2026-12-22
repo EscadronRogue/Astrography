@@ -99,8 +99,7 @@ export function getSkyParts(view, columns, rows) {
     let middle = own.indexOf(Math.max(...own));
     let level = CENTER_SHARE * own[middle];
     if (place.point) {
-      const { x, y, z } = view.origin;
-      const { longitude, latitude } = cartesianToDirection(place.point[0] - x, place.point[1] - y, place.point[2] - z);
+      const { longitude, latitude } = cartesianToDirection(...place.point);
       const field = Math.min(rows - 1, Math.floor((0.5 - latitude / Math.PI) * rows)) * columns + Math.floor(longitude / 2 / Math.PI * columns) % columns;
       if (own[field] > 0.1 * own[middle]) [middle, level] = [field, Math.min(level, 0.9 * own[field])];
     }

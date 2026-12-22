@@ -3,6 +3,7 @@
  * switch if it is a layer, its controls, and rare ones under "More".
  */
 import { SETTINGS } from '../../features/filters/state/settings.js';
+import { fitRanges } from '../../shared/formUtils.js';
 import { createAmount, createCheck, createChoice, createElement, createSpan, createStarField, syncAmounts } from './controls.js';
 
 const BUILDERS = Object.freeze({
@@ -96,6 +97,7 @@ export function buildPanels(form, container) {
   bindParts(form);
 
   return () => {
+    fitRanges(form);
     syncAmounts(form);
     conditions.forEach(([element, id, isOff]) => { element.hidden = document.getElementById(id).checked === isOff; });
     form.querySelectorAll('[data-parts]').forEach(input => {

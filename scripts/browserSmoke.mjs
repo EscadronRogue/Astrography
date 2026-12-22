@@ -115,7 +115,7 @@ const TESTS = {
         const start = Date.now();
         await user.settle(() => user.setNumber('max-distance-number', 100));
         const duration = Date.now() - start;
-        assert(await user.getCount() > 9000, 'Stars are missing');
+        assert(await user.getCount() > 8500, 'Stars are missing');
         assert(duration < ALL_STARS_LIMIT_MS, `Took ${duration} ms`);
         await user.checkMaps();
         await user.screenshot('all-stars');
@@ -150,6 +150,25 @@ const TESTS = {
         await user.settle(() => user.setNumber('time-number', 0));
         assert(await list.innerText() === today, 'The seas of today are not back');
         assert(!/\d years/.test(await user.get('star-count').innerText()), 'Not back today');
+      },
+      async 'shows seas and continents at any distance'(user) {
+        await user.openPanel('panel-places');
+        await user.settle(() => user.page.getByRole('switch', { name: 'Seas and Continents' }).click());
+        const list = user.get('place-list');
+        const near = await list.innerText();
+        await user.openPanel('panel-distance');
+        await user.settle(() => user.setNumber('max-distance-number', 60));
+        assert(await list.innerText() !== near && await list.getByRole('button').count() > 20, 'The places are still the near ones');
+        await user.settle(() => user.get('cut-places').check());
+        await user.settle(() => user.setNumber('place-height-number', 40));
+        assert(await user.getValue('place-height-number') === '40', 'The cut does not reach high enough');
+        await user.checkMaps();
+        await user.screenshot('far-places');
+        await user.settle(() => user.setNumber('place-height-number', 0));
+        await user.settle(() => user.get('cut-places').uncheck());
+        await user.settle(() => user.setNumber('max-distance-number', 20));
+        assert(await list.innerText() === near, 'The near ones are not back');
+        await user.settle(() => user.page.getByRole('switch', { name: 'Seas and Continents' }).click());
       },
       async 'moves the sky map past its edge'(user) {
         const { page } = user;

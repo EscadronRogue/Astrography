@@ -162,7 +162,7 @@ export class MapView {
 
   /** Names of areas, see AreaText.setAreas(). */
   setAreas(areas, createCast) {
-    this.text.setAreas(areas.map(area => ({ ...area, frame: getFrameKey() })), createCast);
+    this.text.setAreas(areas.map(area => ({ ...area, frame: `${getFrameKey()}|${area.frame ?? ''}` })), createCast);
     this.requestRender();
   }
 

@@ -1,13 +1,13 @@
 /**
  * @file The landscape around the Sun: seas with few star systems, continents with many, shallow water and
- * coasts in between, and the parts of all of them. findPlaces.js finds them: those of today are in a file, and those of
- * other years are found when they are shown.
+ * coasts in between, and the parts of all of them. findPlaces.js finds them. Those up to 20 light-years from the Sun today
+ * are in a file, and those of other distances, years and viewpoints are found when they are shown.
  */
 import { fetchWithTimeout } from '../../data/fetchWithTimeout.js';
 import { fromEquatorFrame, getBase, toEquatorFrame } from '../../shared/celestialFrame.js';
-import { getTime } from '../../shared/starMotion.js';
 import { getBodyNumber } from '../../shared/volumeGrid.js';
-import { getConstellationDirections, getSystems } from './findPlaces.js';
+import { getStarId } from '../../shared/starUtils.js';
+import { getConstellationDirections, getSurroundings } from './findPlaces.js';
 
 const FILE = 'data/places.json';
 
@@ -40,26 +40,29 @@ export const ZONES = Object.freeze({
 export const ZONE_SETTINGS = Object.freeze({ showSeas: 'show-seas', showMargins: 'show-margins', showLand: 'show-land' });
 
 /**
- * The kinds of places. Oceans, continents and islands are bodies of their own, and so are the shelf and the coast
- * between them. All others are parts of a body: narrow ones, and cores deep inside.
+ * The kinds of places. Oceans, lakes, continents and islands are bodies of their own, and so are the shelf and the coast
+ * between them. A sea can be one as well. All others are parts of a body: narrow ones, and cores deep inside.
  */
 export const PLACE_TYPES = Object.freeze({
-  ocean: { zone: 'sea', isBody: true },
+  ocean: { zone: 'sea' },
   sea: { zone: 'sea' },
   gulf: { zone: 'sea' },
   strait: { zone: 'sea', isNarrow: true, color: '#6fd2ff' },
   deep: { zone: 'sea', isCore: true, color: '#25407f' },
-  lake: { zone: 'sea', isBody: true },
-  shelf: { zone: 'shelf', isBody: true },
+  lake: { zone: 'sea' },
+  shelf: { zone: 'shelf' },
   shallows: { zone: 'shelf' },
-  coast: { zone: 'coast', isBody: true },
+  coast: { zone: 'coast' },
   shore: { zone: 'coast' },
-  continent: { zone: 'land', isBody: true },
+  continent: { zone: 'land' },
   highlands: { zone: 'land' },
   isthmus: { zone: 'land', isNarrow: true, color: '#e8cf6a' },
   mountain: { zone: 'land', isCore: true, color: '#c08a58' },
-  island: { zone: 'land', isBody: true }
+  island: { zone: 'land' }
 });
+
+/** Whether a place is no part of another one. */
+export const isBody = ({ parent }) => !parent;
 
 /** Share of its tint in the color of a part. The rest is the color of the body it belongs to. */
 const TINT_SHARE = 0.42;
@@ -69,14 +72,22 @@ function mixColors(color, other, share) {
   return `#${from.map((channel, index) => Math.round(channel + (to[index] - channel) * share).toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** Landscapes that are kept, apart from that of today. */
+/** Landscapes that are kept, apart from that of the file. */
 const MAX_KEPT = 12;
 
+/** Light-years that the smallest landscape reaches. If less is shown, it is a part of it. */
+const MIN_REACH = 20;
+
+/** What tells a landscape apart from others: the year, the star in the middle, and how many light-years it reaches. */
+const getRequestKey = ({ years, viewpoint, reach }) => [years, viewpoint ? getStarId(viewpoint) : 'Sun', Math.max(MIN_REACH, reach)].join('|');
+const FILE_KEY = getRequestKey({ years: 0, viewpoint: null, reach: MIN_REACH });
+
 /**
- * The landscape of every year that was shown, as its map for every base plane that was used. That of the equator is the
- * one that was found, and all others are made from it.
+ * Every landscape that was shown, as its map for every base plane that was used. That of the equator is the one that was
+ * found, and all others are made from it. All lengths are light-years around the viewpoint.
  */
 const landscapes = new Map();
+let shown = FILE_KEY;
 
 /** Turns "count×number" pairs into the number of the place of every cell, 0 for open space. */
 export function decodeCells(text, size) {
@@ -92,14 +103,15 @@ export function decodeCells(text, size) {
 }
 
 /** Natural logarithms of the density of every cell compared with the average, or NaN outside of the map. */
-export function decodeDensities(text, { size, cellSize, radius }) {
+export function decodeDensities(text, { size }) {
+  const middle = (size - 1) / 2;
   const bytes = Uint8Array.from(atob(text), character => character.charCodeAt(0));
   const densities = new Float32Array(size ** 3).fill(NaN);
   let next = 0;
   for (let index = 0; index < densities.length; index += 1) {
-    const [x, y, z] = [Math.floor(index / size / size), Math.floor(index / size) % size, index % size]
-      .map(position => position * cellSize - radius);
-    if (Math.hypot(x, y, z) > radius) continue;
+    // In whole cells, so that it is exact.
+    const [x, y, z] = [Math.floor(index / size / size), Math.floor(index / size) % size, index % size].map(position => position - middle);
+    if (Math.hypot(x, y, z) > middle) continue;
     densities[index] = bytes[next] / 45 - 4;
     next += 1;
   }
@@ -111,7 +123,8 @@ export function decodeDensities(text, { size, cellSize, radius }) {
 const findZone = (density, levels) => Object.keys(ZONES).find(zone => ZONES[zone].to === null || density < Math.log(levels[ZONES[zone].to]));
 
 /** The cells of a map turned onto the base plane: their densities between those of the file, and the places they lie in. */
-function turnCells({ size, cellSize, radius, mapRadius, levels, numbers, densities, places }) {
+function turnCells(original) {
+  const { size, cellSize, radius, levels, numbers, densities, places } = original;
   const turned = { numbers: new Uint8Array(numbers.length), densities: new Float32Array(numbers.length).fill(NaN) };
   const zones = [null, ...places.map(({ type }) => PLACE_TYPES[type].zone)];
   const getIndex = (i, j, k) => (i < 0 || j < 0 || k < 0 || i >= size || j >= size || k >= size ? -1 : (i * size + j) * size + k);
@@ -132,7 +145,7 @@ function turnCells({ size, cellSize, radius, mapRadius, levels, numbers, densiti
     }
     if (!total) continue;
     turned.densities[index] = sum / total;
-    if (Math.hypot(x, y, z) > mapRadius) continue;
+    if (getEdgeDistance(original, place.x, place.y, place.z) < 0) continue;
     // The nearest place in the same zone, so that skins and places keep fitting together.
     const zone = findZone(sum / total, levels);
     const middle = at.map(Math.round);
@@ -168,6 +181,7 @@ function turnMap(original) {
   const map = {
     ...original,
     ...turnCells(original),
+    ...(original.known && { known: { ...original.known, center: turn(original.known.center) } }),
     places: original.places.map(place => ({
       ...place, ...(place.point && { point: turn(place.point) }), ...(place.anchors && { anchors: place.anchors.map(turn) })
     }))
@@ -177,7 +191,7 @@ function turnMap(original) {
 }
 
 /** Prepares what findPlaces() found. Every place comes after the one it is a part of. */
-function addLandscape(years, { cells, densities, places, ...data }) {
+function addLandscape(key, { cells, densities, places, ...data }) {
   const map = {
     ...data,
     numbers: decodeCells(cells, data.size),
@@ -188,9 +202,9 @@ function addLandscape(years, { cells, densities, places, ...data }) {
   map.places.forEach(place => {
     /** Number of the body it belongs to. */
     place.body = getPlacePath(place, map).at(-1).number;
-    const { zone, isBody, isCore, isNarrow, color } = PLACE_TYPES[place.type];
+    const { zone, isCore, isNarrow, color } = PLACE_TYPES[place.type];
     const { bodies, tints } = ZONES[zone];
-    if (isBody) place.color = bodies[counts[zone].bodies++ % bodies.length];
+    if (isBody(place)) place.color = bodies[counts[zone].bodies++ % bodies.length];
     else if (isCore) place.color = color;
     else {
       const tint = isNarrow ? color : tints[counts[zone].parts++ % tints.length];
@@ -198,20 +212,20 @@ function addLandscape(years, { cells, densities, places, ...data }) {
     }
   });
   measureHeights(map);
-  landscapes.set(years, new Map([['equator', map]]));
-  const kept = [...landscapes.keys()].filter(year => year !== 0);
+  landscapes.set(key, new Map([['equator', map]]));
+  const kept = [...landscapes.keys()].filter(other => other !== FILE_KEY && other !== shown);
   if (kept.length > MAX_KEPT) landscapes.delete(kept[0]);
   return map.places;
 }
 
-/** Loads the landscape of today. @returns {Promise<Object[]>} The places. */
+/** Loads the landscape around the Sun today. @returns {Promise<Object[]>} The places. */
 export async function loadPlaces() {
   const response = await fetchWithTimeout(FILE);
   if (!response.ok) throw new Error(`Failed to load ${FILE}: ${response.status}`);
-  return addLandscape(0, await response.json());
+  return addLandscape(FILE_KEY, await response.json());
 }
 
-const find = (stars, years) => new Promise((resolve, reject) => {
+const find = (stars, request) => new Promise((resolve, reject) => {
   const worker = new Worker(new URL('./placeWorker.js', import.meta.url), { type: 'module' });
   const finish = (settle, value) => {
     worker.terminate();
@@ -219,24 +233,30 @@ const find = (stars, years) => new Promise((resolve, reject) => {
   };
   worker.addEventListener('message', ({ data: { landscape, error } }) => (landscape ? finish(resolve, landscape) : finish(reject, new Error(error))));
   worker.addEventListener('error', ({ message }) => finish(reject, new Error(message || 'The worker did not start.')));
-  worker.postMessage({ systems: getSystems(stars, years), directions: getConstellationDirections(stars) });
+  worker.postMessage({ surroundings: getSurroundings(stars, request), directions: getConstellationDirections(stars) });
 });
 
-/** Whether the landscape of a year can be shown at once. */
-export const hasLandscape = years => landscapes.has(years);
+/** Whether a landscape { years, viewpoint, reach } can be shown at once. */
+export const hasLandscape = request => landscapes.has(getRequestKey(request));
 
-/** Finds the landscape of a year, which takes about a second. */
-export async function prepareLandscape(stars, years) {
-  if (hasLandscape(years)) return;
-  addLandscape(years, await find(stars, years));
+/** Finds a landscape, which takes about a second. */
+export async function prepareLandscape(stars, request) {
+  if (hasLandscape(request)) return;
+  const complete = { ...request, reach: Math.max(MIN_REACH, request.reach) };
+  addLandscape(getRequestKey(complete), await find(stars, complete));
+}
+
+/** Says which landscape the maps show. If it was not prepared, there is none. */
+export function showLandscape(request) {
+  shown = getRequestKey(request);
 }
 
 /** What tells the shown landscape apart from others. */
-export const getLandscapeKey = () => `${getBase()}|${getTime()}`;
+export const getLandscapeKey = () => `${getBase()}|${shown}`;
 
 /** The places and the VolumeGrid of the smallest ones at every point, or null while there is none. */
 export function getPlaceMap() {
-  const maps = landscapes.get(getTime());
+  const maps = landscapes.get(shown);
   const base = getBase();
   if (maps && !maps.has(base)) maps.set(base, turnMap(maps.get('equator')));
   return maps?.get(base) ?? null;
@@ -256,16 +276,24 @@ export function getPlaceNumbers(place, map = getPlaceMap()) {
 /** The smallest place a star lies in, or null. */
 export function getPlaceOfStar(star) {
   // In the map of the file, so that it does not depend on the base plane.
-  const map = landscapes.get(getTime())?.get('equator');
-  if (!map || !star.helioPosition) return null;
-  const { x, y, z } = toEquatorFrame(star.helioPosition);
+  const map = landscapes.get(shown)?.get('equator');
+  if (!map || !star.truePosition) return null;
+  const { x, y, z } = toEquatorFrame(star.truePosition);
   return getPlaceMap().places[getBodyNumber(map, x, y, z) - 1] ?? null;
 }
 
-/** Where a place is, seen from the Sun. */
+/** Where a place is, seen from the viewpoint. */
 export function getPlacePoint({ point, anchors }) {
   const [x, y, z] = point ?? anchors[0];
   return { x, y, z };
+}
+
+/** Light-years from a point to the edge of the map, or of what is known. Beyond it, they are below zero. */
+export function getEdgeDistance({ mapRadius, known }, x, y, z) {
+  const inside = mapRadius - Math.sqrt(x * x + y * y + z * z);
+  if (!known) return inside;
+  const [right, up, back] = known.center;
+  return Math.min(inside, known.radius - Math.sqrt((x - right) ** 2 + (y - up) ** 2 + (z - back) ** 2));
 }
 
 /** The zone of a place, one of ZONES. */

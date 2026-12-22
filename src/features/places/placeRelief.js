@@ -5,7 +5,7 @@
  * `relief` values are natural logarithms of the density compared with the average, as in the place map.
  */
 import { directionToCartesian } from '../../shared/celestialFrame.js';
-import { PLACE_TYPES, ZONES } from './placeData.js';
+import { PLACE_TYPES, ZONES, getEdgeDistance } from './placeData.js';
 
 /** Density → color, from sea to land. */
 const createColors = between => Object.freeze([
@@ -99,7 +99,7 @@ function getSplineWeights(share) {
 }
 
 /**
- * A horizontal cut through space at a height above the Sun, as { samples, size } with rows from back to front:
+ * A horizontal cut through space at a height above the viewpoint, as { samples, size } with rows from back to front:
  * the relief, or whatever else `getValue` returns for the index of a cell. Outside of the map it is NaN.
  */
 export function getSlice(map, height, getValue = index => map.densities[index]) {
@@ -116,7 +116,7 @@ export function getSlice(map, height, getValue = index => map.densities[index]) 
     const depth = locate(z);
     for (let column = 0; column < SLICE_SAMPLES; column += 1) {
       const x = (column / (SLICE_SAMPLES - 1) * 2 - 1) * mapRadius * 1.02;
-      if (Math.hypot(x, height, z) > mapRadius * 1.03) continue;
+      if (getEdgeDistance(map, x, height, z) < -0.03 * mapRadius) continue;
       const across = locate(x);
       let sum = 0;
       let total = 0;
@@ -159,14 +159,13 @@ const getLineShare = (value, level, slope, width) => Math.max(0, Math.min(1, wid
 /**
  * Paints a slice into `image` (as ImageData).
  *
- * @param {number} options.height - Of the slice above the Sun.
- * @param {Object} options.origin - The viewpoint, from which only distances between `from` and `to` are shown.
+ * @param {number} options.height - Of the slice above the viewpoint. Only distances between `from` and `to` are shown.
  * @param {boolean} options.showSeas
  * @param {boolean} options.showLand
  * @param {boolean} options.showMargins - Also shallow water next to the seas and coasts next to the land, up to the average.
  * @param {Object} [options.chosen] - Another slice at the same height with 1 in the selected place and 0 elsewhere.
  */
-export function paintSlice(image, map, slice, { height, origin, from, to, showSeas, showMargins, showLand, chosen = null }) {
+export function paintSlice(image, map, slice, { height, from, to, showSeas, showMargins, showLand, chosen = null }) {
   const { width, data } = image;
   const { mapRadius, levels } = map;
   const [sea, land] = [Math.log(levels.sea), Math.log(levels.land)];
@@ -196,8 +195,8 @@ export function paintSlice(image, map, slice, { height, origin, from, to, showSe
       if (Number.isNaN(value)) continue;
       const x = (column + 0.5) * pixel - mapRadius;
       const z = (row + 0.5) * pixel - mapRadius;
-      const distance = getLength(x - origin.x, z - origin.z, height - origin.y);
-      let edge = Math.min(mapRadius - getLength(x, z, height), to - distance, from ? distance - from : Infinity) / pixel;
+      const distance = getLength(x, z, height);
+      let edge = Math.min(getEdgeDistance(map, x, height, z), to - distance, from ? distance - from : Infinity) / pixel;
       if (edge < 0) continue;
       const slope = getSlope(field, index);
       const beyondCoast = Math.max(
@@ -227,11 +226,11 @@ export function paintSlice(image, map, slice, { height, origin, from, to, showSe
 const getSoftStep = height => Math.max(0, Math.min(1, 0.5 + height / SKY_SOFTNESS));
 
 /** All cells along a line of sight, nearest first: (number of the place, relief, weight). Far ones fill more of the sky. */
-function walk({ map, origin, from, to }, direction, visit) {
-  const { size, cellSize, radius, mapRadius, numbers, densities } = map;
+function walk({ map, from, to }, direction, visit) {
+  const { size, cellSize, radius, numbers, densities } = map;
   for (let distance = from + cellSize / 2; distance < to; distance += cellSize) {
-    const [x, y, z] = [origin.x + direction.x * distance, origin.y + direction.y * distance, origin.z + direction.z * distance];
-    if (x * x + y * y + z * z > mapRadius * mapRadius) continue;
+    const [x, y, z] = [direction.x * distance, direction.y * distance, direction.z * distance];
+    if (getEdgeDistance(map, x, y, z) < 0) continue;
     const index = (Math.round((x + radius) / cellSize) * size + Math.round((y + radius) / cellSize)) * size + Math.round((z + radius) / cellSize);
     visit(numbers[index], densities[index], distance * distance);
   }
@@ -243,11 +242,11 @@ function walk({ map, origin, from, to }, direction, visit) {
  * `height` with the mean relief of the stronger one that is shown, `chosen` with the share of the selected place,
  * and `chosenHeight` with its own mean relief.
  *
- * @param {Object} view - { map, origin, from, to, showSeas, showMargins, showLand } with the viewpoint and what is shown.
+ * @param {Object} view - { map, from, to, showSeas, showMargins, showLand } with what is shown.
  */
 export function getSkyRelief(view, chosen = null) {
-  const { map, origin, from, to, showSeas, showMargins, showLand } = view;
-  const { levels, size, cellSize, radius, mapRadius, numbers, densities } = map;
+  const { map, from, to, showSeas, showMargins, showLand } = view;
+  const { levels, size, cellSize, radius, numbers, densities } = map;
   const [sea, land] = [Math.log(levels.sea), Math.log(levels.land)];
   const count = SKY_COLUMNS * SKY_ROWS;
   const fields = { water: new Float32Array(count), land: new Float32Array(count), height: new Float32Array(count) };
@@ -261,10 +260,10 @@ export function getSkyRelief(view, chosen = null) {
     );
     let [all, below, water, waterHeight, ground, groundHeight, own, ownHeight] = [0, 0, 0, 0, 0, 0, 0, 0];
     for (let distance = from + cellSize / 2; distance < to; distance += cellSize) {
-      const x = origin.x + right * distance;
-      const y = origin.y + up * distance;
-      const z = origin.z + back * distance;
-      if (x * x + y * y + z * z > mapRadius * mapRadius) continue;
+      const x = right * distance;
+      const y = up * distance;
+      const z = back * distance;
+      if (getEdgeDistance(map, x, y, z) < 0) continue;
       const cell = (toCell(x) * size + toCell(y)) * size + toCell(z);
       // Far cells fill more of the space in this direction.
       const weight = distance * distance;

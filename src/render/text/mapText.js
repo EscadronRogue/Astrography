@@ -46,7 +46,8 @@ class MapText {
     this.group = new THREE.Group();
     this.areas = new AreaText(label => this.atlas.layoutText(label));
     this.areaMesh = new TextMesh(this.atlas, placement === 'flat' ? 'flatSurface' : 'surface', {
-      uniforms: this.uniforms, renderOrder: areaOrder, haloStrength: 0.3
+      // They are a background, so they do not stand out more when there are many stars.
+      uniforms: { ...this.uniforms, crowd: { value: 0 } }, renderOrder: areaOrder, haloStrength: 0.3
     });
     /** Runs when a picture on an emblem is ready to be drawn. */
     this.onPictureLoad = () => {};

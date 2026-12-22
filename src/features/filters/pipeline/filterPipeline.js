@@ -5,7 +5,7 @@ import { applyFilters } from './index.js';
 import { drawMaps } from './drawMaps.js';
 import { readFilterState } from '../state/filterStateReader.js';
 import { getFilterForm } from '../filterControls.js';
-import { hasLandscape, prepareLandscape } from '../../places/placeData.js';
+import { hasLandscape, prepareLandscape, showLandscape } from '../../places/placeData.js';
 import { loadCloudMap } from '../../clouds/cloudStars.js';
 import { notifyError } from '../../../shared/userNotifications.js';
 import { logError } from '../../../shared/logger.js';
@@ -25,9 +25,10 @@ export async function buildAndApplyFilters(ctx) {
   const run = latestRun;
 
   const filters = { ...readFilterState(getFilterForm(ctx)), selectedPlace: state.selectedPlace };
-  if (filters.showPlaces && !hasLandscape(filters.time)) {
+  const landscape = { years: filters.time, viewpoint: state.viewpointStar, reach: filters.maxDistance };
+  if (filters.showPlaces && !hasLandscape(landscape)) {
     ctx.showWaiting?.(true);
-    await prepareLandscape(state.cachedStars, filters.time).catch(error => {
+    await prepareLandscape(state.cachedStars, landscape).catch(error => {
       logError('The seas and continents could not be found:', error);
       notifyError('The seas and continents could not be found', error);
     });
@@ -35,6 +36,7 @@ export async function buildAndApplyFilters(ctx) {
   }
   if (run !== latestRun) return false;
   ctx.changeFrame(filters);
+  showLandscape(landscape);
   const cloudMap = filters.selectedDustClouds.length ? await loadCloudMap(state.cachedStars, reportCloudError) : null;
   if (run !== latestRun) return false;
 

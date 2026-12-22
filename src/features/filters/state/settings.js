@@ -147,7 +147,7 @@ export const SETTINGS = Object.freeze([
           check('show-margins', 'Shallows and coasts', false, { term: 'coasts' }),
           check('show-place-names', 'Names', true),
           check('cut-places', 'Cut open in 3D'),
-          amount('place-height', 'Cut height', 0, [-18, 18, 1], 'LY', { when: 'cut-places' }),
+          amount('place-height', 'Cut height', 0, [-18, 18, 1], 'LY', { when: 'cut-places', reach: 0.9 }),
           opacity('place-opacity', 85),
           slot('place-list')
         ]
