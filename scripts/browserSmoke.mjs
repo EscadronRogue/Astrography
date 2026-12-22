@@ -61,7 +61,13 @@ function startServer() {
 /** Everything a test needs to use the page like a person. */
 function createUser(page, label) {
   const get = id => page.locator(`#${id}`);
-  const isReady = () => page.waitForFunction(() => document.getElementById('progress-bar-container').classList.contains('hidden'));
+  const isReady = async () => {
+    const progress = get('progress-bar-container');
+    await page.waitForFunction(() => /\b(hidden|is-error)\b/.test(document.getElementById('progress-bar-container').className))
+      .catch(async () => { throw new Error(`The page does not get ready: ${await progress.textContent()}`); });
+    const isBroken = await progress.evaluate(element => element.classList.contains('is-error'));
+    assert(!isBroken, `The page did not start: ${(await progress.textContent()).trim()}`);
+  };
   const user = {
     page,
     get,
@@ -229,15 +235,14 @@ async function runTarget(browser, browserName, target, url) {
 
   const label = `${browserName}-${target}`;
   const user = createUser(page, label);
-  await user.open(url);
-  for (const [name, step] of Object.entries(steps)) {
+  for (const [name, step] of Object.entries({ 'starts': () => user.open(url), ...steps })) {
     const start = Date.now();
     try {
       await step(user);
       assert(!errors.length, `Errors on the page:\n${errors.join('\n')}`);
     } catch (error) {
       await user.screenshot('failure').catch(() => {});
-      throw new Error(`${label}, "${name}": ${error.message}`, { cause: error });
+      throw new Error([`${label}, "${name}": ${error.message}`, ...errors].join('\n'), { cause: error });
     }
     console.log(`${label}: ${name} (${((Date.now() - start) / 1000).toFixed(1)} s)`);
   }
