@@ -49,6 +49,7 @@ export class MapView {
     this.overlayCanvas.insertAdjacentElement('afterend', this.placeTitle);
     /** Finds the sea or continent at a point, see createPlaceFinder(). */
     this.placeFinder = null;
+    this.territoryFinder = null;
 
     this.starLayer = new StarLayer({ lift: projection.isSky ? STAR_LIFT : 0 });
     this.text = projection.createText(this.starLayer.uniforms);
@@ -245,6 +246,11 @@ export class MapView {
   }
 
   /** Name of the sea or continent at a point of the page, or null. */
+  /** The star around which a point of the page lies, if the space around stars is shown, or null. */
+  pickTerritory(clientX, clientY) {
+    return this.territoryFinder?.(this.view, clientX, clientY) ?? null;
+  }
+
   pickPlace(clientX, clientY) {
     return this.placeFinder?.(this.view, clientX, clientY) ?? null;
   }

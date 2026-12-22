@@ -3,6 +3,8 @@
  */
 import { cancelScheduledAnimationFrame, scheduleAnimationFrame } from '../../shared/renderScheduler.js';
 import { getPlaceTitle } from '../../features/places/placeLayer.js';
+import { describeTerritory } from '../../features/territories/territoryLayer.js';
+import { getStarSystemName } from '../../shared/starUtils.js';
 import { hideTooltip, showTooltip } from './tooltips.js';
 
 /** How far from a star, in pixels, the pointer still counts as on it. */
@@ -25,6 +27,7 @@ export function selectStar(ctx, star, point = null) {
   if (star && point) showTooltip(star, point.x, point.y, { isPinned: true });
   else hideTooltip();
   ctx.requestRender();
+  ctx.updateTerritories?.();
 }
 
 /** Where a star is on a map, as a point of the page. */
@@ -47,8 +50,9 @@ export function initStarInteractions(ctx, map) {
     map.setHoveredStar(star);
     if (!star) {
       const place = map.pickPlace(event.clientX, event.clientY);
-      map.canvas.style.cursor = place ? 'pointer' : '';
-      map.showPlaceTitle(getPlaceTitle(place ?? ctx.state.selectedPlace));
+      const owner = place ? null : map.pickTerritory(event.clientX, event.clientY);
+      map.canvas.style.cursor = place || owner ? 'pointer' : '';
+      map.showPlaceTitle(owner ? `${getStarSystemName(owner)}: ${describeTerritory(owner)}` : getPlaceTitle(place ?? ctx.state.selectedPlace));
     }
     // The details of a selected star stay open; the ring still shows what is under the cursor.
     if (ctx.state.selectedStarData) return;
@@ -79,9 +83,12 @@ export function initStarInteractions(ctx, map) {
     if (movement > getForPointer(MAX_CLICK_MOVEMENT, event.pointerType)) return;
     if (event.pointerType !== 'mouse' && performance.now() - start.time > MAX_TAP_MS) return;
     const star = map.pickStar(event.clientX, event.clientY, getForPointer(TOLERANCE, event.pointerType));
-    selectStar(ctx, star, { x: event.clientX, y: event.clientY });
-    // A click on a sea or continent lights it up, another one there or anywhere else ends that.
     const place = star ? null : map.pickPlace(event.clientX, event.clientY);
+    // The space around a star belongs to it. Another click there ends its selection.
+    const owner = star || place ? null : map.pickTerritory(event.clientX, event.clientY);
+    const isKnown = owner && ctx.state.selectedStarData && getStarSystemName(owner) === getStarSystemName(ctx.state.selectedStarData);
+    selectStar(ctx, star ?? (isKnown ? null : owner), { x: event.clientX, y: event.clientY });
+    // A click on a sea or continent lights it up, another one there or anywhere else ends that.
     const { selectedPlace } = ctx.state;
     if (place !== selectedPlace && !star) ctx.selectPlace(place, map);
     else if (place) ctx.selectPlace(null);

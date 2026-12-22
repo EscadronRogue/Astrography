@@ -235,6 +235,29 @@
           </div>
         </details>
 
+        <details class="panel" id="panel-territories" data-active-when="show-territories">
+          <summary>Space around each star</summary>
+          <div class="filter-content">
+            <label class="filter-item"><input type="checkbox" id="show-territories" name="show-territories" /><span>Show what is closest to each star</span></label>
+            <fieldset class="dependent" data-needs="show-territories">
+            <div class="filter-item range-item">
+              <label for="territory-distance-slider">Stars up to</label>
+              <span class="range-value"><input type="number" id="territory-distance-number" min="3" max="30" step="1" value="15" aria-label="Stars up to" /><span class="unit">LY</span></span>
+              <input type="range" id="territory-distance-slider" name="territory-distance" min="3" max="30" step="1" value="15" />
+            </div>
+            <label class="filter-item"><input type="checkbox" id="territory-by-size" name="territory-by-size" checked /><span>Color by how much space it is</span></label>
+            <div class="filter-item range-item">
+              <label for="territory-opacity-slider">Opacity</label>
+              <span class="range-value"><input type="number" id="territory-opacity-number" min="0" max="100" step="1" value="60" aria-label="Opacity" /><span class="unit">%</span></span>
+              <input type="range" id="territory-opacity-slider" name="territory-opacity" min="0" max="100" step="1" value="60" />
+            </div>
+            </fieldset>
+            <p class="hint">Every point belongs to the star system it is closest to (Voronoi cells). Lonely stars have much space around them, crowded ones little. Make the distance shorter to peel off the outer cells and see those inside. A click on a cell selects its star.</p>
+            <p class="hint">Together with seas and continents, only the borders are drawn, on the land and the water.</p>
+            <p class="hint">All stars of the catalogue count, also those outside the shown range or hidden.</p>
+          </div>
+        </details>
+
         <details class="panel" id="panel-places" data-active-when="enable-places">
           <summary>Seas and continents</summary>
           <div class="filter-content">

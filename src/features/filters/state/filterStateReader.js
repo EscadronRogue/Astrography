@@ -74,6 +74,11 @@ export function readFilterState(form) {
     placeHeight: number('place-height', 0),
     placeOpacity: percent('place-opacity', 85),
 
+    showTerritories: isOn('show-territories'),
+    territoryDistance: number('territory-distance', 15),
+    territoryBySize: isOn('territory-by-size'),
+    territoryOpacity: percent('territory-opacity', 60),
+
     selectedDustClouds: data.getAll('dust-clouds'),
     showCloudNames: isOn('show-cloud-names'),
     showSightLines: isOn('show-sight-lines'),

@@ -170,9 +170,11 @@ ${SHADER_START}
     float light = 0.5 + 0.5 * dot(seen, normalize(vec3(-0.45, 0.75, 0.55)));
     vec3 color = vTint * (0.38 + 0.74 * light * light);
     float step = fwidth(vHeight);
+    #ifdef HAS_LINES
     float line = 1.0 - smoothstep(0.4, 1.4, abs(fract(vHeight / LINE_GAP + 0.5) - 0.5) * LINE_GAP / step);
     color *= 1.0 - 0.34 * line * (1.0 - smoothstep(0.15, 0.5, step / LINE_GAP));
     color = mix(color, vec3(1.0), 0.45 * (1.0 - smoothstep(0.5, 1.6, abs(vHeight) / step)));
+    #endif
     float edge = 1.0 - facing;
     color += vTint * 0.35 * edge * edge * edge;
     gl_FragColor = vec4(color, opacity * strength);
@@ -191,7 +193,7 @@ function createGeometry({ positions, normals, indices }, { color, tints, grid: {
   return geometry;
 }
 
-function createMesh(geometry, fragmentShader, { origin, strength = 1, cut = Infinity, renderOrder = 0 }, options = {}) {
+function createMesh(geometry, fragmentShader, { origin, strength = 1, cut = Infinity, hasLines = true, renderOrder = 0 }, options = {}) {
   const mesh = trackScreenUniforms(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     uniforms: {
       ...createScreenUniforms(),
@@ -203,6 +205,7 @@ function createMesh(geometry, fragmentShader, { origin, strength = 1, cut = Infi
     },
     vertexShader: VERTEX_SHADER,
     fragmentShader,
+    defines: hasLines ? { HAS_LINES: '' } : {},
     extensions: { derivatives: true },
     transparent: true,
     depthWrite: false,
@@ -227,7 +230,8 @@ export function createGasMesh(surface, options) {
 
 /**
  * The same for a solid body. Only its nearest side is drawn, however many folds it has. With a `strength`
- * below 1, what lies inside or behind it shines through. Nothing above the height `cut` is shown.
+ * below 1, what lies inside or behind it shines through. Nothing above the height `cut` is shown. Without `hasLines`
+ * there are no lines around it.
  */
 export function createSolidMesh(surface, options) {
   const geometry = createGeometry(surface, options);

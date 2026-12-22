@@ -191,12 +191,12 @@ function describeSkin(surface, bodies) {
     parts.length > 1 ? liftLines(getSkinBorders({ points: skin.points, indices }, weights, parts.length, areApart), skin) : []
   );
   const isSameBody = (part, other) => parts[part].body === parts[other].body;
-  return { tints, skin, borders: find(isSameBody), coasts: find((part, other) => !isSameBody(part, other)) };
+  return { tints, skin, indices, borders: find(isSameBody), coasts: find((part, other) => !isSameBody(part, other)) };
 }
 
 /**
  * The skin of a place alone, or with `filters` that of a body together with all others that are shown with it.
- * @returns {{ tints: Float32Array, skin: Skin, borders: number[][][], coasts: number[][][] }}
+ * @returns {{ tints: Float32Array, skin: Skin, indices: number[], borders: number[][][], coasts: number[][][] }}
  */
 export function getBodySkin(place, filters = null) {
   const bodies = filters ? getSkinBodies(place, filters) : [place];
@@ -242,13 +242,21 @@ export function createPointFilter(filters) {
   };
 }
 
-/** The borders between parts of the same body, on its skin and where it is cut open. */
-export function buildPlaceBorders(filters, selected) {
-  // Lines lie a little above the skin, also where that ends at the edge of what is shown.
-  const accepts = createPointFilter({ ...filters, maxDistance: filters.maxDistance + 2 * LINE_LIFT });
-  const shown = selected
+/** The same for lines, which lie a little above the skin, also where that ends at the edge of what is shown. */
+export const createLineFilter = filters => createPointFilter({ ...filters, maxDistance: filters.maxDistance + 2 * LINE_LIFT });
+
+/** The skins on which there are lines: those of all shown bodies, or only of the selected one. */
+export function getDrawnSkins(filters) {
+  const selected = getSelectedPlace(filters);
+  return selected
     ? [selected].filter(({ type }) => PLACE_TYPES[type].isBody).map(place => getBodySkin(place))
     : getShownSkins(filters).map(place => getBodySkin(place, filters));
+}
+
+/** The borders between parts of the same body, on its skin and where it is cut open. */
+export function buildPlaceBorders(filters) {
+  const accepts = createLineFilter(filters);
+  const shown = getDrawnSkins(filters);
   const group = new THREE.Group();
   const add = (lines, isIn, isDashed = true) => {
     const layer = buildBorders(lines, isIn, { isDashed, renderOrder: BORDER_ORDER });
@@ -268,6 +276,16 @@ export function buildPlaceBorders(filters, selected) {
 }
 
 const belongTogether = (number, other) => getPlaceMap().places[number - 1].body === getPlaceMap().places[other - 1].body;
+
+/** Creates a function that tells whether a shown place lies at a point of the face of the cut. */
+export function createFaceFilter(filters) {
+  const map = getPlaceMap();
+  const accepts = createPointFilter({ ...filters, cutPlaces: false });
+  return ([x, , z]) => {
+    const point = [x, filters.placeHeight, z];
+    return accepts(point) && isShown(map.places[getBodyNumber(map, ...point) - 1], filters);
+  };
+}
 
 /** The places on the face of the cut, as a picture with one field for each light-year. */
 export function lookAtCut(filters) {

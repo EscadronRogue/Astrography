@@ -208,6 +208,25 @@ const TESTS = {
         await user.openPanel('panel-places');
         await user.settle(() => user.get('cut-places').uncheck());
       },
+      async 'shows the space around stars and selects one'(user) {
+        await user.openPanel('panel-territories');
+        const map = user.get('map3D');
+        await map.scrollIntoViewIfNeeded();
+        const before = await map.screenshot();
+        await user.openPanel('panel-territories');
+        await user.settle(() => user.get('show-territories').check());
+        await map.scrollIntoViewIfNeeded();
+        assert(!before.equals(await map.screenshot()), 'No cells on the 3D map');
+        await user.checkMaps();
+        await user.screenshot('territories');
+        await user.get('star-search-input').fill('procyon');
+        await user.settle(() => user.page.keyboard.press('Enter'));
+        await user.get('tooltip').waitFor();
+        assert(/Space around it\s+\d+ cubic LY/.test(await user.get('tooltip').innerText()), 'The details do not say how much space it has');
+        await user.page.keyboard.press('Escape');
+        await user.openPanel('panel-territories');
+        await user.settle(() => user.get('show-territories').uncheck());
+      },
       async 'finds a star and looks at the sky from there'(user) {
         await user.get('star-search-input').fill('gliese581');
         await user.page.keyboard.press('Enter');

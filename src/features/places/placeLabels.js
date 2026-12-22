@@ -2,7 +2,7 @@
  * @file The names of the seas and continents. They run across what one sees of each place, see areaText.js. This
  * file says how they look, and which place lies under a point of the screen.
  */
-import * as THREE from '../../vendor/three.js';
+import { createRays, createSkyRays } from '../../render/engine/rays.js';
 import { AREA_STYLES } from '../../render/mapStyle.js';
 import { getCellIndex } from '../../shared/volumeGrid.js';
 import { PLACE_TYPES, getPlaceMap, getPlaceNumbers } from './placeData.js';
@@ -75,28 +75,6 @@ export function getPlaceAreas(filters) {
       alpha: chosen && !chosen.has(place.number) ? BACKGROUND_TEXT : 1
     };
   });
-}
-
-const _matrix = new THREE.Matrix4();
-
-/**
- * Creates a function that writes the ray through a point of the screen into `ray` as { x, y, z } where it starts
- * and { right, up, back } as its direction. It does so for any kind of camera.
- */
-function createRays(camera, width, height, ray) {
-  camera.updateMatrixWorld();
-  const e = Float64Array.from(_matrix.multiplyMatrices(camera.matrixWorld, _matrix.copy(camera.projectionMatrix).invert()).elements);
-  const unproject = (x, y, z) => {
-    const w = e[3] * x + e[7] * y + e[11] * z + e[15];
-    return [(e[0] * x + e[4] * y + e[8] * z + e[12]) / w, (e[1] * x + e[5] * y + e[9] * z + e[13]) / w, (e[2] * x + e[6] * y + e[10] * z + e[14]) / w];
-  };
-  return (left, top) => {
-    const [x, y] = [left / width * 2 - 1, 1 - top / height * 2];
-    const [near, far] = [unproject(x, y, -1), unproject(x, y, 1)];
-    const [right, up, back] = [far[0] - near[0], far[1] - near[1], far[2] - near[2]];
-    const length = Math.sqrt(right * right + up * up + back * back);
-    Object.assign(ray, { x: near[0], y: near[1], z: near[2], right: right / length, up: up / length, back: back / length });
-  };
 }
 
 /** Looks at the 3D map. With an area only that place is seen, through everything in front of it. */
@@ -176,29 +154,12 @@ function createSpaceCast(filters, camera, width, height, area) {
 /** Looks at a sky map. With an area only that place is seen, wherever it is lit up. */
 function createSkyCast(projection, filters, camera, width, height, area) {
   const { seen, grid } = area ? lookAtSelected(filters) : lookAround(filters);
-  const ray = {};
-  const setRay = createRays(camera, width, height, ray);
-  const radius = Math.hypot(...Object.values(projection.toScene(projection.getSkyPoint(0, 0))).slice(0, 3));
-  const isFlat = projection.name === 'flat';
+  const look = createSkyRays(projection, camera, width, height);
   return (left, top, out, isExact) => {
-    setRay(left, top);
     Object.assign(out, { number: 0, layer: 0, distance: 0 });
-    let point = { x: ray.x, y: ray.y, z: 0 };
-    let normal = [0, 0, 1];
-    if (isFlat) {
-      // The map repeats itself sideways. One round is enough, or names would lie on top of each other.
-      const { width: total, height: tall } = projection.size;
-      if (Math.abs(ray.x - camera.position.x) > total / 2 || Math.abs(ray.y) > tall / 2) return;
-    } else {
-      const along = -(ray.x * ray.right + ray.y * ray.up + ray.z * ray.back);
-      const reach = radius ** 2 - (ray.x ** 2 + ray.y ** 2 + ray.z ** 2 - along ** 2);
-      if (reach <= 0) return;
-      const distance = along - Math.sqrt(reach);
-      point = { x: ray.x + ray.right * distance, y: ray.y + ray.up * distance, z: ray.z + ray.back * distance };
-      normal = [point.x / radius, point.y / radius, point.z / radius];
-      if (-(normal[0] * ray.right + normal[1] * ray.up + normal[2] * ray.back) < MIN_FACING) return;
-    }
-    const { ra, dec } = projection.toDirection(point);
+    const hit = look(left, top);
+    if (!hit || hit.steepness < MIN_FACING) return;
+    const { ra, dec, point, normal } = hit;
     const column = Math.floor(ra / (2 * Math.PI) * grid.columns) % grid.columns;
     const row = Math.max(0, Math.min(grid.rows - 1, Math.floor((0.5 - dec / Math.PI) * grid.rows)));
     out.number = seen[row * grid.columns + column];

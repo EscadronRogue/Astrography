@@ -15,6 +15,7 @@ import { loadStarData } from '../data/loaders/loadStarData.js';
 import { loadConstellationData } from '../features/constellations/constellationDataService.js';
 import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipeline.js';
 import { ZONE_SETTINGS, getPlacePoint, getZone, loadPlaces } from '../features/places/placeData.js';
+import { setTerritoryStars } from '../features/territories/territoryLayer.js';
 import { formatDistance } from '../features/filters/logic/starVisibility.js';
 import { initStarInteractions, selectStar, setupSelectionControls } from '../render/interactions/starInteractions.js';
 import { setTooltipActions } from '../render/interactions/tooltips.js';
@@ -104,6 +105,11 @@ function createContext(form, maps, sidebar, requestRender) {
       ctx.markPlace?.(state.selectedPlace);
       // Details of a star that is no longer on the maps would point at nothing.
       if (state.selectedStarData && !result.stars.includes(state.selectedStarData)) selectStar(ctx, null);
+    },
+
+    /** A selected star shows all of the space around it, if that is shown at all. */
+    updateTerritories() {
+      if (document.getElementById('show-territories').checked) ctx.applyFilters();
     },
 
     /** Moves the origin of all maps to a star, or back to the Sun with null. */
@@ -197,6 +203,7 @@ export async function bootstrapApp() {
     }
     state.cachedStars = stars;
     projectStars(stars);
+    setTerritoryStars(stars);
 
     setProgress(0.8, 'Drawing the maps…');
     await yieldToUI();

@@ -7,6 +7,7 @@ import { getAppearanceClass } from '../../shared/stellarClassUtils.js';
 import { STELLAR_CLASS_NAMES } from '../../shared/constants.js';
 import { LIGHT_YEARS_PER_PARSEC } from '../../shared/celestialFrame.js';
 import { getPlaceOfStar, getPlacePath } from '../../features/places/placeData.js';
+import { describeTerritory } from '../../features/territories/territoryLayer.js';
 import { getApparentMagnitudeFromViewpoint, getViewpointStarId, isDefaultViewpoint } from '../../shared/viewpoint.js';
 
 const CURSOR_OFFSET = 16;
@@ -84,6 +85,8 @@ export function getDetailRows(star) {
   rows.push(['Radius', radius && star.radiusEstimated ? `≈ ${radius}` : radius]);
   const path = getPlacePath(getPlaceOfStar(star));
   if (path.length) rows.push(['Place', path.map(({ name }) => name).join(', ')]);
+  const territory = describeTerritory(star);
+  if (territory) rows.push(['Space around it', territory]);
   if (!isSolStar(star)) {
     rows.push(['Constellation', star.constellation || null]);
     rows.push(['Right ascension', formatRightAscension(star.RA_in_radian)]);
