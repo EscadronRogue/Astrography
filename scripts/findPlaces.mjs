@@ -8,6 +8,8 @@
  * emptiest points of an ocean, highlands around the most crowded points of a continent, straits and
  * isthmuses where a body is narrow, and at the extremes deeps and mountains.
  */
+import { getGenitive } from './latin.mjs';
+
 const CELL = 1;
 /** Light-years around the Sun that are mapped, and that count as surroundings. */
 export const MAP_RADIUS = 20;
@@ -244,9 +246,24 @@ function encodeDensities(densities) {
   return Buffer.from(bytes).toString('base64');
 }
 
-const capitalize = text => text[0].toUpperCase() + text.slice(1);
-/** "Boötes" for the Boötes Ocean. */
-const getNamesakeOf = ({ name }) => name.slice(0, name.lastIndexOf(' '));
+/** What the places are called in Latin, before the name of a constellation or star: "Mare Persei". */
+const KINDS = Object.freeze({
+  ocean: 'Oceanus',
+  sea: 'Mare',
+  gulf: 'Sinus',
+  strait: 'Fretum',
+  deep: 'Abyssus',
+  lake: 'Lacus',
+  coast: 'Ora',
+  beach: 'Litus',
+  plains: 'Planitia',
+  plain: 'Campus',
+  continent: 'Terra',
+  highlands: 'Montes',
+  isthmus: 'Isthmus',
+  mountain: 'Mons',
+  island: 'Insula'
+});
 
 /**
  * @param {Object[]} systems - { name, x, y, z, distance, magnitude } of the brightest star of every system, seen from the Sun.
@@ -288,8 +305,9 @@ export function findPlaces(systems, getConstellation) {
 
   const places = [];
   /** Where places overlap, the cells belong to the one that comes later: straits, deeps and mountains to themselves. */
-  const add = (type, name, region, parent, details = {}) => {
-    places.push({ type, name, region, parent, details });
+  const add = (type, namesake, region, parent, details = {}) => {
+    const name = `${KINDS[type]} ${getGenitive(namesake)}`;
+    places.push({ type, name, namesake, region, parent, details });
     return name;
   };
 
@@ -320,7 +338,7 @@ export function findPlaces(systems, getConstellation) {
       const type = isWater
         ? (share >= SHARES.ocean ? 'ocean' : share >= SHARES.sea || isTouchingEdge ? 'sea' : 'lake')
         : (share >= SHARES.continent ? 'continent' : 'island');
-      const body = add(type, `${namesake} ${capitalize(type)}`, region, null);
+      const body = add(type, namesake, region, null);
 
       // The lowest ways between two parts, and how wide they are.
       const passes = [];
@@ -346,9 +364,7 @@ export function findPlaces(systems, getConstellation) {
         const own = parts.get(bottom);
         const isOpen = passes.some(({ first, second, width }) => width > NARROW && first === main && second === bottom);
         const kind = isWater ? (isOpen ? 'gulf' : 'sea') : 'highlands';
-        const name = `${isWater ? getDirectionName(own) : getNamesake(new Set(own))} ${capitalize(kind)}`;
-        names.set(bottom, name);
-        add(kind, name, own, body);
+        names.set(bottom, add(kind, isWater ? getDirectionName(own) : getNamesake(new Set(own)), own, body));
       });
 
       // Every part has one main way to the others: the widest that leads to a part not reached yet.
@@ -363,7 +379,7 @@ export function findPlaces(systems, getConstellation) {
         const reach = width + 1.5;
         const passage = flood(cell, index => members.has(index) && getDistance(cells[index], cells[cell]) <= reach, touching);
         const kind = isWater ? 'strait' : 'isthmus';
-        add(kind, `${getLandmarkName(cells[cell])} ${capitalize(kind)}`, passage, body, {
+        add(kind, getLandmarkName(cells[cell]), passage, body, {
           between: [names.get(first), names.get(second)], width: round(2 * width, 1)
         });
       });
@@ -373,7 +389,7 @@ export function findPlaces(systems, getConstellation) {
         const deep = flood(deepest, index => members.has(index) && densities[index] < DEEP_LEVEL, touching);
         if (deep.length / mappedCount < MIN_DEEP_SHARE) return;
         const lonely = getLoneliestPoint(systems);
-        add('deep', `${getConstellation(lonely)} Deep`, deep, names.get(basins.get(deepest)), { gap: round(lonely.isolation, 1), point: toPoint(lonely) });
+        add('deep', getConstellation(lonely), deep, names.get(basins.get(deepest)), { gap: round(lonely.isolation, 1), point: toPoint(lonely) });
         return;
       }
       const peaks = getBasins(region, depths, touching, MIN_PROMINENCE);
@@ -389,7 +405,7 @@ export function findPlaces(systems, getConstellation) {
           const level = foot ** (1 - FOOT) * densities[peak] ** FOOT;
           const mountain = flood(peak, index => peaks.get(index) === peak && densities[index] >= level, touching);
           if (mountain.length / mappedCount < MIN_MOUNTAIN_SHARE) return;
-          add('mountain', `Mount ${getConstellation(cells[peak])}`, mountain, names.get(basins.get(peak)), {
+          add('mountain', getConstellation(cells[peak]), mountain, names.get(basins.get(peak)), {
             peak: round(densities[peak]), point: toPoint(cells[peak])
           });
         });
@@ -412,7 +428,7 @@ export function findPlaces(systems, getConstellation) {
     const isOpen = new Set(region);
     const namesakes = new Map();
     const bodies = places.filter(({ type }) => neighbors.includes(type));
-    bodies.forEach(place => place.region.forEach(index => namesakes.set(index, getNamesakeOf(place))));
+    bodies.forEach(place => place.region.forEach(index => namesakes.set(index, place.namesake)));
     const queue = [...namesakes.keys()].sort((left, right) => left - right);
     for (let position = 0; position < queue.length; position += 1) {
       touching[queue[position]].forEach(index => {
@@ -424,12 +440,12 @@ export function findPlaces(systems, getConstellation) {
     const members = region.filter(index => namesakes.has(index));
     if (!members.length) return;
     // Named like the largest body, around which most of it lies.
-    const main = getNamesakeOf(bodies[0]);
-    const body = add(bodyType, `${main} ${capitalize(bodyType)}`, members, null);
+    const main = bodies[0].namesake;
+    const body = add(bodyType, main, members, null);
     [...Map.groupBy(members, index => namesakes.get(index))]
       .filter(([name, own]) => name !== main && own.length / mappedCount >= MIN_PLAIN_SHARE)
       .sort(([, left], [, right]) => right.length - left.length)
-      .forEach(([name, own]) => add(partType, `${name} ${capitalize(partType)}`, own, body));
+      .forEach(([name, own]) => add(partType, name, own, body));
   });
 
   const owners = new Map();

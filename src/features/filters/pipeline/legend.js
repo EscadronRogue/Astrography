@@ -40,7 +40,8 @@ export function getLegend(filters, { stars, clouds = [], planes = [] }) {
       { color: toCss(EMPTY_COLOR), label: 'Empty space' }
     ] : []),
     ...(filters.enableIsolationFilter ? [{ color: toCss(ISOLATION_COLOR), label: 'Isolated space' }] : []),
-    ...clouds.map(({ name, color }) => ({ color, label: `${name} cloud` })),
+    // As they are called on the maps.
+    ...clouds.map(({ latin, color }) => ({ color, label: latin })),
     ...planes.map(plane => ({ color: PLANES[plane].color, label: PLANES[plane].label }))
   ];
 }

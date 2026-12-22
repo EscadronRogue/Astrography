@@ -20,7 +20,7 @@ export const paintClouds = (skyOverlay, grid, clouds, filters) => (
 
 /** Names of the clouds that are in the shown range. */
 export function getCloudLabels(projection, clouds, filters) {
-  return clouds.flatMap(({ name, color, anchors }) => {
+  return clouds.flatMap(({ name, latin, color, anchors }) => {
     const places = toMapPoints(projection, anchors, filters);
     if (!places.length) return [];
     return [{
@@ -29,7 +29,7 @@ export function getCloudLabels(projection, clouds, filters) {
       places,
       centered: true,
       key: `cloud ${name}`,
-      text: `${name} cloud`,
+      text: latin,
       color: getTextColor(color)
     }];
   });

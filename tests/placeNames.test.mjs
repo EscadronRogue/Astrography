@@ -132,7 +132,7 @@ test('the pointer finds places', () => {
   const { x, y } = FLAT.toScene(FLAT.getSkyPoint(10.2 / 12 * Math.PI, 50 / 180 * Math.PI));
   const point = {};
   sky.view.project(x, y, 0, point);
-  assertEqual(createPlaceFinder(FLAT, BOTH)({ canvas, camera: sky.camera }, 100 + point.x, 50 + point.y), 'Groombridge 1618 Island', 'On the sky');
+  assertEqual(createPlaceFinder(FLAT, BOTH)({ canvas, camera: sky.camera }, 100 + point.x, 50 + point.y), 'Insula Groombridge 1618', 'On the sky');
 });
 
 test('every name lies on its place, in the middle of what one sees of it', () => {
@@ -140,7 +140,9 @@ test('every name lies on its place, in the middle of what one sees of it', () =>
     const { text, view, camera, look, getNames } = createAreaView(projection, filters);
     look();
     assert(getNames().length >= 5, `Names on the ${projection.name} map: ${getNames()}`);
-    assert(getNames().includes('Sirius Continent') && getNames().includes('Boötes Ocean'), `The large ones on the ${projection.name} map`);
+    assert(getNames().includes('Terra Sirii'), `The continent on the ${projection.name} map`);
+    // From this side of the globe one only sees its seas, which have names of their own.
+    if (projection !== GLOBE) assert(getNames().includes('Oceanus Boötis'), `The ocean on the ${projection.name} map`);
     let onPlace = 0;
     text.names.forEach(name => {
       const own = getPlaceNumbers(getPlace(name.area.key));
@@ -208,10 +210,10 @@ test('names stay while the map moves, and come to rest', () => {
 });
 
 test('places in several patches keep all of their names', () => {
-  // On the flat map the Tau Ceti Highlands are seen in more than one place.
+  // On the flat map the Montes Tau Ceti are seen in more than one place.
   const { text, look } = createAreaView(FLAT, BOTH);
   look([20, 0, 10]);
-  const get = () => text.names.filter(({ area, isWanted }) => isWanted && area.key === 'Tau Ceti Highlands').map(({ path }) => path[0].point.join());
+  const get = () => text.names.filter(({ area, isWanted }) => isWanted && area.key === 'Montes Tau Ceti').map(({ path }) => path[0].point.join());
   const before = get();
   assert(before.length > 1, `${before.length} names`);
   look([21, 0, 10]);
@@ -232,7 +234,7 @@ test('names stay when the flat map passes its edge', () => {
 });
 
 test('settings can change while names fade', () => {
-  const all = [BOTH, ALL, { ...PLAINS, selectedPlace: 'Boötes Coast' }, { ...BOTH, cutPlaces: true, placeHeight: 3 }, { ...BOTH, selectedPlace: 'Struve Strait' }, SEA, { ...BOTH, showLand: false, showSeas: false }];
+  const all = [BOTH, ALL, { ...PLAINS, selectedPlace: 'Ora Boötis' }, { ...BOTH, cutPlaces: true, placeHeight: 3 }, { ...BOTH, selectedPlace: 'Fretum Struve' }, SEA, { ...BOTH, showLand: false, showSeas: false }];
   all.forEach(before => all.forEach(after => {
     const { text, view, look, change } = createAreaView(SPACE, before);
     look();
@@ -255,17 +257,17 @@ test('a selected place always has its name', () => {
       assert(getNames().includes(name), `${name} from ${position} on the ${projection.name} map`);
     });
   });
-  const others = getPlaceAreas({ ...BOTH, selectedPlace: 'Perseus Sea' });
-  assert(others.every(({ key, alpha }) => (key === 'Perseus Sea' ? alpha === 1 : alpha < 0.5)), 'All others step back');
+  const others = getPlaceAreas({ ...BOTH, selectedPlace: 'Mare Persei' });
+  assert(others.every(({ key, alpha }) => (key === 'Mare Persei' ? alpha === 1 : alpha < 0.5)), 'All others step back');
 });
 
 test('where bodies are cut open, names lie on the face', () => {
   const cutOpen = { ...LAND, cutPlaces: true };
   const { text, look, getNames } = createAreaView(SPACE, cutOpen);
   look([12, 40, 48]);
-  assert(getNames().includes('Sirius Continent') && getNames().includes('Mount Orion'), `Names from above: ${getNames()}`);
+  assert(getNames().includes('Terra Sirii') && getNames().includes('Mons Orionis'), `Names from above: ${getNames()}`);
   text.getLetters().forEach(({ point }) => assert(point[1] < 0.6, 'Nothing is written on what was cut away'));
-  text.names.filter(({ area }) => area.key === 'Mount Orion').forEach(({ path }) => path.forEach(({ point, normal }) => {
+  text.names.filter(({ area }) => area.key === 'Mons Orionis').forEach(({ path }) => path.forEach(({ point, normal }) => {
     assertClose(point[1], 0, 0.2, 'On the face');
     assertClose(normal[1], 1, 0.01, 'And level');
   }));

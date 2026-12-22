@@ -175,7 +175,7 @@ const TESTS = {
         const map = user.get('map3D');
         await map.scrollIntoViewIfNeeded();
         const before = await map.screenshot();
-        const button = user.page.getByRole('button', { name: /^Perseus Sea/ });
+        const button = user.page.getByRole('button', { name: /^Mare Persei/ });
         await user.settle(() => button.click());
         assert(await button.getAttribute('aria-pressed') === 'true', 'The list does not show what is selected');
         await map.scrollIntoViewIfNeeded();
@@ -193,9 +193,9 @@ const TESTS = {
         const whole = await map.screenshot();
         await user.openPanel('panel-places');
         assert(!await user.get('show-plains').isChecked(), 'Beaches and plains would hide the rest of the 3D map');
-        await user.settle(() => user.page.getByRole('button', { name: /^Perseus Beach/ }).click());
+        await user.settle(() => user.page.getByRole('button', { name: /^Litus Persei/ }).click());
         assert(await user.get('show-plains').isChecked(), 'The selected beach is not shown');
-        await user.settle(() => user.page.getByRole('button', { name: /^Perseus Beach/ }).click());
+        await user.settle(() => user.page.getByRole('button', { name: /^Litus Persei/ }).click());
         await user.checkMaps();
         await user.screenshot('plains');
         await user.openPanel('panel-places');

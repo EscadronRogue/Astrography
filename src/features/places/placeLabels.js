@@ -4,11 +4,9 @@
  */
 import * as THREE from '../../vendor/three.js';
 import { AREA_STYLES } from '../../render/mapStyle.js';
-import { equatorialToCartesian } from '../../shared/celestialFrame.js';
 import { getCellIndex } from '../../shared/volumeGrid.js';
 import { PLACE_TYPES, getPlaceMap, getPlaceNumbers } from './placeData.js';
-import { SMALL_SHARE, getBodySkin, getCut, getPartOnSkin, getSelectedPlace, getView, isShown, lookAround, lookAtSelected } from './placeLayer.js';
-import { getPlaceInDirection } from './placeRelief.js';
+import { SMALL_SHARE, getBodySkin, getCut, getPartOnSkin, getPlaceOnSky, getSelectedPlace, getView, isShown, lookAround, lookAtSelected } from './placeLayer.js';
 
 const NAME_COLORS = Object.freeze({ water: '#d3e6fb', beach: '#fbf1da', plain: '#f1f5dc', land: '#f6efd8' });
 /** Strength of names while another place is selected. */
@@ -18,6 +16,8 @@ const STEP = 0.7;
 const EXACT_STEP = 0.2;
 /** Distance of names from the skin below them, in light-years, and from the ground of the globe. */
 const LIFT = 0.18;
+/** Skins seen from the side are less steep than this to the line of sight (as a cosine). */
+const MIN_STEEPNESS = 0.25;
 /** Names keep away from the edge of the globe, where they would be seen at a very flat angle. */
 const MIN_FACING = 0.3;
 
@@ -120,7 +120,7 @@ function createSpaceCast(filters, camera, width, height, area) {
   };
   return (left, top, out, isExact) => {
     setRay(left, top);
-    Object.assign(out, { number: 0, layer: 0, distance: 0 });
+    Object.assign(out, { number: 0, layer: 0, distance: 0, isBack: false });
     // The part of the ray inside of the map.
     const [x, y, z] = [ray.x + origin.x, ray.y + origin.y, ray.z + origin.z];
     const along = -(x * ray.right + y * ray.up + z * ray.back);
@@ -155,16 +155,27 @@ function createSpaceCast(filters, camera, width, height, area) {
     const hit = [ray.x + ray.right * distance + origin.x, ray.y + ray.up * distance + origin.y, ray.z + ray.back * distance + origin.z];
     const place = area ? map.places.find(({ name }) => name === area.key) : map.places[map.places[number - 1].body - 1];
     const { skin } = area ? getBodySkin(place) : getBodySkin(place, true);
-    const ground = skin.project(hit, skin.getNormal(hit), 2) ?? { point: hit, normal: [-ray.right, -ray.up, -ray.back] };
+    const getSteepness = normal => -(normal[0] * ray.right + normal[1] * ray.up + normal[2] * ray.back);
+    let ground = skin.project(hit, skin.getNormal(hit), 2) ?? { point: hit, normal: [-ray.right, -ray.up, -ray.back] };
+    // The skin lies a little deeper than the cells. Going there straight would lead away from this point of the screen.
+    for (let round = 0; round < 2; round += 1) {
+      const { point, normal } = ground;
+      const steepness = getSteepness(normal);
+      if (steepness < MIN_STEEPNESS) break;
+      const way = ((hit[0] - point[0]) * normal[0] + (hit[1] - point[1]) * normal[1] + (hit[2] - point[2]) * normal[2]) / steepness;
+      [ray.right, ray.up, ray.back].forEach((value, axis) => { hit[axis] += value * way; });
+      ground = skin.project(hit, normal, 2) ?? ground;
+    }
     out.point = ground.point.map((value, axis) => value + ground.normal[axis] * LIFT - [origin.x, origin.y, origin.z][axis]);
     out.normal = ground.normal;
+    // Thin parts have another side close by. A volume that is lit up shines through, so there it does not matter.
+    out.isBack = !area && getSteepness(ground.normal) < 0;
   };
 }
 
 /** Looks at a sky map. With an area only that place is seen, wherever it is lit up. */
 function createSkyCast(projection, filters, camera, width, height, area) {
   const { seen, grid } = area ? lookAtSelected(filters) : lookAround(filters);
-  const view = getView(filters);
   const ray = {};
   const setRay = createRays(camera, width, height, ray);
   const radius = Math.hypot(...Object.values(projection.toScene(projection.getSkyPoint(0, 0))).slice(0, 3));
@@ -192,8 +203,7 @@ function createSkyCast(projection, filters, camera, width, height, area) {
     const row = Math.max(0, Math.min(grid.rows - 1, Math.floor((0.5 - dec / Math.PI) * grid.rows)));
     out.number = seen[row * grid.columns + column];
     if (!isExact) return;
-    // Close to a border the exact place counts.
-    if (!area) out.number = getPlaceInDirection(view, equatorialToCartesian(ra, dec)) || out.number;
+    if (!area) out.number = getPlaceOnSky(filters, { ra, dec });
     out.point = [point.x, point.y, point.z];
     out.normal = normal;
   };

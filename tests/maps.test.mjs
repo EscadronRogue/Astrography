@@ -24,6 +24,7 @@ import {
 } from '../src/features/overlays/gridBudget.js';
 import { getShownPlanes } from '../src/features/planes/planeLayer.js';
 import { layoutLegend } from '../src/render/layers/legend.js';
+import { DUST_CLOUDS } from '../src/shared/constants.js';
 import { PointIndex } from '../src/shared/pointIndex.js';
 
 const stars = loadCatalogue();
@@ -274,7 +275,7 @@ test('the legend explains what is on the map', () => {
   );
   assert(labels().some(label => label.startsWith('G ')) && !labels().some(label => label.startsWith('O ')), 'Only classes that are shown');
   assert(labels({ enableDensityFilter: true }).includes('Crowded space'), 'Overlays');
-  assert(labels({}, { clouds: [{ name: 'Leo', color: '#fff' }] }).includes('Leo cloud'), 'Clouds');
+  assert(labels({}, { clouds: [DUST_CLOUDS.find(({ name }) => name === 'Leo')] }).includes('Nubes Leonis'), 'Clouds');
   const allPlanes = { showGalacticPlane: true, showEclipticPlane: true, showCelestialEquator: true };
   assertArrayEqual(getShownPlanes(allPlanes, false), ['galactic'], 'The ecliptic and the equator belong to the Earth');
   assert(labels({}, { planes: getShownPlanes(allPlanes, true) }).includes('Ecliptic'), 'Planes');

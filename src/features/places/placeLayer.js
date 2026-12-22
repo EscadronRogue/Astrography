@@ -14,8 +14,9 @@ import { getViewpointPosition } from '../../shared/viewpoint.js';
 import { cutBox, getBody, getBodyNumber, smoothBox } from '../../shared/volumeGrid.js';
 import { buildBorders, buildSkyBorders, getPictureBorders, getSkinBorders, liftLines } from './placeBorders.js';
 import { PLACE_TYPES, ZONES, getPlaceMap, getPlaceNumbers, getPlacePath, getZone } from './placeData.js';
+import { getSkyParts } from './placeParts.js';
 import {
-  CHOSEN_SHARE, getPlaceInDirection, getReliefGradient, getSkyRelief, getSlice, paintSky, paintSlice
+  CHOSEN_SHARE, getReliefGradient, getSkyRelief, getSlice, lookInDirection, paintSky, paintSlice
 } from './placeRelief.js';
 
 const CUT_PIXELS = 720;
@@ -276,13 +277,22 @@ export function lookAround(filters) {
   if (surroundings?.key !== key) {
     const grid = { columns: SKY_COLUMNS, rows: SKY_ROWS, wraps: true };
     const getDirection = (column, row) => ({ ra: column / SKY_COLUMNS * 2 * Math.PI, dec: (0.5 - row / SKY_ROWS) * Math.PI });
-    const seen = Uint8Array.from({ length: SKY_COLUMNS * SKY_ROWS }, (_, index) => {
-      const { ra, dec } = getDirection(index % SKY_COLUMNS + 0.5, Math.floor(index / SKY_COLUMNS) + 0.5);
-      return getPlaceInDirection(view, equatorialToCartesian(ra, dec));
-    });
-    surroundings = { key, seen, grid, getDirection };
+    surroundings = { key, seen: getSkyParts(view, SKY_COLUMNS, SKY_ROWS), grid, getDirection };
   }
   return surroundings;
+}
+
+/** Number of the place that is seen at a point of the sky, or 0. */
+export function getPlaceOnSky(filters, { ra, dec }) {
+  const { places } = getPlaceMap();
+  const { seen } = lookAround(filters);
+  const row = Math.max(0, Math.min(SKY_ROWS - 1, Math.floor((0.5 - dec / Math.PI) * SKY_ROWS)));
+  const column = Math.floor(ra / (2 * Math.PI) * SKY_COLUMNS);
+  const get = (right, down) => seen[Math.max(0, Math.min(SKY_ROWS - 1, row + down)) * SKY_COLUMNS + (column + right + SKY_COLUMNS) % SKY_COLUMNS];
+  // The picture is coarse, so close to a coast it matters what really lies there.
+  const { body } = lookInDirection(getView(filters), equatorialToCartesian(ra, dec));
+  const isIn = number => number && (!body || places[number - 1].body === body);
+  return [get(0, 0), get(1, 0), get(-1, 0), get(0, 1), get(0, -1)].find(isIn) ?? body;
 }
 
 /** The borders between parts of the same body on a sky map. */
@@ -367,7 +377,7 @@ export function paintPlaces(skyOverlay, filters) {
   skyOverlay.paintImage(SKY_PIXELS, image => paintSky(image, relief, selected !== null, filters.placeOpacity));
 }
 
-/** "Boötes Ocean › Struve Strait", or null. */
+/** "Oceanus Boötis › Fretum Struve", or null. */
 export function getPlaceTitle(name) {
   const place = getPlaceMap()?.places.find(other => other.name === name);
   return place ? getPlacePath(place).map(other => other.name).reverse().join(' › ') : null;

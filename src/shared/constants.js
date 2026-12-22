@@ -64,23 +64,23 @@ export const GALACTIC_SOUTH_COLOR = '#4f7dff';
  */
 export const CATALOGUE_COMPLETE_LIMIT_LY = 95;
 
-/** Known gas clouds: name, data file and color on every map. */
+/** Known gas clouds: name, Latin name for the maps, data file and color on every map. */
 export const DUST_CLOUDS = Object.freeze([
-  { name: 'Aquila', file: 'data/Aquila_cloud_data.json', color: '#4dd8ff' },
-  { name: 'Auriga', file: 'data/Auriga_cloud_data.json', color: '#ff5ca8' },
-  { name: 'Blue', file: 'data/Blue_cloud_data.json', color: '#5b8cff' },
-  { name: 'Ceti', file: 'data/Ceti_cloud_data.json', color: '#ff8fd0' },
-  { name: 'Dorado', file: 'data/Dorado_cloud_data.json', color: '#3ddc84' },
-  { name: 'Eridani', file: 'data/Eridani_cloud_data.json', color: '#a97bff' },
-  { name: 'Galactic', file: 'data/Galactic_cloud_data.json', color: '#ffe14d' },
-  { name: 'Gemini', file: 'data/Gemini_cloud_data.json', color: '#ff9d8a' },
-  { name: 'Hyades', file: 'data/Hyades_cloud_data.json', color: '#dcb0ff' },
-  { name: 'Leo', file: 'data/Leo_cloud_data.json', color: '#c98a5a' },
-  { name: 'Local Interstellar', file: 'data/Local_interstellar_cloud.json', color: '#d5dcec' },
-  { name: 'Microscopi', file: 'data/Microscopi_cloud_data.json', color: '#ffa033' },
-  { name: 'North Galactic Pole', file: 'data/North_Galactic_Pole_cloud_data.json', color: '#8cf0cf' },
-  { name: 'Ophiuchus', file: 'data/Ophiuchus_cloud_data.json', color: '#8be04e' },
-  { name: 'Vela', file: 'data/Vela_cloud_data.json', color: '#f06bff' }
+  { name: 'Aquila', latin: 'Nubes Aquilae', file: 'data/Aquila_cloud_data.json', color: '#4dd8ff' },
+  { name: 'Auriga', latin: 'Nubes Aurigae', file: 'data/Auriga_cloud_data.json', color: '#ff5ca8' },
+  { name: 'Blue', latin: 'Nubes Caerulea', file: 'data/Blue_cloud_data.json', color: '#5b8cff' },
+  { name: 'Ceti', latin: 'Nubes Ceti', file: 'data/Ceti_cloud_data.json', color: '#ff8fd0' },
+  { name: 'Dorado', latin: 'Nubes Doradus', file: 'data/Dorado_cloud_data.json', color: '#3ddc84' },
+  { name: 'Eridani', latin: 'Nubes Eridani', file: 'data/Eridani_cloud_data.json', color: '#a97bff' },
+  { name: 'Galactic', latin: 'Nubes Galactica', file: 'data/Galactic_cloud_data.json', color: '#ffe14d' },
+  { name: 'Gemini', latin: 'Nubes Geminorum', file: 'data/Gemini_cloud_data.json', color: '#ff9d8a' },
+  { name: 'Hyades', latin: 'Nubes Hyadum', file: 'data/Hyades_cloud_data.json', color: '#dcb0ff' },
+  { name: 'Leo', latin: 'Nubes Leonis', file: 'data/Leo_cloud_data.json', color: '#c98a5a' },
+  { name: 'Local Interstellar', latin: 'Nubes Interstellaris Localis', file: 'data/Local_interstellar_cloud.json', color: '#d5dcec' },
+  { name: 'Microscopi', latin: 'Nubes Microscopii', file: 'data/Microscopi_cloud_data.json', color: '#ffa033' },
+  { name: 'North Galactic Pole', latin: 'Nubes Poli Galactici Borealis', file: 'data/North_Galactic_Pole_cloud_data.json', color: '#8cf0cf' },
+  { name: 'Ophiuchus', latin: 'Nubes Ophiuchi', file: 'data/Ophiuchus_cloud_data.json', color: '#8be04e' },
+  { name: 'Vela', latin: 'Nubes Velorum', file: 'data/Vela_cloud_data.json', color: '#f06bff' }
 ]);
 
 /** Width of exported pictures (8K) and the most that either side may have. */

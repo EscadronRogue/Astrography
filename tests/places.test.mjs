@@ -10,18 +10,20 @@ import { createCloudMap } from '../src/features/clouds/cloudStars.js';
 import {
   PLACE_TYPES, ZONES, describePlace, getPlaceMap, getPlaceNumbers, getPlaceOfStar, getPlacePath, getPlacePoint, getZone, loadPlaces
 } from '../src/features/places/placeData.js';
+import { getPieces } from '../src/features/places/placeParts.js';
 import { cutDashes, getPictureBorders, joinPieces, smoothLine } from '../src/features/places/placeBorders.js';
 import {
   buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getBodySkin, getPlaceLegend, getPlaceTitle, getView,
-  lookAround, lookAtSelected
+  getPlaceOnSky, lookAround, lookAtSelected
 } from '../src/features/places/placeLayer.js';
-import { CHOSEN_SHARE, getPlaceInDirection, getReliefColor, getSkyRelief, getSlice, paintSky, paintSlice } from '../src/features/places/placeRelief.js';
+import { CHOSEN_SHARE, getReliefColor, getSkyRelief, getSlice, paintSky, paintSlice } from '../src/features/places/placeRelief.js';
 import { buildSurface } from '../src/render/layers/volumeMesh.js';
 import { FLAT } from '../src/render/projections/flat.js';
 import { GLOBE } from '../src/render/projections/globe.js';
 import { SPACE } from '../src/render/projections/space.js';
-import { equatorialToCartesian } from '../src/shared/celestialFrame.js';
+import { cartesianToEquatorial } from '../src/shared/celestialFrame.js';
 import { DUST_CLOUDS } from '../src/shared/constants.js';
+import { getGenitive } from '../scripts/latin.mjs';
 import { createVolumeGrid, getBody, getBodyNumber, lookThrough } from '../src/shared/volumeGrid.js';
 import * as THREE from '../src/vendor/three.js';
 
@@ -40,8 +42,8 @@ test('what is connected is one place, and parts lie inside of it', () => {
   const { numbers, size } = getPlaceMap();
   const bodies = places.filter(({ parent }) => parent === null);
   assertArrayEqual(bodies.map(({ name }) => name), [
-    'Boötes Ocean', 'Sirius Continent', '61 Cygni Island', 'Gliese 440 Island', 'Groombridge 1618 Island', 'Gliese 752 Island',
-    'Boötes Coast', 'Sirius Plains'
+    'Oceanus Boötis', 'Terra Sirii', 'Insula 61 Cygni', 'Insula Gliese 440', 'Insula Groombridge 1618', 'Insula Gliese 752',
+    'Ora Boötis', 'Planitia Sirii'
   ], 'Bodies');
   const bodyOf = new Map(places.map(place => [place.number, getPlacePath(place).at(-1)]));
   const steps = [1, size, size * size];
@@ -77,11 +79,27 @@ test('what is connected is one place, and parts lie inside of it', () => {
   });
 });
 
+test('places have correct Latin names', () => {
+  const constellations = [...new Set(stars.map(({ constellation }) => constellation).filter(Boolean))];
+  assertEqual(constellations.length, 88, 'All constellations');
+  // These two are genitives already, or look the same.
+  const unchanged = constellations.filter(name => getGenitive(name) === name);
+  assertArrayEqual(unchanged.sort(), ['Camelopardalis', 'Puppis'], 'Every other constellation has a genitive');
+  const pairs = {
+    Boötes: 'Boötis', 'Canes Venatici': 'Canum Venaticorum', Cetus: 'Ceti', 'Corona Borealis': 'Coronae Borealis', Crux: 'Crucis',
+    Dorado: 'Doradus', Gemini: 'Geminorum', Pisces: 'Piscium', 'Ursa Major': 'Ursae Majoris', Vela: 'Velorum', Sirius: 'Sirii'
+  };
+  Object.entries(pairs).forEach(([name, genitive]) => assertEqual(getGenitive(name), genitive, name));
+  assertEqual(getGenitive('Gliese 440'), 'Gliese 440', 'Catalogue names stay');
+  DUST_CLOUDS.forEach(({ latin }) => assert(/^Nubes [A-Z]/.test(latin), latin));
+  assertEqual(new Set(DUST_CLOUDS.map(({ latin }) => latin)).size, DUST_CLOUDS.length, 'Every cloud has its own name');
+});
+
 test('seas are empty and continents are not', () => {
   const near = stars.filter(({ distance }) => distance <= MAP_RADIUS);
   const inWater = near.filter(star => getPlaceOfStar(star) && isWater(getPlaceOfStar(star)));
   assertArrayEqual(inWater.map(star => star.Common_name_of_the_star), [], 'Stars in the water');
-  [['Sirius A', 'Sirius Highlands'], ['Tau Ceti', 'Tau Ceti Highlands'], ['61 Cygni A', '61 Cygni Island']].forEach(([star, name]) => {
+  [['Sirius A', 'Montes Sirii'], ['Tau Ceti', 'Montes Tau Ceti'], ['61 Cygni A', 'Insula 61 Cygni']].forEach(([star, name]) => {
     const path = getPlacePath(getPlaceOfStar(findStar(stars, star))).map(place => place.name);
     assert(path.includes(name), `${star} lies in ${path}`);
   });
@@ -94,7 +112,10 @@ test('seas are empty and continents are not', () => {
   const nearest = Math.min(...stars.map(({ truePosition: { x, y, z } }) => Math.hypot(x - point.x, y - point.y, z - point.z)));
   assertClose(nearest, deep.gap, 0.1, 'The loneliest point is as lonely as it says');
   assertEqual(places[getBodyNumber(getPlaceMap(), point.x, point.y, point.z) - 1].name, deep.name, 'And lies in the deep');
-  places.forEach(place => assert(!/undefined|NaN/.test(describePlace(place)), place.name));
+  places.forEach(place => {
+    const text = describePlace(place);
+    assert(!/undefined|NaN/.test(text) && text.toLowerCase().startsWith(place.type), `${place.name}: ${text}`);
+  });
 });
 
 test('an empty bubble is water and a cluster is land', () => {
@@ -117,7 +138,7 @@ test('an empty bubble is water and a cluster is land', () => {
   const isAt = (place, { x, y, z }) => place.anchors.some(([a, b, c]) => Math.hypot(a - x, b - y, c - z) < 5);
   assert(found.some(place => isWater(place) && place.systems === 0 && isAt(place, hole)), 'The bubble');
   const land = found.find(place => ['continent', 'island'].includes(place.type) && isAt(place, cluster));
-  assert(land.name.startsWith('Member 0 '), 'The cluster, named after its brightest star');
+  assert(land.name.endsWith(' Member 0'), 'The cluster, named after its brightest star');
   const mountain = found.find(({ type }) => type === 'mountain');
   assert(Math.hypot(mountain.point[0] - cluster.x, mountain.point[1] - cluster.y, mountain.point[2] - cluster.z) < 4, 'With its mountain');
   assert(mountain.share < land.share && found.some(({ name }) => name === mountain.parent), 'Which is a part of it');
@@ -170,13 +191,13 @@ test('on the sky, what is nearer covers what is behind it', () => {
 
 /** Sight from the Sun as far as the maps show it. */
 const VIEW = getView(BOTH);
-const toDirection = (hours, degrees) => equatorialToCartesian(hours / 12 * Math.PI, degrees / 180 * Math.PI);
+const toDirection = (hours, degrees) => ({ ra: hours / 12 * Math.PI, dec: degrees / 180 * Math.PI });
 
 test('the sky shows one place in every direction, and calls it by its name', () => {
-  assertEqual(places[getPlaceInDirection(VIEW, toDirection(3.4, -47)) - 1].name, 'Tau Ceti Highlands', 'A patch of the continent');
+  assertEqual(places[getPlaceOnSky(BOTH, toDirection(3.4, -47)) - 1].name, 'Montes Tau Ceti', 'A patch of the continent');
   // Another island than the highlands next to it, however close they look.
-  assertEqual(getPlacePath(places[getPlaceInDirection(VIEW, toDirection(9.7, -65)) - 1]).at(-1).name, 'Gliese 440 Island', 'An island');
-  assertEqual(places[getPlaceInDirection(VIEW, toDirection(10.2, 50)) - 1].name, 'Groombridge 1618 Island', 'A small island');
+  assertEqual(getPlacePath(places[getPlaceOnSky(BOTH, toDirection(9.7, -65)) - 1]).at(-1).name, 'Insula Gliese 440', 'An island');
+  assertEqual(places[getPlaceOnSky(BOTH, toDirection(10.2, 50)) - 1].name, 'Insula Groombridge 1618', 'A small island');
 
   // What is painted as water is called water, and what is painted as land is called land.
   const [width, height] = [96, 48];
@@ -185,7 +206,7 @@ test('the sky shows one place in every direction, and calls it by its name', () 
   paintSky(image, relief, false, 1);
   let [same, other] = [0, 0];
   for (let index = 0; index < width * height; index += 1) {
-    const number = getPlaceInDirection(VIEW, toDirection((index % width + 0.5) / width * 24, 90 - (Math.floor(index / width) + 0.5) / height * 180));
+    const number = getPlaceOnSky(BOTH, toDirection((index % width + 0.5) / width * 24, 90 - (Math.floor(index / width) + 0.5) / height * 180));
     const [red, green, blue, alpha] = image.data.slice(index * 4, index * 4 + 4);
     const painted = alpha < 255 ? null : blue > 1.8 * red ? 'water' : green > 1.2 * blue ? 'land' : 'coast';
     if (painted === 'coast') continue;
@@ -194,6 +215,30 @@ test('the sky shows one place in every direction, and calls it by its name', () 
     else other += 1;
   }
   assert(same / (same + other) > 0.95, `The picture and the names agree (${(same / (same + other) * 100).toFixed(1)} %)`);
+});
+
+test('on the sky, parts of seas and continents do not fall into splinters', () => {
+  [BOTH, ALL].forEach(filters => {
+    const { seen, grid: { columns, rows } } = lookAround(filters);
+    const pieces = getPieces(seen, columns, rows);
+    const getPiecesOf = place => pieces.filter(([field]) => seen[field] === place.number);
+    places.filter(({ type }) => PLACE_TYPES[type].isCore || PLACE_TYPES[type].isNarrow).forEach(place => {
+      const own = getPiecesOf(place);
+      assert(own.length === 1 || place.type === 'isthmus', `${place.name} is one area, not ${own.length}`);
+      assert(own[0].length > 15, `${place.name} is large enough to be seen (${own[0].length})`);
+    });
+    const splinters = pieces.filter(piece => {
+      const { body, number } = places[seen[piece[0]] - 1];
+      const touchesBody = piece.some(field => [field - 1, field + 1, field - columns, field + columns]
+        .some(next => seen[next] && seen[next] !== number && places[seen[next] - 1].body === body));
+      return touchesBody && piece.length < 8;
+    });
+    assert(splinters.length < 3, `${splinters.length} splinters: ${splinters.map(([field]) => places[seen[field] - 1].name)}`);
+  });
+  // The deep is called after the constellation of its loneliest point, so it has to be there.
+  const deep = places.find(({ type }) => type === 'deep');
+  const direction = cartesianToEquatorial(...deep.point);
+  assertEqual(places[getPlaceOnSky(BOTH, direction) - 1].name, deep.name, 'The loneliest point is a part of what one sees');
 });
 
 test('beaches and plains fill the space between sea and land', () => {
@@ -213,10 +258,10 @@ test('beaches and plains fill the space between sea and land', () => {
   assert(nameless / inside < 0.01, `Hardly anything is left (${(nameless / inside * 100).toFixed(1)} %)`);
   assertEqual(ZONES.beach.to, ZONES.plain.from, 'Beaches are next to the sea, plains next to the land');
   places.filter(({ type }) => type === 'beach').forEach(({ name }) => (
-    assert(['Sea', 'Gulf'].some(kind => getPlace(name.replace('Beach', kind))), `${name} belongs to a sea`)
+    assert(['Mare', 'Sinus'].some(kind => getPlace(name.replace('Litus', kind))), `${name} belongs to a sea`)
   ));
   places.filter(({ type }) => type === 'plain').forEach(({ name }) => (
-    assert(['Highlands', 'Island'].some(kind => getPlace(name.replace('Plain', kind))), `${name} belongs to land`)
+    assert(['Montes', 'Insula'].some(kind => getPlace(name.replace('Campus', kind))), `${name} belongs to land`)
   ));
 
   // On the sky nothing stays dark, and names and colors agree.
@@ -227,7 +272,7 @@ test('beaches and plains fill the space between sea and land', () => {
   const count = { water: 0, beach: 0, plain: 0, land: 0 };
   let [same, unnamed] = [0, 0];
   for (let index = 0; index < width * height; index += 1) {
-    const number = getPlaceInDirection(view, toDirection((index % width + 0.5) / width * 24, 90 - (Math.floor(index / width) + 0.5) / height * 180));
+    const number = getPlaceOnSky(ALL, toDirection((index % width + 0.5) / width * 24, 90 - (Math.floor(index / width) + 0.5) / height * 180));
     assertEqual(image.data[index * 4 + 3], 255, 'Every direction has a color');
     // Some tiny seas and islands have no name.
     if (!number) { unnamed += 1; continue; }
@@ -253,7 +298,7 @@ test('beaches and plains fill the space between sea and land', () => {
   roots.forEach((_, corner) => sizes.set(find(corner), (sizes.get(find(corner)) ?? 0) + 1));
   const [largest] = [...sizes.values()].sort((left, right) => right - left);
   assert(largest / position.count > 0.6, `It is not torn (${[...sizes.values()]})`);
-  assertEqual(getSolids(buildPlaceBodies(PLAINS, getPlace('Sirius Plains'))).length, 1, 'It stays when a part of it is lit up');
+  assertEqual(getSolids(buildPlaceBodies(PLAINS, getPlace('Planitia Sirii'))).length, 1, 'It stays when a part of it is lit up');
 });
 
 test('a selected place is lit up on the sky in its own color', () => {
@@ -263,7 +308,7 @@ test('a selected place is lit up on the sky in its own color', () => {
     const lit = seen.filter(number => number === place.number).length;
     assert(lit > 10 && lit < seen.length, `${place.name} is seen somewhere (${lit})`);
   });
-  const colors = ['Perseus Beach', 'Tau Ceti Plain', 'Struve Strait'].map(name => {
+  const colors = ['Litus Persei', 'Campus Tau Ceti', 'Fretum Struve'].map(name => {
     const relief = getSkyRelief(getView(ALL), getPlaceNumbers(getPlace(name)));
     const image = { width: relief.columns, height: relief.rows, data: new Uint8ClampedArray(relief.columns * relief.rows * 4) };
     paintSky(image, relief, true, 1);
@@ -318,7 +363,7 @@ test('the 3D map shows solid land and seas, together or alone', () => {
   assertEqual(getSolids(buildPlaceBodies(BOTH, null)).length, landCount + 1, 'Land and seas');
   assertEqual(getSolids(buildPlaceBodies(LAND, null)).length, landCount, 'All land');
   assertEqual(getSolids(buildPlaceBodies(SEA, null)).length, 1, 'One ocean');
-  assertEqual(getSolids(buildPlaceBodies(SEA, getPlace('Boötes Ocean'))).length, 0, 'A selected body is not drawn twice');
+  assertEqual(getSolids(buildPlaceBodies(SEA, getPlace('Oceanus Boötis'))).length, 0, 'A selected body is not drawn twice');
   const group = buildPlaceBodies(LAND, null);
   const [continent] = getSolids(group);
   const [depth, skin] = continent.children;
@@ -335,7 +380,7 @@ test('the 3D map shows solid land and seas, together or alone', () => {
   const { array } = skin.geometry.getAttribute('tint');
   for (let index = 0; index < array.length; index += 3) colors.add([...array.slice(index, index + 3)].map(value => value.toFixed(1)).join());
   const toKey = color => { const { r, g, b } = new THREE.Color(color); return [r, g, b].map(value => value.toFixed(1)).join(); };
-  ['Tau Ceti Highlands', 'Sirius Highlands'].forEach(name => assert(colors.has(toKey(getPlace(name).color)), `${name} has its color`));
+  ['Montes Tau Ceti', 'Montes Sirii'].forEach(name => assert(colors.has(toKey(getPlace(name).color)), `${name} has its color`));
   bodies.filter(body => !getZone(body).skin).forEach(body => {
     const parts = places.filter(({ parent, type }) => parent === body.name && !PLACE_TYPES[type].isNarrow && !PLACE_TYPES[type].isCore);
     assertEqual(new Set([body, ...parts].map(({ color }) => color)).size, parts.length + 1, `Parts of ${body.name} can be told apart`);
@@ -353,7 +398,7 @@ test('the 3D map shows solid land and seas, together or alone', () => {
   assertEqual(getPlaceLegend(FLAT, LAND).length, 1, 'The relief is explained');
   assertEqual(getPlaceLegend(SPACE, { ...LAND, cutPlaces: true }).length, 1, 'Also where bodies are cut open');
   assertEqual(getPlaceLegend(SPACE, LAND).length, 0, 'But not where it is not shown');
-  assertEqual(getPlaceTitle('Struve Strait'), 'Boötes Ocean › Struve Strait', 'What a place belongs to');
+  assertEqual(getPlaceTitle('Fretum Struve'), 'Oceanus Boötis › Fretum Struve', 'What a place belongs to');
   assertEqual(getPlaceTitle(null), null, 'No place');
 });
 
@@ -375,7 +420,7 @@ test('borders between parts are dashed lines on the skin', () => {
   const borders = getPictureBorders(seen, { columns: 6, rows: 2 }, (number, other) => number + other === 3);
   assert(borders.length === 1 && borders[0].every(([column]) => column === 2), 'Only between parts of the same body');
 
-  ['Boötes Ocean', 'Sirius Continent'].forEach(name => {
+  ['Oceanus Boötis', 'Terra Sirii'].forEach(name => {
     const body = getPlace(name);
     const { borders: found, skin } = getBodySkin(body);
     assert(found.length > 0, `${name} has parts`);
@@ -384,7 +429,7 @@ test('borders between parts are dashed lines on the skin', () => {
       assertClose(Math.hypot(...point.map((value, axis) => value - place.point[axis])), 0.18, 0.12, 'They lie on the skin');
     });
   });
-  assertEqual(getBodySkin(getPlace('61 Cygni Island')).borders.length, 0, 'An island without parts has none');
+  assertEqual(getBodySkin(getPlace('Insula 61 Cygni')).borders.length, 0, 'An island without parts has none');
   const count = filters => buildPlaceBorders(filters, null).children.reduce((sum, { geometry }) => sum + geometry.instanceCount, 0);
   assert(count(BOTH) > count(SEA) && count(SEA) > count(LAND) && count(LAND) > 0, 'Of all that is shown');
   assert(count({ ...LAND, cutPlaces: true }) > 0, 'Also where bodies are cut open');

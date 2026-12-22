@@ -77,7 +77,8 @@ export class AreaText {
    * @param {Function} createCast - (camera, width, height, area) → function (x, y, out, isExact) that writes the
    * `number` of the area under a point of the screen, its place `point` and the direction `normal` in which the
    * surface looks there into `out`. The number is 0 if there is none. `distance` and `layer` tell surfaces apart that
-   * only lie next to each other on the screen. With an area it only looks for that one.
+   * only lie next to each other on the screen. `isBack` marks a surface that looks away from the viewer. With an
+   * area it only looks for that one.
    */
   setAreas(areas, createCast) {
     this.areas = areas;
@@ -289,7 +290,7 @@ export class AreaText {
     }) ?? (area.isInside ? this.getEmergencyLine(patch, grid, area, layouts[0][0]) : null);
     if (!line) return null;
     const path = this.layOnSurface(line.points, cast, view);
-    if (!path) return null;
+    if (!path || !(area.isInside || this.isOnArea(path, area, cast, view))) return null;
 
     const lengths = [0];
     path.slice(1).forEach(({ point }, index) => lengths.push(lengths[index] + getLength(add(point, path[index].point, -1))));
@@ -328,6 +329,16 @@ export class AreaText {
     return name;
   }
 
+  /** On a surface that is seen from the side, a name can end up beside its area. */
+  isOnArea(path, area, cast, view) {
+    const out = {};
+    const inside = this.getScreenPoints({ path }, view).filter(({ x, y }) => {
+      cast(x, y, out, true);
+      return area.numbers.has(out.number);
+    }).length;
+    return inside >= MIN_INSIDE * CHECKS;
+  }
+
   /** How much of the height of a letter is seen. */
   getUpright({ point, up }, { viewer }) {
     const away = normalize([viewer.x - point[0], viewer.y - point[1], viewer.z - point[2]]);
@@ -348,7 +359,7 @@ export class AreaText {
     const out = {};
     const hits = line.map(([x, y]) => {
       cast(x, y, out, true);
-      return out.number ? { point: [...out.point], normal: [...out.normal] } : null;
+      return out.number && !out.isBack ? { point: [...out.point], normal: [...out.normal] } : null;
     });
     const known = hits.flatMap((hit, index) => (hit ? [index] : []));
     if (known.length < 3) return null;

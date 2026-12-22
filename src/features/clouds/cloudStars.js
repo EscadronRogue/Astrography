@@ -17,8 +17,8 @@ export function createCloudMap(files, stars) {
   });
   const model = buildCloudModel(files.map(({ name }) => name), lines);
   const clouds = model.clouds.map((cloud, index) => {
-    const { file, color } = DUST_CLOUDS.find(({ name }) => name === cloud.name);
-    return { ...cloud, file, color, number: index + 1 };
+    const { file, color, latin } = DUST_CLOUDS.find(({ name }) => name === cloud.name);
+    return { ...cloud, file, color, latin, number: index + 1 };
   });
   return { ...model, clouds, lines };
 }

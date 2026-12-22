@@ -283,7 +283,7 @@ export function getSkyRelief(view, chosen = null) {
     const [seen, ashore] = [showSeas ? water : 0, showLand ? ground : 0];
     fields.height[index] = seen > ashore ? waterHeight / seen : ashore ? groundHeight / ashore : 0;
   }
-  Object.keys(fields).forEach(name => { fields[name] = blurSky(fields[name]); });
+  Object.keys(fields).forEach(name => { fields[name] = blurSky(fields[name], SKY_COLUMNS, SKY_ROWS); });
   // Places that are thin or far away fill no direction. They show where one sees the most of them.
   const most = Math.max(...fields.chosen);
   fields.chosenHeight = fields.chosenHeight.map((sum, index) => (fields.chosen[index] > 1e-3 ? sum / fields.chosen[index] : 0));
@@ -291,17 +291,18 @@ export function getSkyRelief(view, chosen = null) {
   return { ...fields, columns: SKY_COLUMNS, rows: SKY_ROWS, showSeas, showPlains, showLand };
 }
 
-/** Takes out the steps of the grid, evenly on the sphere: near the poles over more columns. */
-function blurSky(field) {
+/** Takes out the steps of a grid over the sky, evenly on the sphere: near the poles over more columns. */
+export function blurSky(field, columns, rows) {
   let current = field;
   for (let round = 0; round < 4; round += 1) {
     const next = new Float32Array(field.length);
-    for (let row = 0; row < SKY_ROWS; row += 1) {
-      const step = Math.min(SKY_COLUMNS / 8, Math.max(1, Math.round(1 / Math.cos((0.5 - (row + 0.5) / SKY_ROWS) * Math.PI))));
-      for (let column = 0; column < SKY_COLUMNS; column += 1) {
-        const at = (r, c) => current[Math.max(0, Math.min(SKY_ROWS - 1, r)) * SKY_COLUMNS + (c + SKY_COLUMNS) % SKY_COLUMNS];
-        next[row * SKY_COLUMNS + column] = (
-          2 * at(row, column) + at(row - 1, column) + at(row + 1, column) + at(row, column - step) + at(row, column + step)
+    for (let row = 0; row < rows; row += 1) {
+      const step = Math.min(columns / 8, Math.max(1, Math.round(1 / Math.cos((0.5 - (row + 0.5) / rows) * Math.PI))));
+      const [own, above, below] = [row, Math.max(0, row - 1), Math.min(rows - 1, row + 1)].map(other => other * columns);
+      for (let column = 0; column < columns; column += 1) {
+        next[own + column] = (
+          2 * current[own + column] + current[above + column] + current[below + column]
+          + current[own + (column - step + columns) % columns] + current[own + (column + step) % columns]
         ) / 6;
       }
     }
@@ -380,16 +381,19 @@ export function paintSky(image, fields, hasChosen, opacity) {
   }
 }
 
-/** Number of the place one mostly sees in a direction, or 0. It lies in the zone that paintSky() shows there. */
-export function getPlaceInDirection(view, direction) {
+/**
+ * The body one mostly sees in a direction, as its number or 0, and the shares of all places there. It lies in the
+ * zone that paintSky() shows in this direction.
+ */
+export function lookInDirection(view, direction) {
   const { places, levels } = view.map;
   const [sea, land] = [Math.log(levels.sea), Math.log(levels.land)];
-  const sums = new Float64Array(places.length + 1);
+  const shares = new Float32Array(places.length + 1);
   /** Share of each zone. Of these, `nameless` lie in bodies too small to have a name. */
   const [water, ground] = [{ sum: 0, nameless: 0 }, { sum: 0, nameless: 0 }];
   let all = 0;
   walk(view, direction, (number, height, weight) => {
-    sums[number] += weight;
+    shares[number] += weight;
     all += weight;
     const inWater = weight * getSoftStep(sea - height);
     const onLand = weight * getSoftStep(height - land);
@@ -399,18 +403,18 @@ export function getPlaceInDirection(view, direction) {
     if (height < sea) water.nameless += inWater;
     if (height > land) ground.nameless += onLand;
   });
+  if (!all) return { body: 0, shares };
   const isLarge = ({ sum }) => sum > SKY_SHARE * all;
   const [inWater, onLand] = [view.showSeas && isLarge(water), view.showLand && isLarge(ground)];
   let zone = null;
   let nameless = 0;
   if (inWater && (!onLand || water.sum > ground.sum)) [zone, nameless] = ['water', water.nameless];
   else if (onLand) [zone, nameless] = ['land', ground.nameless];
-  else if (view.showPlains && all && !isLarge(water) && !isLarge(ground)) zone = water.sum > ground.sum ? 'beach' : 'plain';
-  if (!zone) return 0;
-  const getLargest = (candidates, measure) => candidates.reduce((best, other) => (measure(other) > measure(best) ? other : best));
-  const parts = places.filter(({ type }) => PLACE_TYPES[type].zone === zone);
-  const getSize = ({ number }) => parts.reduce((sum, place) => sum + (place.body === number ? sums[place.number] : 0), 0);
-  const body = getLargest(parts.filter(({ parent }) => parent === null), getSize);
-  if (getSize(body) <= nameless) return 0;
-  return getLargest(parts.filter(place => place.body === body.number), ({ number }) => sums[number]).number;
+  else if (view.showPlains && !isLarge(water) && !isLarge(ground)) zone = water.sum > ground.sum ? 'beach' : 'plain';
+  const sizes = new Float32Array(places.length + 1);
+  if (zone) {
+    places.forEach(({ type, body, number }) => { if (PLACE_TYPES[type].zone === zone) sizes[body] += shares[number]; });
+  }
+  const largest = Math.max(...sizes);
+  return { body: largest > nameless ? sizes.indexOf(largest) : 0, shares: shares.map(share => share / all) };
 }

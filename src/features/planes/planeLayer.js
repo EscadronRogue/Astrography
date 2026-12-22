@@ -32,11 +32,13 @@ export function getShownPlanes(filters, atSun) {
   ].filter(Boolean);
 }
 
+/** Names on the maps are Latin: center, along the rotation, anticenter, against the rotation. */
 const GALACTIC_DIRECTIONS = [
-  { longitude: 0, text: 'Galactic center' },
-  { longitude: 90, text: 'Direction of galactic rotation' },
-  { longitude: 180, text: 'Galactic anticenter' },
-  { longitude: 270, text: 'Against galactic rotation' }
+  { longitude: 0, text: 'Centrum galacticum' },
+  // The Sun moves around it toward the first of these.
+  { longitude: 90, text: 'Secundum rotationem galacticam' },
+  { longitude: 180, text: 'Anticentrum galacticum' },
+  { longitude: 270, text: 'Contra rotationem galacticam' }
 ];
 
 function buildDisc(points, color, opacity) {
