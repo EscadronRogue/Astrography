@@ -19,6 +19,8 @@ export function renderSnapshot(map) {
   const context = canvas.getContext('2d');
   if (!context) throw new Error('The picture is too large for this device.');
 
+  map.updateText();
+  map.text.finish();
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, preserveDrawingBuffer: true });
   try {
     renderer.setClearColor(map.renderer.getClearColor(new THREE.Color()), 1);
@@ -29,7 +31,7 @@ export function renderSnapshot(map) {
       // The small extra keeps rounding from cutting off the last pixel.
       renderer.setDrawingBufferSize((width + 0.01) / size.scale, (height + 0.01) / size.scale, size.scale);
       camera.setViewOffset(size.width, size.height, x, y, width, height);
-      renderer.render(map.scene, camera);
+      map.renderScene(renderer, camera);
       context.drawImage(renderer.domElement, x, y);
     });
     map.drawOverlay(context, map.camera, map.size.width, map.size.height, size.scale, { isExport: true });
@@ -37,8 +39,6 @@ export function renderSnapshot(map) {
   } finally {
     renderer.dispose();
     renderer.forceContextLoss();
-    // The next frame on screen has to place the names for the screen again.
-    map.requestRender();
   }
 }
 

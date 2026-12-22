@@ -116,7 +116,8 @@ function setNote(element, text) {
 
 /** Says when a setting cannot do what its number suggests. */
 function updateNotes({ filters, overlays }) {
-  const isBeyondCatalogue = getViewpointPosition().length() + filters.maxDistance > CATALOGUE_COMPLETE_LIMIT_LY;
+  const farthest = getViewpointPosition().length() + filters.maxDistance;
+  const isBeyondCatalogue = farthest > CATALOGUE_COMPLETE_LIMIT_LY;
   setNote(document.getElementById('distance-note'), isBeyondCatalogue
     ? `The catalogue has only a few stars beyond ${CATALOGUE_COMPLETE_LIMIT_LY} LY from the Sun, so space looks emptier there than it is.`
     : '');
@@ -125,6 +126,9 @@ function updateNotes({ filters, overlays }) {
     const notes = [];
     if (overlay && overlay.gridSize > overlay.requestedGridSize + 0.05) {
       notes.push(`Cells are ${overlay.gridSize.toFixed(1)} LY wide, because this distance range is too large for smaller ones.`);
+    }
+    if (overlay && farthest + overlay.reach > CATALOGUE_COMPLETE_LIMIT_LY) {
+      notes.push(`Places less than ${overlay.reach} LY from the end of the catalogue are left out, because the stars around them are not all known.`);
     }
     if (overlay && !overlay.cells.length) notes.push('No place matches these settings.');
     setNote(element, notes.join(' '));

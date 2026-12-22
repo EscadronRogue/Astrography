@@ -226,9 +226,14 @@ export class TwoDControls extends BaseCameraControls {
     super(camera, domElement, options);
     this.minZoom = options.minZoom ?? 0.25;
     this.maxZoom = options.maxZoom ?? 20;
-    /** Size of the map around the origin, in scene units. The view never leaves it. */
+    /**
+     * Size of the map around the origin, in scene units. The view stops at its top and
+     * bottom. Sideways it starts over, so its position is kept within one round.
+     */
     this.bounds = options.bounds ?? null;
     this.onZoom = options.onZoom ?? (() => {});
+    /** Share of the view, from the bottom, that is covered, such as by a legend. */
+    this.getCoveredShare = options.getCoveredShare ?? (() => 0);
     this.isPanning = false;
   }
 
@@ -250,13 +255,15 @@ export class TwoDControls extends BaseCameraControls {
 
   keepInBounds() {
     if (!this.bounds) return;
-    const limit = (size, view) => Math.max(0, (size - view) / 2);
-    const viewWidth = (this.camera.right - this.camera.left) / this.camera.zoom;
+    const { width, height } = this.bounds;
     const viewHeight = (this.camera.top - this.camera.bottom) / this.camera.zoom;
-    const limitX = limit(this.bounds.width * 1.04, viewWidth);
-    const limitY = limit(this.bounds.height * 1.04, viewHeight);
-    this.camera.position.x = THREE.MathUtils.clamp(this.camera.position.x, -limitX, limitX);
-    this.camera.position.y = THREE.MathUtils.clamp(this.camera.position.y, -limitY, limitY);
+    const highest = height * 0.52 - viewHeight / 2;
+    // The map can be moved so far up that nothing covers its lower end.
+    const lowest = -highest - viewHeight * this.getCoveredShare();
+    this.camera.position.x = THREE.MathUtils.euclideanModulo(this.camera.position.x + width / 2, width) - width / 2;
+    this.camera.position.y = lowest < highest
+      ? THREE.MathUtils.clamp(this.camera.position.y, lowest, highest)
+      : Math.min(0, lowest);
   }
 
   setView(x, y, zoom, { byUser = false } = {}) {

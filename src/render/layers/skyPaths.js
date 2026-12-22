@@ -4,8 +4,9 @@
  */
 import { GLOBE_RADIUS } from '../../shared/constants.js';
 import { equatorialToCartesian } from '../../shared/celestialFrame.js';
-import { EQUIRECT_HEIGHT, EQUIRECT_WIDTH, raDecToUV, spherePositionToUv, splitWrappedUvSegment } from '../../shared/uvUtils.js';
+import { EQUIRECT_HEIGHT, EQUIRECT_WIDTH, raDecToUV, spherePositionToUv, splitWrappedUvSegment, unwrapUvAroundReference } from '../../shared/uvUtils.js';
 import { getGreatCirclePoints } from '../../shared/geometryUtils.js';
+import { getGlobeFrame, getUprightTurn } from '../text/labelGeometry.js';
 
 const GREAT_CIRCLE_STEP = Math.PI / 60;
 
@@ -33,6 +34,21 @@ export function pushSkyPath(segments, points, mapType, style) {
       segments.push(uvToFlatPosition(start), uvToFlatPosition(end), style);
     });
   }
+}
+
+/** Angle from east at which text runs along a line from one globe position to another, at the point between them. */
+export function getTextTurn(start, end, mapType) {
+  if (mapType !== 'Globe') {
+    const [from, to] = [start, end].map(spherePositionToUv);
+    const { x, y } = uvToFlatPosition(from);
+    const target = uvToFlatPosition({ u: unwrapUvAroundReference(from.u, to.u), v: to.v });
+    return getUprightTurn(Math.atan2(target.y - y, target.x - x));
+  }
+  const { east, north } = getGlobeFrame({ x: start.x + end.x, y: start.y + end.y, z: start.z + end.z });
+  const along = direction => (
+    (end.x - start.x) * direction.x + (end.y - start.y) * direction.y + (end.z - start.z) * direction.z
+  );
+  return getUprightTurn(Math.atan2(along(north), along(east)));
 }
 
 /** Shortest path on the sky between two globe positions. */

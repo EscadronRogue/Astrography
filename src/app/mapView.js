@@ -1,10 +1,9 @@
 /**
- * @file What every map has in common: a WebGL canvas with stars and named
- * layers, a text canvas on top of it, star picking and resizing.
+ * @file What every map has in common: a WebGL canvas with stars, text and named
+ * layers, a canvas on top of it for rings and the legend, star picking and resizing.
  */
 import * as THREE from '../vendor/three.js';
 import { StarLayer } from '../render/layers/starLayer.js';
-import { LabelLayer } from '../render/layers/labelLayer.js';
 import { createProjector } from '../render/engine/screenSpace.js';
 import { disposeObject3D } from '../render/engine/renderUtils.js';
 import { configureRendererForCanvas, getClampedDevicePixelRatio } from '../shared/canvasSizing.js';
@@ -14,9 +13,9 @@ import { getStarLabels } from '../features/labels/starLabels.js';
 import { drawLegend, layoutLegend } from '../render/layers/legend.js';
 
 export const MAP_BACKGROUND = 0x070a12;
-const SELECTED_COLOR = '#ffcf7a';
-const HOVERED_COLOR = '#e7ecf5';
-/** So many of the best-known stars get their name placed before the constellations. */
+const SELECTED_COLOR = '#ffd58a';
+const HOVERED_COLOR = '#f2f5fb';
+/** So many of the best-known stars get their name placed before all other text. */
 const MAIN_STAR_COUNT = 15;
 /** Up to this many stars fit on the sky maps at their full size. */
 const UNCROWDED_STAR_COUNT = 600;
@@ -39,7 +38,8 @@ export class MapView {
 
     this.starLayer = new StarLayer({ sizeFactor: starSizeFactor });
     this.scene.add(this.starLayer.group);
-    this.labelLayer = new LabelLayer(['main-stars', 'directions', 'constellations', 'scale', 'stars', 'connections']);
+    this.text = this.createText(this.starLayer.uniforms);
+    this.scene.add(this.text.group);
     this.tools = this.canvas.parentElement.querySelector('.map-tools');
     /** Drawn layers by name: { signature, object }. */
     this.layers = new Map();
@@ -59,12 +59,22 @@ export class MapView {
 
   /* ---- Overridden by the individual maps ---- */
 
+  /** The SkyText or SpaceText of this map. Its text follows the size of the stars in `uniforms`. */
+  createText() {
+    throw new Error(`The map ${this.mapType} has no text.`);
+  }
+
+  /** What the text needs to know about the view, see SkyText.update() and SpaceText.update(). */
+  getTextView() {
+    return {};
+  }
+
   /** Scene position of a star on this map. */
   getStarPosition(star) {
     return star.truePosition;
   }
 
-  /** 0 (hidden) to 1 for text and rings at a scene position. */
+  /** 0 (hidden) to 1 for stars and rings at a scene position. */
   getVisibility() {
     return 1;
   }
@@ -74,8 +84,24 @@ export class MapView {
     return Math.min(1, (UNCROWDED_STAR_COUNT / Math.max(1, this.starSet.size)) ** 0.25);
   }
 
-  /** Overridden by the sky maps. */
-  updateStarSize() {}
+  /** Factor for the size of stars at a zoom. Overridden by the sky maps. */
+  getStarSizeFactor() {
+    return 1;
+  }
+
+  updateStarSize() {
+    this.starLayer.setSizeFactor(this.getStarSizeFactor(this.getZoom()));
+  }
+
+  /** 1 when the whole map is in view, more when it is closer. */
+  getZoom() {
+    return 1;
+  }
+
+  /** Scene units up to which the stars of one system share a name. */
+  getMergeDistance() {
+    return 0;
+  }
 
   updateCameraAspect(camera, width, height) {
     camera.aspect = width / height;
@@ -98,9 +124,10 @@ export class MapView {
     if (!this.starSet.has(this.hoveredStar)) this.hoveredStar = null;
     this.updateStarSize();
     this.starLayer.setStars(stars, star => this.getStarPosition(star));
-    const labels = getStarLabels(stars, star => this.getStarPosition(star));
-    this.labelLayer.setLabels('main-stars', labels.slice(0, MAIN_STAR_COUNT));
-    this.labelLayer.setLabels('stars', labels.slice(MAIN_STAR_COUNT));
+    const labels = getStarLabels(stars, star => this.getStarPosition(star), this.getMergeDistance());
+    this.text.setLabels('main-stars', labels.slice(0, MAIN_STAR_COUNT));
+    this.text.setLabels('stars', labels.slice(MAIN_STAR_COUNT));
+    this.text.setDiscs(labels);
     this.requestRender();
   }
 
@@ -109,17 +136,17 @@ export class MapView {
   }
 
   setStarNameOpacity(opacity) {
-    this.labelLayer.setOpacity('main-stars', opacity);
-    this.labelLayer.setOpacity('stars', opacity);
+    this.text.setOpacity('main-stars', opacity);
+    this.text.setOpacity('stars', opacity);
   }
 
   setLabels(source, labels) {
-    this.labelLayer.setLabels(source, labels);
+    this.text.setLabels(source, labels);
     this.requestRender();
   }
 
   setLabelOpacity(source, opacity) {
-    this.labelLayer.setOpacity(source, opacity);
+    this.text.setOpacity(source, opacity);
     this.requestRender();
   }
 
@@ -176,7 +203,7 @@ export class MapView {
     const rect = this.canvas.getBoundingClientRect();
     const x = clientX - rect.left;
     const y = clientY - rect.top;
-    const project = createProjector(this.camera, rect.width, rect.height);
+    const project = this.getProjector(this.camera, rect.width, rect.height, { x, y });
     const point = {};
     let best = null;
     let bestScore = Infinity;
@@ -196,7 +223,11 @@ export class MapView {
       }
     });
 
-    return bestScore < 0 ? best : (this.labelLayer.findStarAt(x, y) ?? best);
+    if (bestScore < 0) return best;
+    return this.text.findStarAt(x, y, {
+      project,
+      isVisible: (position, depth) => this.getVisibility(position.x, position.y, position.z, depth) > 0.05
+    }) ?? best;
   }
 
   /** Position of a star on the canvas in CSS pixels, or null if it is not in view. */
@@ -204,7 +235,7 @@ export class MapView {
     const position = this.getStarPosition(star);
     const { width, height } = this.size;
     const point = {};
-    if (!this.starSet.has(star) || !createProjector(this.camera, width, height)(position.x, position.y, position.z, point)) return null;
+    if (!this.starSet.has(star) || !this.getProjector(this.camera, width, height)(position.x, position.y, position.z, point)) return null;
     return point.x >= 0 && point.y >= 0 && point.x <= width && point.y <= height ? point : null;
   }
 
@@ -219,56 +250,49 @@ export class MapView {
 
   render() {
     if (!this.isVisible) return;
-    this.renderer.render(this.scene, this.camera);
+    this.updateText();
+    this.renderScene(this.renderer, this.camera);
     this.drawOverlay(this.overlayContext, this.camera, this.size.width, this.size.height, this.overlayRatio);
   }
 
+  /** Draws the scene with a camera of this map onto the screen or into a picture. */
+  renderScene(renderer, camera) {
+    renderer.render(this.scene, camera);
+  }
+
+  /** Projects scene positions to CSS pixels. The flat map repeats and takes the copy closest to `pointer`. */
+  getProjector(camera, width, height) {
+    return createProjector(camera, width, height);
+  }
+
+  updateText() {
+    const selected = this.state.selectedStarData;
+    this.text.setFocus([
+      this.hoveredStar !== selected && { star: this.hoveredStar, color: HOVERED_COLOR },
+      { star: selected, color: SELECTED_COLOR }
+    ].filter(focus => focus && focus.star));
+    // Names of the 3D map come and go slowly, so it goes on drawing until they are settled.
+    if (this.text.update(this.getTextView())) this.requestRender();
+  }
+
   /**
-   * Draws names, rings and the legend. Sizes are in CSS pixels, multiplied by `ratio`.
+   * Draws rings and the legend. Sizes are in CSS pixels, multiplied by `ratio`.
    * An export draws them onto the picture of the map and leaves out the hover ring.
    */
   drawOverlay(context, camera, width, height, ratio, { isExport = false } = {}) {
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     if (!isExport) context.clearRect(0, 0, width, height);
     const legend = layoutLegend(context, this.legend, width, height);
-    const project = createProjector(camera, width, height);
+    const project = this.getProjector(camera, width, height);
     const getVisibility = (x, y, z, depth) => this.getVisibility(x, y, z, depth, camera);
+    context.textAlign = 'left';
 
     if (!isExport && this.hoveredStar !== this.state.selectedStarData) {
       this.drawRing(context, this.hoveredStar, project, getVisibility, HOVERED_COLOR, 1.25);
     }
     this.drawRing(context, this.state.selectedStarData, project, getVisibility, SELECTED_COLOR, 2);
-    this.labelLayer.draw(context, {
-      width,
-      height,
-      firstStar: this.state.selectedStarData,
-      reserved: this.getReservedBoxes(legend, isExport),
-      project,
-      getVisibility,
-      forEachDisc: addDisc => this.forEachStarOnScreen(project, camera, addDisc),
-      getRadius: (label, pixelsPerUnit) => (label.star ? this.starLayer.getRadiusOnScreen(label.star, pixelsPerUnit) : 0)
-    });
     if (legend) drawLegend(context, legend);
     return legend;
-  }
-
-  /** Where names would be hidden under the legend or the buttons. */
-  getReservedBoxes(legend, isExport) {
-    const boxes = legend ? [legend] : [];
-    if (this.tools && !isExport) {
-      const { offsetLeft: x, offsetTop: y, offsetWidth: width, offsetHeight: height } = this.tools;
-      boxes.push({ x, y, width, height });
-    }
-    return boxes;
-  }
-
-  forEachStarOnScreen(project, camera, callback) {
-    const point = {};
-    this.starLayer.stars.forEach(star => {
-      const { x, y, z } = this.getStarPosition(star);
-      if (!project(x, y, z, point) || this.getVisibility(x, y, z, point.depth, camera) <= 0.05) return;
-      callback(point.x, point.y, this.starLayer.getRadiusOnScreen(star, point.scale));
-    });
   }
 
   drawRing(context, star, project, getVisibility, color, lineWidth) {
@@ -319,6 +343,7 @@ export class MapView {
     this.controls?.dispose();
     this.webglContextDisposer();
     this.starLayer.dispose();
+    this.text.dispose();
     this.layers.forEach(({ object }) => disposeObject3D(object));
     this.layers.clear();
     this.overlayCanvas.remove();

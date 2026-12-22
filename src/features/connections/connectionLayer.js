@@ -2,7 +2,7 @@
  * @file Draws connections: short ones are thick and bright, long ones thin and faint.
  */
 import { SegmentBuffer } from '../../render/layers/lineLayer.js';
-import { getSkyArc, pushSkyPath, uvToFlatPosition } from '../../render/layers/skyPaths.js';
+import { getSkyArc, getTextTurn, pushSkyPath, uvToFlatPosition } from '../../render/layers/skyPaths.js';
 import { interpolateHexColor, hexToUnitRgb } from '../../shared/colorParsing.js';
 import { GLOBE_RADIUS } from '../../shared/constants.js';
 import { EQUIRECT_HEIGHT, spherePositionToUv } from '../../shared/uvUtils.js';
@@ -10,7 +10,9 @@ import { hashString, mixHash } from '../../shared/hashUtils.js';
 
 const MIN_WIDTH = 0.8;
 const LONGEST_ALPHA = 0.35;
-const LABEL_SIZE = 10.5;
+const LABEL_SIZE = 10;
+/** Mixed into the color of a line for the number on it, which should be quieter than the line. */
+const LABEL_COLOR = '#9aa7c2';
 
 function getDistanceBounds(pairs) {
   let shortest = Infinity;
@@ -43,7 +45,7 @@ export function buildConnectionLayer(pairs, mapType, { width = 2, labelSize = 1 
   const labels = [];
   const { shortest, range } = getDistanceBounds(pairs);
 
-  pairs.forEach(({ starA, starB, distance }) => {
+  pairs.forEach(({ starA, starB, distance, pairKey }) => {
     const length = range > 0 ? (distance - shortest) / range : 0;
     const alpha = 1 + (LONGEST_ALPHA - 1) * length;
     const style = {
@@ -55,6 +57,7 @@ export function buildConnectionLayer(pairs, mapType, { width = 2, labelSize = 1 
 
     let middle;
     let span;
+    let turn;
     if (mapType === 'TrueCoordinates') {
       segments.push(starA.truePosition, starB.truePosition, style);
       middle = starA.truePosition.clone().lerp(starB.truePosition, 0.5);
@@ -67,6 +70,7 @@ export function buildConnectionLayer(pairs, mapType, { width = 2, labelSize = 1 
       pushSkyPath(segments, arc.slice(0, half + 1), mapType, { ...style, colorEnd: mid });
       pushSkyPath(segments, arc.slice(half), mapType, { ...style, color: mid });
       middle = mapType === 'Globe' ? arc[half] : uvToFlatPosition(spherePositionToUv(arc[half]));
+      turn = getTextTurn(arc[Math.max(0, half - 1)], arc[half + 1] ?? arc[half], mapType);
       span = starA.spherePosition.distanceTo(starB.spherePosition) * (mapType === 'Globe' ? 1 : EQUIRECT_HEIGHT / (Math.PI * GLOBE_RADIUS));
     }
 
@@ -75,12 +79,15 @@ export function buildConnectionLayer(pairs, mapType, { width = 2, labelSize = 1 
       y: middle.y,
       z: middle.z,
       centered: true,
+      raise: LABEL_SIZE * labelSize * 0.75,
       span,
+      turn,
+      key: `connection ${pairKey}`,
       text: formatConnectionDistance(distance),
       size: LABEL_SIZE * labelSize,
-      weight: 400,
-      color: interpolateHexColor(starA.displayColor, starB.displayColor, 0.5),
-      alpha: 0.6 + 0.4 * alpha,
+      color: interpolateHexColor(LABEL_COLOR, interpolateHexColor(starA.displayColor, starB.displayColor, 0.5), 0.4),
+      alpha: 0.5 + 0.35 * alpha,
+      growth: 0.15,
       distance
     });
   });

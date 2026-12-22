@@ -12,8 +12,7 @@ import { getCloudCells, pushCloudLines } from '../../clouds/cloudOverlay.js';
 import { buildConnectionLayer, getConnectionSignature } from '../../connections/connectionLayer.js';
 import {
   buildConstellationBoundaries,
-  buildGlobeConstellationNames,
-  getFlatConstellationNames,
+  getConstellationNames,
   paintConstellationFills
 } from '../../constellations/constellationLayer.js';
 import { getDensityCells } from '../../density/densityOverlay.js';
@@ -52,8 +51,11 @@ function remember(name, signature, compute) {
   return value;
 }
 
-/** Cells of one overlay together with the grid size they were sampled on. */
-function sampleOverlay(name, filters, requestedGridSize, settings, getCells) {
+/**
+ * Cells of one overlay together with the grid size they were sampled on. `reach` is
+ * how far around a place its stars matter.
+ */
+function sampleOverlay(name, filters, { requestedGridSize, reach = 0, settings }, getCells) {
   const { gridSize } = getBudgetedOverlayGridSettings(
     filters.minDistance,
     filters.maxDistance,
@@ -64,13 +66,15 @@ function sampleOverlay(name, filters, requestedGridSize, settings, getCells) {
   const signature = JSON.stringify([...range, ...settings]);
   const cells = remember(name, signature, () => {
     const sun = getViewpointPosition().multiplyScalar(-1);
-    return getCells(createCellGrid({ ...filters, gridSize }, sun));
+    return getCells(createCellGrid({ ...filters, gridSize, reach }, sun));
   });
-  return { name, cells, gridSize, requestedGridSize, signature };
+  return { name, cells, gridSize, requestedGridSize, reach, signature };
 }
 
-function getOverlays({ filters, clouds, allStars }) {
+export function getOverlays({ filters, clouds, allStars }) {
   const overlays = [];
+  // Every star of the catalogue counts, also those outside the shown range or hidden by a setting:
+  // a place next to a star that is not drawn is neither empty nor isolated.
   const getStarIndex = () => remember('star-index', getViewpointStarId(), () => (
     new PointIndex(allStars.map(star => star.truePosition), TYPICAL_STAR_SPACING)
   ));
@@ -83,7 +87,8 @@ function getOverlays({ filters, clouds, allStars }) {
       bottomPercent: filters.densityBottomPercent
     };
     overlays.push({
-      ...sampleOverlay('density', filters, filters.densityCellSize, Object.values(settings),
+      ...sampleOverlay('density', filters,
+        { requestedGridSize: filters.densityCellSize, reach: filters.density, settings: Object.values(settings) },
         cells => getDensityCells(cells, getStarIndex(), settings)),
       opacity: filters.densityOpacity
     });
@@ -91,14 +96,16 @@ function getOverlays({ filters, clouds, allStars }) {
   if (filters.enableIsolationFilter) {
     const settings = { minIsolation: filters.isolation, ignored: filters.isolationTolerance };
     overlays.push({
-      ...sampleOverlay('isolation', filters, filters.isolationCellSize, Object.values(settings),
+      ...sampleOverlay('isolation', filters,
+        { requestedGridSize: filters.isolationCellSize, reach: filters.isolation, settings: Object.values(settings) },
         cells => getIsolatedCells(cells, getStarIndex(), settings)),
       opacity: filters.isolationOpacity
     });
   }
   if (filters.dustCloudMode === 'density') {
     clouds.forEach(cloud => overlays.push({
-      ...sampleOverlay(`cloud-${cloud.name}`, filters, CLOUD_GRID_SIZE, [filters.cloudDensityRadius],
+      ...sampleOverlay(`cloud-${cloud.name}`, filters,
+        { requestedGridSize: CLOUD_GRID_SIZE, settings: [filters.cloudDensityRadius] },
         cells => getCloudCells(cells, cloud, filters.cloudDensityRadius)),
       opacity: filters.cloudDensityOpacity
     }));
@@ -149,14 +156,8 @@ function drawConstellations(map, filters, atSun) {
   map.setLayer('boundaries', showBoundaries && `${opacity}:${width}`, () => (
     showBoundaries ? buildConstellationBoundaries(mapType, { opacity, width }) : null
   ));
-  if (mapType === GLOBE) {
-    map.setLayer('constellation-names', showNames && constellationNameOpacity, () => (
-      showNames ? buildGlobeConstellationNames(constellationNameOpacity) : null
-    ));
-    return [];
-  }
   map.setLabelOpacity('constellations', constellationNameOpacity);
-  return showNames ? getFlatConstellationNames() : [];
+  return showNames ? getConstellationNames(mapType) : [];
 }
 
 function drawConnections(map, connections, filters) {

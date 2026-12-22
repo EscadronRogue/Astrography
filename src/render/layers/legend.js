@@ -1,7 +1,7 @@
 /**
  * @file The legend in the lower left corner of each map.
  */
-import { LABEL_FONT } from './labelLayer.js';
+import { LABEL_FONT } from '../text/glyphAtlas.js';
 
 const FONT = `500 11px ${LABEL_FONT}`;
 const MARGIN = 10;
@@ -47,7 +47,7 @@ export function layoutLegend(context, items, viewWidth, viewHeight) {
 
 export function drawLegend(context, { x, y, width, height, entries }) {
   context.save();
-  context.fillStyle = 'rgba(7, 10, 18, 0.78)';
+  context.fillStyle = 'rgba(7, 10, 18, 0.86)';
   context.beginPath();
   context.rect(x, y, width, height);
   context.fill();

@@ -98,18 +98,19 @@ function createUser(page, label) {
       await get(id).fill(String(value));
       await get(id).press('Enter');
     },
-    /** How many different colors a map shows. An empty map has one. */
-    async countColors(id) {
+    /** How many different colors a map shows, or its part to the right of a share of its width. An empty map has one. */
+    async countColors(id, from = 0) {
       const picture = await get(id).screenshot({ path: join(artifacts, `${label}-${id}.png`) });
-      return page.evaluate(async base64 => {
+      return page.evaluate(async ([base64, share]) => {
         const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
         const canvas = document.createElement('canvas');
         canvas.width = image.width;
         canvas.height = image.height;
         const context = canvas.getContext('2d');
         context.drawImage(image, 0, 0);
-        return new Set(new Uint32Array(context.getImageData(0, 0, image.width, image.height).data.buffer)).size;
-      }, picture.toString('base64'));
+        const left = Math.floor(image.width * share);
+        return new Set(new Uint32Array(context.getImageData(left, 0, image.width - left, image.height).data.buffer)).size;
+      }, [picture.toString('base64'), from]);
     },
     async checkMaps() {
       for (const id of MAPS) {
@@ -140,6 +141,22 @@ const TESTS = {
         await user.checkMaps();
         await user.screenshot('all-stars');
         await user.settle(() => user.setNumber('max-distance-number', 20));
+      },
+      async 'moves the sky map past its edge'(user) {
+        const { page } = user;
+        const map = user.get('uvMap');
+        await map.scrollIntoViewIfNeeded();
+        const { x, y, width, height } = await map.boundingBox();
+        // Twice, so that more than half of the view lies past 24 hours.
+        for (let round = 0; round < 2; round += 1) {
+          await page.mouse.move(x + width * 0.7, y + height / 2);
+          await page.mouse.down();
+          await page.mouse.move(x + width * 0.35, y + height / 2, { steps: 5 });
+          await page.mouse.up();
+        }
+        await page.waitForTimeout(300);
+        const colors = await user.countColors('uvMap', 0.6);
+        assert(colors > 200, `Nothing follows after 24 hours: ${colors} colors`);
       },
       async 'draws every overlay'(user) {
         for (const [panel, id] of [

@@ -18,7 +18,7 @@ import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipelin
 import { formatDistance } from '../features/filters/logic/starVisibility.js';
 import { initStarInteractions, selectStar, setupSelectionControls } from '../render/interactions/starInteractions.js';
 import { setTooltipActions } from '../render/interactions/tooltips.js';
-import { CONSTELLATION_FONT, LABEL_FONT } from '../render/layers/labelLayer.js';
+import { CONSTELLATION_FONT, LABEL_FONT } from '../render/text/glyphAtlas.js';
 import { logError } from '../shared/logger.js';
 import { endPerformanceMeasure, startPerformanceMeasure } from '../shared/performanceMetrics.js';
 import { scheduleAfterPaint, setRenderRequester } from '../shared/renderScheduler.js';

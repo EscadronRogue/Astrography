@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions.mjs';
 import { DEFAULT_FILTERS, findStar, loadCatalogue, readJson } from './support.mjs';
 import { applyFilters } from '../src/features/filters/pipeline/index.js';
+import { getOverlays } from '../src/features/filters/pipeline/drawMaps.js';
 import { getLegend } from '../src/features/filters/pipeline/legend.js';
 import { hiddenNames, hiddenStars } from '../src/features/filters/logic/starVisibility.js';
 import { loadStellarClassData } from '../src/features/filters/logic/stellarClassData.js';
@@ -23,7 +24,6 @@ import {
   getRuntimeOverlayMaxCells
 } from '../src/features/overlays/gridBudget.js';
 import { getShownPlanes } from '../src/features/planes/planeLayer.js';
-import { LabelLayer } from '../src/render/layers/labelLayer.js';
 import { layoutLegend } from '../src/render/layers/legend.js';
 import { PointIndex } from '../src/shared/pointIndex.js';
 
@@ -101,9 +101,11 @@ test('"visible to the naked eye" keeps bright stars only', () => {
 
 test('names carry the distance, except at the viewpoint', () => {
   const { stars: shown } = filter();
-  assertEqual(findStar(shown, 'Sol').displayName, 'Sol', 'No "(0 LY)"');
-  assertEqual(findStar(shown, 'Sirius A').displayName, 'Sirius A (8.7 LY)', 'Unit included');
-  assertEqual(findStar(filter({ showDistanceInLabels: false }).stars, 'Sirius A').displayName, 'Sirius A', 'Can be switched off');
+  const getLabel = star => [star.displayName, star.displayNote];
+  assertArrayEqual(getLabel(findStar(shown, 'Sol')), ['Sol', ''], 'No "0 LY"');
+  assertArrayEqual(getLabel(findStar(shown, 'Sirius A')), ['Sirius A', '8.7 LY'], 'Unit included');
+  const without = filter({ showDistanceInLabels: false }).stars;
+  assertArrayEqual(getLabel(findStar(without, 'Sirius A')), ['Sirius A', ''], 'Can be switched off');
 });
 
 test('looks follow the chosen rule', () => {
@@ -189,6 +191,35 @@ test('crowded and empty places are marked as such', () => {
   isolated.forEach(cell => assert(index.getNearestDistance(cell.x, cell.y, cell.z) >= 6, 'No star is closer than the limit'));
 });
 
+test('stars outside the shown range count as neighbours', () => {
+  const range = { minDistance: 0, maxDistance: 10 };
+  const sample = (allStars, name) => getOverlays({
+    clouds: [],
+    allStars,
+    filters: {
+      ...DEFAULT_FILTERS, ...range,
+      enableDensityFilter: name === 'density', density: 6, densityCellSize: 2, densityTolerance: 0, densityTopPercent: 10, densityBottomPercent: 10,
+      enableIsolationFilter: name === 'isolation', isolation: 5, isolationCellSize: 2, isolationTolerance: 0
+    }
+  })[0].cells;
+  const getNearest = ({ x, y, z }) => (
+    stars.reduce((nearest, { truePosition: at }) => Math.min(nearest, Math.hypot(at.x - x, at.y - y, at.z - z)), Infinity)
+  );
+  const isolated = sample(stars, 'isolation');
+  assert(isolated.every(cell => getNearest(cell) >= 5), 'No star of the whole catalogue is closer than 5 LY');
+
+  // If only the stars on the map counted, places near its edge would look isolated.
+  const near = stars.filter(star => star.viewpointDistance <= range.maxDistance);
+  const cells = createCellGrid({ ...range, gridSize: 2 });
+  const getIndex = list => new PointIndex(list.map(star => star.truePosition), 5);
+  const wrong = getIsolatedCells(cells, getIndex(near), { minIsolation: 5, ignored: 0 });
+  assert(wrong.length > isolated.length, `Fewer false alarms (${isolated.length} instead of ${wrong.length} places)`);
+
+  const settings = { radius: 6, ignored: 0, topPercent: 10, bottomPercent: 10 };
+  const toKeys = list => list.map(({ x, y, z, color }) => [x, y, z, color.r].join()).sort();
+  assertArrayEqual(toKeys(sample(stars, 'density')), toKeys(getDensityCells(cells, getIndex(stars), settings)), 'Crowded and empty space as well');
+});
+
 test('nothing is measured where the catalogue has no stars', () => {
   const cells = createCellGrid({ minDistance: 0, maxDistance: 100, gridSize: 10 });
   assert(cells.length > 0 && cells.every(cell => Math.hypot(cell.x, cell.y, cell.z) <= 95), 'Up to 95 LY from the Sun');
@@ -196,6 +227,11 @@ test('nothing is measured where the catalogue has no stars', () => {
   const shifted = createCellGrid({ minDistance: 0, maxDistance: 60, gridSize: 10 }, sunPosition);
   assert(shifted.every(cell => Math.hypot(cell.x - 60, cell.y, cell.z) <= 95), 'Also seen from another star');
   assert(shifted.some(cell => cell.x > 0) && !shifted.some(cell => cell.x < -40), 'Only on the side of the Sun');
+  const inner = createCellGrid({ minDistance: 0, maxDistance: 100, gridSize: 10, reach: 15 });
+  assert(
+    inner.length > 0 && inner.every(cell => Math.hypot(cell.x, cell.y, cell.z) <= 80),
+    'Nor where some of the surroundings are unknown'
+  );
 });
 
 test('the number of cells stays within bounds', () => {
@@ -237,66 +273,11 @@ test('clouds link neighbouring stars', () => {
 
 /** Draws nothing; every letter is half as wide as it is high. */
 function createFakeContext() {
-  const drawn = [];
   return {
-    drawn,
     font: '',
-    measureText(text) { return { width: text.length * parseFloat(this.font.split(' ')[1]) / 2 }; },
-    strokeText() {},
-    fillText(text) { drawn.push(text); }
+    measureText(text) { return { width: text.length * parseFloat(this.font.split(' ')[1]) / 2 }; }
   };
 }
-
-const VIEW = Object.freeze({
-  width: 400,
-  height: 200,
-  project(x, y, z, out) { return Object.assign(out, { x, y, depth: 1, scale: 10 }); },
-  getVisibility: () => 1,
-  getRadius: () => 5
-});
-const isOverlapping = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
-
-test('names never cover each other and never leave the map', () => {
-  const layer = new LabelLayer(['stars']);
-  let seed = 3;
-  const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  layer.setLabels('stars', Array.from({ length: 200 }, (_, index) => ({
-    x: random() * 400, y: random() * 200, z: 0, text: `Star number ${index}`, size: 12, color: '#fff', star: { index }
-  })));
-  layer.draw(createFakeContext(), { ...VIEW, reserved: [{ x: 0, y: 160, width: 150, height: 40 }] });
-  assert(layer.placed.length > 10 && layer.placed.length < 200, `Some names are left out (${layer.placed.length} placed)`);
-  layer.placed.forEach((box, index) => {
-    assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= 400 && box.y + box.height <= 200, `${box.text} is cut off`);
-    assert(!isOverlapping(box, { x: 0, y: 160, width: 150, height: 40 }), `${box.text} covers the legend`);
-    layer.placed.slice(index + 1).forEach(other => assert(!isOverlapping(box, other), `${box.text} covers ${other.text}`));
-  });
-});
-
-test('important names are placed first', () => {
-  const at = (text, star = {}) => ({ x: 200, y: 100, z: 0, text: text.padEnd(60, '.'), size: 12, color: '#fff', star });
-  const layer = new LabelLayer(['main', 'others']);
-  layer.setLabels('others', Array.from({ length: 30 }, (_, index) => at(`other ${index}`)));
-  layer.setLabels('main', [at('main')]);
-  const selected = {};
-  layer.setLabels('others', [...layer.sources.get('others').labels, at('selected', selected)]);
-  layer.draw(createFakeContext(), VIEW);
-  assert(layer.placed[0].text.startsWith('main'), 'Sources in their order');
-  assert(!layer.placed.some(box => box.star === selected), 'The last one finds no place');
-  layer.draw(createFakeContext(), { ...VIEW, firstStar: selected });
-  assertEqual(layer.placed[0].star, selected, 'The selected star always gets its name');
-  assertEqual(layer.findStarAt(layer.placed[0].x + 5, layer.placed[0].y + 5), selected, 'Names can be clicked');
-  layer.setOpacity('others', 0);
-  layer.draw(createFakeContext(), VIEW);
-  assertEqual(layer.placed.length, 1, 'Invisible names take no space');
-});
-
-test('the length of a short line is left out', () => {
-  const layer = new LabelLayer(['connections']);
-  const label = { x: 200, y: 100, z: 0, text: '4.2 LY', size: 10, color: '#fff', centered: true };
-  layer.setLabels('connections', [{ ...label, span: 1 }, { ...label, y: 50, span: 8 }]);
-  layer.draw(createFakeContext(), VIEW);
-  assertEqual(layer.placed.length, 1, 'Only the line that is longer than its text');
-});
 
 test('the legend explains what is on the map', () => {
   const { stars: shown } = filter();

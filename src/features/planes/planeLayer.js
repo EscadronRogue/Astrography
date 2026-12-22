@@ -3,7 +3,7 @@
  */
 import * as THREE from '../../vendor/three.js';
 import { SegmentBuffer, createLineLayer } from '../../render/layers/lineLayer.js';
-import { getSkyPosition, pushSkyPath, sampleSkyCurve } from '../../render/layers/skyPaths.js';
+import { getSkyPosition, getTextTurn, pushSkyPath, sampleSkyCurve } from '../../render/layers/skyPaths.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { equatorialToCartesian } from '../../shared/celestialFrame.js';
 import { eclipticToEquatorial, galacticToEquatorial } from './planeDefinitions.js';
@@ -11,7 +11,10 @@ import { eclipticToEquatorial, galacticToEquatorial } from './planeDefinitions.j
 const DISC_FILL = 0.22;
 const RING_STEPS = 180;
 const GRID_COLOR = '#7f8fb3';
-const SCALE_LABEL_COLOR = '#8d99b5';
+const SCALE_LABEL_COLOR = '#7d89a6';
+const SCALE_LABEL_SIZE = 10;
+/** Lifts text off the line it belongs to, in pixels. */
+const ABOVE_LINE = 8;
 
 /** The planes, in one color each on every map. */
 export const PLANES = Object.freeze({
@@ -79,19 +82,14 @@ export function buildPlane(plane, mapType, { opacity, radius }) {
 
 export function getGalacticDirectionLabels(mapType, radius) {
   return GALACTIC_DIRECTIONS.map(({ longitude, text }) => {
-    const { ra, dec } = galacticToEquatorial(longitude * Math.PI / 180, 0);
-    const position = mapType === 'TrueCoordinates'
-      ? new THREE.Vector3().copy(getSkyPosition(ra, dec, 'Globe')).setLength(radius * 1.05)
-      : getSkyPosition(ra, dec, mapType);
-    return {
-      x: position.x,
-      y: position.y,
-      z: position.z,
-      centered: true,
-      text,
-      size: 11.5,
-      color: PLANES.galactic.color
-    };
+    const [before, { ra, dec }, after] = [-1, 0, 1].map(step => galacticToEquatorial((longitude + step) * Math.PI / 180, 0));
+    const style = { centered: true, text, size: 11, color: PLANES.galactic.color, alpha: 0.75, growth: 0.15 };
+    if (mapType === 'TrueCoordinates') {
+      const { x, y, z } = new THREE.Vector3().copy(getSkyPosition(ra, dec, 'Globe')).setLength(radius * 1.05);
+      return { ...style, x, y, z };
+    }
+    const [start, end] = [before, after].map(direction => equatorialToCartesian(direction.ra, direction.dec, 1));
+    return { ...style, ...getSkyPosition(ra, dec, mapType), turn: getTextTurn(start, end, mapType), raise: ABOVE_LINE };
   });
 }
 
@@ -122,9 +120,10 @@ export function getDistanceRingLabels(maxDistance) {
     ...equatorialToCartesian(Math.PI / 2, 0, distance),
     centered: true,
     text: `${Number(distance.toFixed(1))} LY`,
-    size: 10.5,
+    raise: ABOVE_LINE,
+    size: SCALE_LABEL_SIZE,
     color: SCALE_LABEL_COLOR,
-    alpha: 0.9
+    alpha: 0.85
   }));
 }
 
@@ -143,10 +142,9 @@ export function buildSkyGrid(mapType) {
     }
     segments.pushPolyline(points, { color, width: 1, alpha });
   };
-  // Drawn from just inside both ends, so the flat map's left and right edges stay apart.
+  // Drawn to just before the end, which on the flat map would jump back to the other edge.
   const wrap = angle => Math.min(angle, 360 - 1e-7);
   for (let ra = 0; ra < 360; ra += GRID_STEP) pushCurve(dec => ({ ra, dec }), -90, 90, ra === 0 ? 0.3 : 0.13);
-  if (mapType !== 'Globe') pushCurve(dec => ({ ra: wrap(360), dec }), -90, 90, 0.3);
   for (let dec = -90 + GRID_STEP; dec < 90; dec += GRID_STEP) pushCurve(ra => ({ ra: wrap(ra), dec }), 0, 360, dec === 0 ? 0.3 : 0.13);
   return createLineLayer(segments, { renderOrder: 0 });
 }
@@ -156,7 +154,7 @@ export function getGlobeGridLabels() {
   const labels = [];
   const add = (ra, dec, text) => labels.push({
     ...getSkyPosition(ra * Math.PI / 180, dec * Math.PI / 180, 'Globe'),
-    centered: true, text, size: 10.5, color: SCALE_LABEL_COLOR, alpha: 0.85
+    centered: true, text, size: SCALE_LABEL_SIZE, raise: ABOVE_LINE, color: SCALE_LABEL_COLOR, alpha: 0.8, growth: 0.15
   });
   for (let hour = 0; hour < 24; hour += 3) add(hour * 15, 0, `${hour}h`);
   [-60, -30, 30, 60].forEach(dec => add(0, dec, `${dec > 0 ? '+' : '−'}${Math.abs(dec)}°`));

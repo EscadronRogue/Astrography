@@ -5,7 +5,7 @@ Maps of 9,500 stars within 100 light-years of the Sun, in the browser.
 ![The 3D map of the stars within 20 light-years](screenshots/3d-map.webp)
 
 - **3D map** – where the stars really are, with distance rings.
-- **Sky map** – the whole sky unrolled, by right ascension and declination.
+- **Sky map** – the whole sky unrolled, by right ascension and declination. It goes on past its left and right edges, so any part of the sky can be moved to the middle.
 - **Globe** – the same sky on a ball, seen from outside.
 
 You can search for a star by any of its names, open its details, and **look at everything from that star** instead of the Sun. The settings choose the distance range, spectral classes, colors and sizes, and add connections between neighbouring stars, crowded, empty and isolated space, interstellar clouds, constellations, and the planes of the galaxy, the ecliptic and the equator.
@@ -76,5 +76,6 @@ Some things worth knowing:
 
 - **One frame for everything.** `src/shared/celestialFrame.js` defines how sky directions become scene axes. The frame is right-handed, like space, so models and prints are not mirrored. All maps go through it.
 - **A change of settings** runs `src/features/filters/pipeline/filterPipeline.js`: read the form, choose the stars, then `drawMaps.js` redraws only the layers whose signature changed.
-- **Names are drawn on a canvas** above each map by `src/render/layers/labelLayer.js`, which leaves out what would overlap.
+- **All text is part of the maps.** `src/render/text/` draws names, distances and scales in the same scene as the stars: flat on the sky map, bent along the ground of the globe, and facing the viewer in the 3D map. On the two sky maps (`skyLayout.js`) every text has a fixed place that depends only on the zoom, so moving the map never makes it jump or vanish, and zooming in only adds more. In the 3D map (`spaceLayout.js`), where stars pass in front of each other, a name keeps its side and comes and goes in slow fades. What would overlap is left out.
+- **Crowded, empty and isolated space** is measured with every star of the catalogue, also those outside the shown range or hidden by a setting. Places are left out when part of what surrounds them lies beyond 95 light-years, where the catalogue ends (`src/features/overlays/cellGrid.js`).
 - **The printing kit** is built in a background worker. `src/vendor/csg.js` cuts the holes and numbers.
