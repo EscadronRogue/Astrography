@@ -2,6 +2,7 @@
  * @file Hovering, clicking and selecting stars on the maps.
  */
 import { cancelScheduledAnimationFrame, scheduleAnimationFrame } from '../../shared/renderScheduler.js';
+import { getPlaceTitle } from '../../features/places/placeLayer.js';
 import { hideTooltip, showTooltip } from './tooltips.js';
 
 /** How far from a star, in pixels, the pointer still counts as on it. */
@@ -44,7 +45,11 @@ export function initStarInteractions(ctx, map) {
     if (!areInteractionsEnabled()) return;
     const star = map.pickStar(event.clientX, event.clientY, TOLERANCE.mouse);
     map.setHoveredStar(star);
-    if (!star) map.canvas.style.cursor = map.pickPlace(event.clientX, event.clientY) ? 'pointer' : '';
+    if (!star) {
+      const place = map.pickPlace(event.clientX, event.clientY);
+      map.canvas.style.cursor = place ? 'pointer' : '';
+      map.showPlaceTitle(getPlaceTitle(place ?? ctx.state.selectedPlace));
+    }
     // The details of a selected star stay open; the ring still shows what is under the cursor.
     if (ctx.state.selectedStarData) return;
     if (star) showTooltip(star, event.clientX, event.clientY);
@@ -75,7 +80,7 @@ export function initStarInteractions(ctx, map) {
     if (event.pointerType !== 'mouse' && performance.now() - start.time > MAX_TAP_MS) return;
     const star = map.pickStar(event.clientX, event.clientY, getForPointer(TOLERANCE, event.pointerType));
     selectStar(ctx, star, { x: event.clientX, y: event.clientY });
-    // A click on the name of a sea or continent lights it up, one anywhere else ends that.
+    // A click on a sea or continent lights it up, another one there or anywhere else ends that.
     const place = star ? null : map.pickPlace(event.clientX, event.clientY);
     const { selectedPlace } = ctx.state;
     if (place !== selectedPlace && !star) ctx.selectPlace(place, map);
@@ -89,6 +94,7 @@ export function initStarInteractions(ctx, map) {
   const onPointerLeave = () => {
     latestMove = null;
     map.setHoveredStar(null);
+    map.showPlaceTitle(getPlaceTitle(ctx.state.selectedPlace));
     if (!ctx.state.selectedStarData) hideTooltip();
   };
 

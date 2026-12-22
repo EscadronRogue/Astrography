@@ -364,3 +364,19 @@
     max-height: 48vh;
   }
 }
+
+/* Names the sea or continent under the pointer. */
+.map-place {
+  position: absolute;
+  top: 12px;
+  left: 12px;
+  max-width: calc(100% - 200px);
+  margin: 0;
+  padding: 6px 10px;
+  border: 1px solid rgba(141, 153, 181, 0.3);
+  border-radius: 7px;
+  background: rgba(7, 10, 18, 0.78);
+  color: var(--fg);
+  font-size: 13px;
+  pointer-events: none;
+}

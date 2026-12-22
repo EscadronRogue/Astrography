@@ -103,6 +103,20 @@ export class SkyOverlay {
     return puff;
   }
 
+  /** Lets `paint` fill ImageData of a smaller size, which then covers the whole sky. */
+  paintImage({ width, height }, paint) {
+    const picture = this.canvas.ownerDocument.createElement('canvas');
+    Object.assign(picture, { width: width + 2 * SEAM, height });
+    const context = picture.getContext('2d');
+    const image = context.createImageData(width, height);
+    paint(image);
+    [0, -width, width].forEach(shift => context.putImageData(image, SEAM + shift, 0));
+    this.isEmpty = false;
+    const scale = this.canvas.width / width;
+    this.context.imageSmoothingQuality = 'high';
+    this.context.drawImage(picture, -SEAM * scale, 0, picture.width * scale, this.canvas.height);
+  }
+
   /**
    * Paints the bodies of a VolumeGrid (see volumeGrid.js) as they look from a viewpoint.
    *

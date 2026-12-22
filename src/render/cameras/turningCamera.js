@@ -14,6 +14,8 @@ const MAX_ZOOM = 24;
 /** In space the camera can go in between the stars. */
 const MIN_DISTANCE = 1;
 const HOME_DIRECTION = Object.freeze([0.25, 0.35, 1]);
+/** From higher up, to look into bodies that are cut open. */
+export const CUT_DIRECTION = Object.freeze([0.25, 0.85, 1]);
 const FAR_SIDE_VISIBILITY = 0.35;
 
 export class TurningCamera extends MapCamera {
@@ -24,7 +26,7 @@ export class TurningCamera extends MapCamera {
    */
   constructor({ surfaceRadius = 0, ballRadius = 0, contentRadius = surfaceRadius, ...options }) {
     super(new THREE.PerspectiveCamera(FIELD_OF_VIEW, 1, 0.1, 10000), options);
-    Object.assign(this, { surfaceRadius, ballRadius, contentRadius, isSurfaceOpaque: surfaceRadius > 0 });
+    Object.assign(this, { surfaceRadius, ballRadius, contentRadius, isSurfaceOpaque: surfaceRadius > 0, homeDirection: HOME_DIRECTION });
     this.resize(this.getViewSize());
     this.reset();
   }
@@ -87,7 +89,14 @@ export class TurningCamera extends MapCamera {
   }
 
   reset() {
-    this.setView(new THREE.Vector3(...HOME_DIRECTION), this.getHomeAltitude());
+    this.setView(new THREE.Vector3(...this.homeDirection), this.getHomeAltitude());
+  }
+
+  /** The side from which the map is seen at first. Moves the camera only if the user has not done so. */
+  setHomeDirection(direction = HOME_DIRECTION) {
+    if (direction === this.homeDirection) return;
+    this.homeDirection = direction;
+    if (!this.hasUserMoved) this.reset();
   }
 
   /** Turns the map so that something faces the viewer, and comes at least as close as `zoom`. */
@@ -136,12 +145,22 @@ export class TurningCamera extends MapCamera {
     if (after) this.turnBy(before.theta - after.theta, before.phi - after.phi);
   }
 
+  /** Everything that lies under a point of the page. */
+  getRay(clientX, clientY) {
+    const { x, y } = this.toViewPoint(clientX, clientY);
+    const { position } = this.camera;
+    return new THREE.Ray(position.clone(), new THREE.Vector3(x, y, 0.5).unproject(this.camera).sub(position).normalize());
+  }
+
+  /** The point of the ground of the globe under a point of the page, or null. */
+  getPointAt(clientX, clientY) {
+    return this.getRay(clientX, clientY)
+      .intersectSphere(new THREE.Sphere(new THREE.Vector3(), this.surfaceRadius), new THREE.Vector3());
+  }
+
   /** Direction from the middle of the globe to what lies under a point of the page, or null. */
   getGroundDirection(clientX, clientY) {
-    if (!this.surfaceRadius || clientX === undefined) return null;
-    const { x, y } = this.toViewPoint(clientX, clientY);
-    const ray = new THREE.Ray(this.camera.position, new THREE.Vector3(x, y, 0.5).unproject(this.camera).sub(this.camera.position).normalize());
-    const point = ray.intersectSphere(new THREE.Sphere(new THREE.Vector3(), this.surfaceRadius), new THREE.Vector3());
+    const point = this.surfaceRadius && clientX !== undefined ? this.getPointAt(clientX, clientY) : null;
     return point && new THREE.Spherical().setFromVector3(point);
   }
 

@@ -3,7 +3,7 @@
  *
  * On the globe text lies on the ground and bends with it, on the flat map it lies
  * in its plane, and in the 3D map it faces the viewer but shrinks and fades with
- * distance.
+ * distance. Names of bodies there are written on their skin.
  */
 import * as THREE from '../../vendor/three.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
@@ -24,6 +24,7 @@ const ALWAYS = 0.01;
 
 const DEFINES = Object.freeze({
   space: { IN_SPACE: 1 },
+  surface: { ON_SURFACE: 1, SKIN_TOLERANCE: '1.0' },
   globe: { ON_GLOBE: 1, MAX_BEND: MAX_BEND.toFixed(4) },
   flat: {}
 });
@@ -60,7 +61,18 @@ const VERTEX_SHADER = `
     float presence = mix(mix(0.8, 1.0, crowd), 1.0, smoothstep(1.0, 2.2, zoom / max(growth.y, 1.0))) * pow(max(zoom, 1.0), -tone.y);
     vInk.a *= smoothstep(growth.y * 0.97, growth.y, zoom) * max(tone.z, presence);
 
-    #ifdef IN_SPACE
+    #ifdef ON_SURFACE
+      // Here place and growth are the directions of the letter to the right and up. It is as large as the box says.
+      vInk = ink;
+      vec3 ground = anchor + place.xyz * text.x + growth * text.y;
+      vec3 toViewer = normalize(cameraPosition - ground);
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(ground, 1.0);
+      // Letters are flat and the skin is not. It may only hide them where it lies clearly in front of them.
+      vec4 nearer = projectionMatrix * modelViewMatrix * vec4(ground + toViewer * SKIN_TOLERANCE, 1.0);
+      gl_Position.z = nearer.z / nearer.w * gl_Position.w;
+      vInk.a *= smoothstep(0.08, 0.36, dot(normalize(cross(place.xyz, growth)), toViewer));
+      vInk.a *= mix(1.0, getStrength(gl_Position.w), 0.6);
+    #elif defined(IN_SPACE)
       vec4 clip = projectionMatrix * modelViewMatrix * vec4(anchor, 1.0);
       float radius = max(place.z * starScale * getPerspective(clip.w), MIN_STAR_RADIUS) * pixelRatio;
       float scale = pixelRatio * pow(zoom, growth.x) * getTextPerspective(clip.w);
@@ -167,7 +179,7 @@ export function createTextUniforms({ starScale }) {
 
 export class TextMesh {
   /**
-   * @param {'space'|'globe'|'flat'} placement
+   * @param {'space'|'surface'|'globe'|'flat'} placement
    * @param {Object} options.uniforms - From createTextUniforms().
    */
   constructor(atlas, placement, { uniforms, renderOrder = 3, haloStrength = 0.75 }) {
@@ -189,7 +201,7 @@ export class TextMesh {
       transparent: true,
       depthWrite: false,
       // The shader hides the far side of the globe. In the 3D map half a word behind a star would help nobody.
-      depthTest: false,
+      depthTest: placement === 'surface',
       side: THREE.DoubleSide,
       extensions: { derivatives: true }
     }));
@@ -265,6 +277,21 @@ export class TextMesh {
     const from = updateRange.count < 0 ? start : Math.min(start, updateRange.offset);
     const to = updateRange.count < 0 ? offset : Math.max(offset, updateRange.offset + updateRange.count);
     Object.assign(updateRange, { offset: from, count: to - from });
+    this.buffer.needsUpdate = true;
+  }
+
+  /** Replaces the text by single letters that lie anywhere, from SurfaceText.getLetters(). */
+  setLetters(letters) {
+    this.count = letters.length;
+    this.group.visible = this.count > 0;
+    if (!this.count) return;
+    this.reserve(this.count);
+    letters.forEach(({ point, right, up, box, cell, color, alpha, halo }, index) => {
+      const { r, g, b } = hexToUnitRgb(color, '#ffffff');
+      this.buffer.array.set([...point, ...box, ...cell, r, g, b, alpha, ...right, 0, ...up, halo, 0, 1, LONG_AGO], index * FLOATS_PER_GLYPH);
+    });
+    this.geometry.instanceCount = this.count;
+    Object.assign(this.buffer.updateRange, { offset: 0, count: this.count * FLOATS_PER_GLYPH });
     this.buffer.needsUpdate = true;
   }
 

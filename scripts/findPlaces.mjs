@@ -22,6 +22,8 @@ const LAND_LEVEL = 1.35;
 const MIN_DEPTH = 0.45;
 /** Smaller bodies and seas, as shares of the map, change too much when a few systems are left out. */
 const MIN_SHARE = 0.015;
+/** The same for bodies on their own. Smaller ones are hardly visible on a map. */
+const MIN_BODY_SHARE = 0.001;
 const SHARES = Object.freeze({ ocean: 0.1, sea: 0.025, continent: 0.05 });
 /** A passage is narrow up to this distance between its middle and the shore, in light-years. */
 const NARROW = 3;
@@ -294,7 +296,7 @@ export function findPlaces(systems, getConstellation) {
       if (seen.has(index) || !isIn(index)) return;
       const region = flood(index, isIn, touching);
       region.forEach(cell => seen.add(cell));
-      if (region.length / mappedCount >= MIN_SHARE) bodies.push(region);
+      if (region.length / mappedCount >= MIN_BODY_SHARE) bodies.push(region);
     });
     bodies.sort((left, right) => right.length - left.length);
 

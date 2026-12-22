@@ -43,6 +43,12 @@ export class MapView {
     this.overlayCanvas.setAttribute('aria-hidden', 'true');
     this.canvas.insertAdjacentElement('afterend', this.overlayCanvas);
     this.overlayContext = this.overlayCanvas.getContext('2d');
+    this.placeTitle = document.createElement('p');
+    this.placeTitle.className = 'map-place';
+    this.placeTitle.hidden = true;
+    this.overlayCanvas.insertAdjacentElement('afterend', this.placeTitle);
+    /** Finds the sea or continent at a point, see createPlaceFinder(). */
+    this.placeFinder = null;
 
     this.starLayer = new StarLayer({ lift: projection.isSky ? STAR_LIFT : 0 });
     this.text = projection.createText(this.starLayer.uniforms);
@@ -177,10 +183,10 @@ export class MapView {
     return Array.from(this.layers.keys());
   }
 
-  /** For layers whose materials have an `opacity` uniform. */
   setLayerOpacity(name, opacity) {
-    this.layers.get(name)?.object?.traverse(child => {
-      if (child.material?.uniforms?.opacity) child.material.uniforms.opacity.value = opacity;
+    this.layers.get(name)?.object?.traverse(({ material }) => {
+      if (material?.uniforms?.opacity) material.uniforms.opacity.value = opacity;
+      else if (material) material.opacity = opacity;
     });
     this.requestRender();
   }
@@ -232,9 +238,17 @@ export class MapView {
     return bestScore < 0 ? best : this.pickLabel(clientX, clientY)?.star ?? best;
   }
 
-  /** Name of the sea or continent whose label is under a point of the page. */
+  /** Name of the sea or continent at a point of the page, or null. */
   pickPlace(clientX, clientY) {
-    return this.pickLabel(clientX, clientY)?.place ?? null;
+    const label = this.pickLabel(clientX, clientY)?.place;
+    if (label || !this.placeFinder) return label ?? null;
+    return this.placeFinder(this.view, clientX, clientY);
+  }
+
+  /** Says in the corner of the map which place the pointer is on. */
+  showPlaceTitle(text) {
+    this.placeTitle.textContent = text ?? '';
+    this.placeTitle.hidden = !text;
   }
 
   pickLabel(clientX, clientY) {
@@ -306,6 +320,9 @@ export class MapView {
       zoom,
       minZoom: this.view.getMinZoom(),
       unit: this.view.getUnit(),
+      viewer: this.view.camera.position,
+      camera: this.camera,
+      mapSize: map.mapSize,
       reference: this.view.getDepths().reference,
       project,
       isInView: ({ x, y, z }) => this.view.getVisibility(x, y, z) > 0.5 && project(x, y, z, point) &&
@@ -409,6 +426,7 @@ export class MapView {
     this.layers.forEach(({ object }) => disposeObject3D(object));
     this.layers.clear();
     this.overlayCanvas.remove();
+    this.placeTitle.remove();
     this.renderer.dispose();
   }
 }

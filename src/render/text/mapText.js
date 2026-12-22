@@ -7,6 +7,7 @@ import { getGlyphAtlas } from './glyphAtlas.js';
 import { SIDES } from './labelGeometry.js';
 import { SkyLayout, ZOOM_STEP } from './skyLayout.js';
 import { SpaceLayout } from './spaceLayout.js';
+import { SurfaceText } from './surfaceText.js';
 import { FADE_IN, TextMesh, createTextUniforms } from './textMesh.js';
 
 /** Kinds of text. Those listed first get their place first. */
@@ -17,6 +18,8 @@ const CHANGE_BUDGET = 40;
 const FRAME_BUDGET = 6;
 
 const getKey = ({ label }) => label.key ?? label.text;
+/** Whether a label is one of SurfaceText. */
+const isOnSurface = label => Boolean(label.skin || label.flat);
 
 /**
  * Labels are { x, y, z, text, size, color } with optional
@@ -222,6 +225,10 @@ export class SpaceText extends MapText {
   constructor(starUniforms) {
     super('space', starUniforms);
     this.layout = new SpaceLayout(label => this.atlas.layoutText(label));
+    /** Names on the skin of bodies, below all other text. */
+    this.surface = new SurfaceText(label => this.atlas.layoutText(label));
+    this.surfaceMesh = new TextMesh(this.atlas, 'surface', { uniforms: this.uniforms, renderOrder: 5.8, haloStrength: 0.28 });
+    this.group.add(this.surfaceMesh.group);
   }
 
   /** Takes the view of SpaceLayout.update(). Returns whether it has to be called again soon. */
@@ -231,13 +238,18 @@ export class SpaceText extends MapText {
     if (this.isStale) {
       this.isStale = false;
       this.isFocusStale = true;
-      this.layout.setGroups(this.collectGroups());
+      const groups = this.collectGroups();
+      this.surface.setLabels(groups.flat().filter(isOnSurface));
+      this.layout.setGroups(groups.map(labels => labels.filter(label => !isOnSurface(label))));
     }
     const hasMoved = view.viewKey !== this.lastViewKey;
     this.lastViewKey = view.viewKey;
+    const names = this.surface.update({ ...view, discs: this.discs });
+    if (names.hasChanged || !this.isDrawn) this.surfaceMesh.setLetters(this.surface.getLetters());
     const { hasChanged, isBusy } = this.layout.update({
       ...view,
       hasMoved,
+      reserved: [...view.reserved, ...this.surface.boxes],
       discs: this.discs,
       firstLabel: this.labelsByStar.get(view.firstStar)
     });
@@ -246,7 +258,7 @@ export class SpaceText extends MapText {
       this.isFocusStale = true;
     }
     if (this.isFocusStale) this.drawFocus();
-    return isBusy;
+    return isBusy || names.isBusy;
   }
 
   getFocusSide(label) {
@@ -256,10 +268,17 @@ export class SpaceText extends MapText {
   /** Ends all fades, for a picture of the map. */
   finish() {
     this.layout.finish();
+    this.surface.finish();
     this.draw(this.layout.items);
+    this.surfaceMesh.setLetters(this.surface.getLetters());
   }
 
   findLabelAt(x, y) {
     return this.layout.findLabelAt(x, y);
+  }
+
+  dispose() {
+    super.dispose();
+    this.surfaceMesh.dispose();
   }
 }

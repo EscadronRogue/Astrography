@@ -9,12 +9,10 @@ import { buildBodies, paintBodies, toMapPoints } from '../overlays/bodyLayer.js'
 
 /** How much of what lies behind it a cloud covers on the sky, per light-year. */
 const SKY_ALPHA = 0.1;
-/** Gas has a softer skin than seas and continents, but more of a body. */
-const LOOK = Object.freeze([0.13, 0.32]);
 const LINE = Object.freeze({ width: 1, alpha: 0.4 });
 const LINE_STEP = 0.5;
 
-export const buildCloudVolumes = (grid, clouds) => buildBodies(grid, clouds, { softness: 1, look: LOOK });
+export const buildCloudVolumes = (grid, clouds) => buildBodies(grid, clouds, { softness: 1 });
 
 export const paintClouds = (skyOverlay, grid, clouds, filters) => (
   paintBodies(skyOverlay, grid, clouds, SKY_ALPHA * filters.cloudOpacity, filters)

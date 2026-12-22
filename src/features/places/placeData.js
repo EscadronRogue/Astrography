@@ -9,22 +9,24 @@ const FILE = 'data/places.json';
 
 /**
  * The kinds of places. Water is where stars are rare, land where they are many. An ocean, a continent or an
- * island is one body. All others are parts of it. `strength` makes narrow ones stand out, and a core is a
- * volume deep inside.
+ * island is one body. All others are parts of it: narrow ones, and cores deep inside.
  */
 export const PLACE_TYPES = Object.freeze({
-  ocean: { color: '#3f6fe6', label: 'Ocean', isWater: true, isBody: true },
-  sea: { color: '#35b3c9', label: 'Seas', isWater: true },
-  gulf: { color: '#5a9cf0', label: 'Gulf', isWater: true },
-  strait: { color: '#dff4ff', label: 'Straits', isWater: true, strength: 2.4 },
-  deep: { color: '#7c5cf0', label: 'Deep', isWater: true, isCore: true },
-  lake: { color: '#62c4e6', label: 'Lake', isWater: true, isBody: true },
-  continent: { color: '#83b04f', label: 'Continent', isBody: true },
-  highlands: { color: '#83b04f', label: 'Highlands' },
-  isthmus: { color: '#fff0b8', label: 'Isthmus', strength: 2.4 },
-  mountain: { color: '#f08a4b', label: 'Mountains', isCore: true },
-  island: { color: '#c2b23f', label: 'Island', isBody: true }
+  ocean: { color: '#3767ad', isWater: true, isBody: true },
+  sea: { color: '#4a86bd', isWater: true },
+  gulf: { color: '#4a86bd', isWater: true },
+  strait: { color: '#6fd2ff', isWater: true, isNarrow: true },
+  deep: { color: '#25407f', isWater: true, isCore: true },
+  lake: { color: '#5a95c4', isWater: true, isBody: true },
+  continent: { color: '#6f9a5c', isBody: true },
+  highlands: { color: '#93a35a' },
+  isthmus: { color: '#e8cf6a', isNarrow: true },
+  mountain: { color: '#c08a58', isCore: true },
+  island: { color: '#7f9a5c', isBody: true }
 });
+
+const WATER_COLORS = Object.freeze(['#4275c8', '#3fa3c6', '#7484dc', '#3191a6', '#5d93e4', '#8074d2', '#8a9ee8']);
+const LAND_COLORS = Object.freeze(['#7fae62', '#b7a65a', '#6fae8c', '#93b85a', '#a3b886', '#c2a86c', '#7dbd74']);
 
 let map = null;
 
@@ -62,12 +64,28 @@ export async function loadPlaces() {
   const response = await fetchWithTimeout(FILE);
   if (!response.ok) throw new Error(`Failed to load ${FILE}: ${response.status}`);
   const { cells, densities, places, ...data } = await response.json();
+  const { size, cellSize, radius } = data;
+  const numbers = decodeCells(cells, size);
   map = {
     ...data,
-    places: places.map((place, index) => ({ ...place, number: index + 1 })),
-    numbers: decodeCells(cells, data.size),
-    densities: decodeDensities(densities, data)
+    numbers,
+    densities: decodeDensities(densities, data),
+    places: places.map((place, index) => ({ ...place, number: index + 1 }))
   };
+  const counts = { water: 0, land: 0 };
+  map.places.forEach(place => {
+    /** Number of the ocean, continent or island it belongs to. */
+    place.body = getPlacePath(place).at(-1).number;
+    const { isWater, isCore, isNarrow, color } = PLACE_TYPES[place.type];
+    const colors = isWater ? WATER_COLORS : LAND_COLORS;
+    // Neighbors have different colors, so that one can tell them apart.
+    place.color = isCore || isNarrow ? color : colors[counts[isWater ? 'water' : 'land']++ % colors.length];
+    // The height above the Sun at which most of it is seen.
+    const own = getPlaceNumbers(place);
+    const layers = new Uint32Array(size);
+    numbers.forEach((number, index) => { if (own.has(number)) layers[Math.floor(index / size) % size] += 1; });
+    place.height = layers.indexOf(Math.max(...layers)) * cellSize - radius;
+  });
   return map.places;
 }
 

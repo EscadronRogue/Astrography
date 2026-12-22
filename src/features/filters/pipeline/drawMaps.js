@@ -4,6 +4,7 @@
  * Every layer has a signature of the settings it depends on and is only built
  * again when that signature changes.
  */
+import { CUT_DIRECTION } from '../../../render/cameras/turningCamera.js';
 import { createLineLayer } from '../../../render/layers/lineLayer.js';
 import { SkyOverlay } from '../../../render/layers/skyOverlay.js';
 import { PointIndex } from '../../../shared/pointIndex.js';
@@ -22,8 +23,9 @@ import { createCellGrid } from '../../overlays/cellGrid.js';
 import { createCellLayer, paintCells } from '../../overlays/cellLayer.js';
 import { getBudgetedOverlayGridSettings, getRuntimeOverlayMaxCells } from '../../overlays/gridBudget.js';
 import { getPlaceMap } from '../../places/placeData.js';
+import { getNamesNearCut, getPlaceLabels, hideCovered } from '../../places/placeLabels.js';
 import {
-  BACKGROUND, buildPlaceVolumes, buildSelectedPlace, getPlaceLabels, getSelectedPlace, paintPlaces
+  buildCutFace, buildPlaceBodies, buildSelectedPlace, createPlaceFinder, getPlaceLegend, getPlaceTitle, getSelectedPlace, paintPlaces
 } from '../../places/placeLayer.js';
 import {
   PLANES,
@@ -39,6 +41,8 @@ import { getLegend } from './legend.js';
 
 /** Usual distance between neighbouring stars, which makes a good bucket size for searches. */
 const TYPICAL_STAR_SPACING = 5;
+/** Opacity of other names and lines while seas and continents are shown. */
+const QUIET = Object.freeze({ starNames: 0.75, constellations: 0.3, constellationNames: 0 });
 
 let skyOverlay = null;
 const results = new Map();
@@ -120,7 +124,8 @@ function drawPlanes(map, filters, atSun) {
 }
 
 /** Hours and degrees on the sky, distance rings in space. */
-function drawScale(map, { showGrid, maxDistance }) {
+function drawScale(map, filters) {
+  const { showGrid, maxDistance } = filters;
   const { projection } = map;
   map.setLayer('grid', showGrid && (projection.isSky || maxDistance), () => {
     if (!showGrid) return null;
@@ -128,18 +133,23 @@ function drawScale(map, { showGrid, maxDistance }) {
   });
   // The flat map writes its hours and degrees along the edges.
   if (!showGrid || projection.drawScale) map.setLabels('scale', []);
-  else map.setLabels('scale', projection.isSky ? getSkyGridLabels(projection) : getDistanceRingLabels(projection, maxDistance));
+  else if (projection.isSky) map.setLabels('scale', getSkyGridLabels(projection));
+  else {
+    const labels = getDistanceRingLabels(projection, maxDistance);
+    map.setLabels('scale', arePlacesShown(filters) ? hideCovered(labels, filters) : labels);
+  }
 }
 
-function drawConstellations(map, filters, atSun) {
+function drawConstellations(map, filters, atSun, quiet) {
   const { projection } = map;
   const canShow = projection.isSky && atSun;
   const showBoundaries = canShow && filters.showConstellationBoundaries;
-  const { constellationLineOpacity: opacity, constellationLineWidth: width } = filters;
+  const { constellationLineWidth: width } = filters;
+  const opacity = filters.constellationLineOpacity * quiet.constellations;
   map.setLayer('boundaries', showBoundaries && `${opacity}:${width}`, () => (
     showBoundaries ? buildConstellationBoundaries(projection, { opacity, width }) : null
   ));
-  map.setLabelOpacity('constellations', filters.constellationNameOpacity);
+  map.setLabelOpacity('constellations', filters.constellationNameOpacity * quiet.constellationNames);
   map.setLabels('constellations', canShow && filters.showConstellationNames ? getConstellationNames(projection) : []);
 }
 
@@ -171,21 +181,31 @@ function drawClouds(map, cloudMap, clouds, filters) {
   map.setLabels('clouds', filters.showCloudNames ? getCloudLabels(projection, clouds, filters) : []);
 }
 
+const arePlacesShown = filters => filters.showPlaces && getPlaceMap() !== null;
+
 function drawPlaces(map, filters) {
   const { projection } = map;
-  const isOn = filters.showPlaces && getPlaceMap() !== null;
-  const { minDistance, maxDistance, showWater, showLand, showPlaceParts, placeOpacity } = filters;
+  const isOn = arePlacesShown(filters);
+  const { minDistance, maxDistance, placeView, cutPlaces, placeHeight, placeOpacity } = filters;
   const selected = isOn ? getSelectedPlace(filters) : null;
-  const hasVolumes = isOn && !projection.isSky;
-  const viewpoint = getViewpointStarId();
-  map.setLayer('places', hasVolumes && `${showWater}:${showLand}:${showPlaceParts}:${viewpoint}`, () => (
-    hasVolumes ? buildPlaceVolumes(filters) : null
-  ));
-  map.setLayerOpacity('places', placeOpacity * (selected ? BACKGROUND : 1));
-  const hasSelection = hasVolumes && selected !== null;
-  map.setLayer('selected-place', hasSelection && `${selected.name}:${viewpoint}`, () => (hasSelection ? buildSelectedPlace(selected) : null));
-  map.setLayerOpacity('selected-place', Math.min(1, placeOpacity * 1.3));
-  ['places', 'selected-place'].forEach(name => map.setLayerRange(name, minDistance, maxDistance));
+  if (!projection.isSky) {
+    const viewpoint = getViewpointStarId();
+    const setLayer = (name, isShown, signature, build) => {
+      map.setLayer(name, isShown && `${signature}:${viewpoint}`, () => (isShown ? build() : null));
+      map.setLayerOpacity(name, placeOpacity);
+      map.setLayerRange(name, minDistance, maxDistance);
+    };
+    const isCut = isOn && cutPlaces;
+    const cut = isCut ? placeHeight : '';
+    setLayer('places', isOn, [placeView, cut, selected?.name], () => buildPlaceBodies(filters, selected));
+    setLayer('selected-place', selected !== null, [selected?.name, cut], () => buildSelectedPlace(selected, filters));
+    setLayer('cut-face', isCut, [placeView, cut, minDistance, maxDistance, selected?.name], () => buildCutFace(filters, selected));
+    // What lies below the cut would only disturb the picture.
+    map.setLayerOpacity('cut-face', Math.min(1, 1.2 * placeOpacity));
+    map.view.setHomeDirection(isCut ? CUT_DIRECTION : undefined);
+  }
+  map.placeFinder = isOn ? createPlaceFinder(projection, filters) : null;
+  map.showPlaceTitle(isOn ? getPlaceTitle(selected?.name) : null);
   map.setLabels('places', isOn && filters.showPlaceNames ? getPlaceLabels(projection, filters) : []);
 }
 
@@ -203,14 +223,12 @@ function drawCells(map, overlays) {
 /** Density, isolation, clouds and constellation colors, painted once for all sky maps. */
 function updateSkyOverlay({ overlays, showFills, cloudMap, clouds, filters }) {
   skyOverlay ??= new SkyOverlay();
-  const showPlaces = filters.showPlaces && getPlaceMap() !== null;
+  const showPlaces = arePlacesShown(filters);
   const { minDistance, maxDistance, placeOpacity, cloudOpacity } = filters;
   const range = [minDistance, maxDistance, getViewpointStarId()];
   const signature = JSON.stringify([
     showFills,
-    showPlaces && [
-      ...range, placeOpacity, filters.showWater, filters.showLand, filters.showPlaceParts, getSelectedPlace(filters)?.name
-    ],
+    showPlaces && [...range, placeOpacity, getSelectedPlace(filters)?.name],
     clouds.length > 0 && [...range, cloudOpacity, clouds.map(({ name }) => name)],
     overlays.map(({ name, signature: own, opacity }) => [name, own, opacity])
   ]);
@@ -235,7 +253,9 @@ export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars,
     clouds,
     planes: getShownPlanes(filters, atSun)
   }) : [];
-  const names = getStarNames(stars);
+  // Among the names of seas and continents, others step back, and catalogue numbers would only be in the way.
+  const names = getStarNames(stars).filter(({ isMinor }) => !isMinor || !arePlacesShown(filters));
+  const quiet = arePlacesShown(filters) ? QUIET : { starNames: 1, constellations: 1, constellationNames: 1 };
 
   maps.forEach(map => {
     map.view.setContentRadius(filters.maxDistance);
@@ -243,12 +263,14 @@ export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars,
   });
   maps.filter(map => map.isVisible).forEach(map => {
     const { isSky } = map.projection;
-    drawConstellations(map, filters, atSun);
+    drawConstellations(map, filters, atSun, quiet);
     drawPlanes(map, filters, atSun);
     drawScale(map, filters);
     map.setStarOpacity(filters.starOpacity);
-    map.setStarNameOpacity(filters.starNameOpacity);
-    map.setStars(isSky ? skyStars : stars, names);
+    map.setStarNameOpacity(filters.starNameOpacity * quiet.starNames);
+    const isCut = !isSky && arePlacesShown(filters) && filters.cutPlaces;
+    const seen = isCut ? getNamesNearCut(names, filters) : names;
+    map.setStars(isSky ? skyStars : stars, !isSky && arePlacesShown(filters) ? hideCovered(seen, filters) : seen);
     drawConnections(map, isSky ? skyConnections : connections, filters);
     drawClouds(map, cloudMap, clouds, filters);
     drawPlaces(map, filters);
@@ -256,7 +278,7 @@ export function drawMaps(ctx, { filters, cloudMap, stars, connections, skyStars,
         overlays, cloudMap, clouds, filters, showFills: atSun && filters.showConstellationOverlay
       }));
     else drawCells(map, overlays);
-    map.setLegend(legend);
+    map.setLegend(filters.showLegend ? [...legend, ...getPlaceLegend(map.projection, filters)] : []);
   });
 
   return { overlays };

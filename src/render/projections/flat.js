@@ -3,7 +3,7 @@
  * past 24 hours of right ascension follow 0 hours.
  */
 import * as THREE from '../../vendor/three.js';
-import { equatorialToCartesian } from '../../shared/celestialFrame.js';
+import { equatorialToCartesian, wrapRightAscension } from '../../shared/celestialFrame.js';
 import { GLOBE_RADIUS } from '../../shared/constants.js';
 import {
   EQUIRECT_HEIGHT, EQUIRECT_WIDTH, spherePositionToUv, splitWrappedUvSegment, unwrapUvAroundReference
@@ -87,6 +87,10 @@ export const FLAT = Object.freeze({
   getLine: getSkyArc,
   getSkyPoint: (ra, dec) => equatorialToCartesian(ra, dec, GLOBE_RADIUS),
   toScene: point => uvToScene(spherePositionToUv(point)),
+  toDirection: ({ x, y }) => ({
+    ra: wrapRightAscension((x / EQUIRECT_WIDTH + 0.5) * 2 * Math.PI),
+    dec: Math.max(-1, Math.min(1, y / EQUIRECT_HEIGHT * 2)) * Math.PI / 2
+  }),
 
   /** A line that leaves the map at one edge enters it again at the other. */
   addSegment(segments, a, b, style) {

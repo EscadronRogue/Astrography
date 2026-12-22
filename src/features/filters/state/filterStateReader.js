@@ -67,10 +67,10 @@ export function readFilterState(form) {
 
     showPlaces: isOn('enable-places'),
     showPlaceNames: isOn('show-place-names'),
-    showWater: isOn('show-water'),
-    showLand: isOn('show-land'),
-    showPlaceParts: isOn('show-place-parts'),
-    placeOpacity: percent('place-opacity', 60),
+    placeView: data.get('place-view') ?? 'land',
+    cutPlaces: isOn('cut-places'),
+    placeHeight: number('place-height', 0),
+    placeOpacity: percent('place-opacity', 85),
 
     selectedDustClouds: data.getAll('dust-clouds'),
     showCloudNames: isOn('show-cloud-names'),

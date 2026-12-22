@@ -1,9 +1,9 @@
 /**
- * @file Shows bodies that fill a part of space, such as gas clouds, seas and continents. Their shapes
+ * @file Shows see-through bodies that fill a part of space, such as gas clouds. Their shapes
  * come from a VolumeGrid around the Sun (see volumeGrid.js).
  */
 import * as THREE from '../../vendor/three.js';
-import { buildSurface, createVolumeMesh } from '../../render/layers/volumeMesh.js';
+import { buildSurface, createGasMesh } from '../../render/layers/volumeMesh.js';
 import { cartesianToEquatorial } from '../../shared/celestialFrame.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
@@ -24,19 +24,18 @@ function getSurface(grid, number, softness) {
  *
  * @param {Array<{ number: number, color: string }>} bodies
  * @param {number} options.softness - Rounds of smoothing. Thin bodies would vanish after more than one.
- * @param {number[]} options.look - See createVolumeMesh().
  */
-export function buildBodies(grid, bodies, { softness = 2, look } = {}) {
+export function buildBodies(grid, bodies, { softness = 2 } = {}) {
   const group = new THREE.Group();
   bodies.forEach(({ number, color }) => {
     const surface = getSurface(grid, number, softness);
-    if (surface.indices.length) group.add(createVolumeMesh(surface, { color, grid, origin: getViewpointPosition(), look }));
+    if (surface.indices.length) group.add(createGasMesh(surface, { color, grid, origin: getViewpointPosition() }));
   });
   return group;
 }
 
 /** Shown distances from the viewpoint, as far as the grid reaches. */
-export function getReach({ radius }, { minDistance, maxDistance }) {
+function getReach({ radius }, { minDistance, maxDistance }) {
   return { from: minDistance, to: Math.min(maxDistance, radius + getViewpointPosition().length()) };
 }
 

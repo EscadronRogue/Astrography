@@ -1,5 +1,5 @@
 /**
- * @file Draws a region of space as a see-through body with a soft skin.
+ * @file Draws a region of space as a body: see-through like gas, or solid and lit.
  */
 import * as THREE from '../../vendor/three.js';
 import { hexToUnitRgb } from '../../shared/colorParsing.js';
@@ -106,79 +106,134 @@ export function buildSurface({ values, size: [layers, rows, columns], start }, l
   return { positions: relaxed, normals: getNormals(relaxed, indices), indices };
 }
 
+/** Light-years between the lines on solid bodies. */
+const LINE_GAP = 2;
+
 const VERTEX_SHADER = `
   ${VIEW_SHADER}
   uniform vec3 origin;
-  // Color, and how much stronger than usual this part of the skin is.
-  attribute vec4 tint;
-  varying vec4 vTint;
+  attribute vec3 tint;
+  varying vec3 vTint;
   varying vec3 vNormal;
   varying vec3 vToViewer;
+  varying float vHeight;
   varying float vDistance;
   varying float vStrength;
 
   void main() {
     vec3 place = position - origin;
+    vTint = tint;
+    vHeight = position.y;
     vDistance = length(place);
     vNormal = normal;
-    vTint = tint;
     vToViewer = cameraPosition - place;
     gl_Position = projectionMatrix * viewMatrix * vec4(place, 1.0);
     vStrength = getStrength(gl_Position.w);
   }
 `;
 
-const FRAGMENT_SHADER = `
+const SHADER_START = `
   uniform float opacity;
+  uniform float strength;
   uniform vec2 range;
-  uniform vec2 look;
-  varying vec4 vTint;
+  uniform float cut;
+  varying vec3 vTint;
   varying vec3 vNormal;
   varying vec3 vToViewer;
+  varying float vHeight;
   varying float vDistance;
   varying float vStrength;
 
   void main() {
-    if (vDistance < range.x || vDistance > range.y) discard;
-    // Like a soap bubble: clear in the middle, denser where the skin is seen at an angle. Gas has less of a skin.
-    float facing = abs(dot(normalize(vNormal), normalize(vToViewer)));
+    if (vDistance < range.x || vDistance > range.y || vHeight > cut) discard;
+    vec3 toViewer = normalize(vToViewer);
+    vec3 normal = normalize(vNormal);
+    float facing = abs(dot(normal, toViewer));
+`;
+
+/** Clear in the middle, denser where the skin is seen at an angle. */
+const GAS_SHADER = `${SHADER_START}
     float skin = 1.0 - facing;
-    gl_FragColor = vec4(vTint.rgb, min(1.0, vTint.a * opacity * vStrength * (look.x + look.y * skin * skin * skin)));
+    gl_FragColor = vec4(vTint, opacity * vStrength * (0.13 + 0.32 * skin * skin * skin));
   }
 `;
 
 /**
- * @param {Object} surface - From buildSurface().
- * @param {string} [options.color] - One color for all of it.
- * @param {Float32Array} [options.tints] - Or r, g, b and strength for every point.
- * @param {Object} options.grid - The VolumeGrid it was made from.
- * @param {{x: number, y: number, z: number}} options.origin - The viewpoint, seen from the Sun.
- * @param {number[]} options.look - Opacity of the middle, and how much is added at the edges.
- * The shown distances from the viewpoint are the uniform `range`.
+ * Lit from the upper left of the viewer, so its form shows from every side. Lines run around it at equal
+ * heights above the Sun, like on a hiking map, with a brighter one at the height of the Sun.
  */
-export function createVolumeMesh({ positions, normals, indices }, options) {
-  const { color, tints, grid: { cellSize, radius }, origin, look = [0.07, 0.5] } = options;
-  const { r, g, b } = hexToUnitRgb(color, '#ffffff');
-  const colors = tints ?? Float32Array.from({ length: positions.length / 3 * 4 }, (_, index) => [r, g, b, 1][index % 4]);
+const SOLID_SHADER = `
+  #define LINE_GAP ${LINE_GAP.toFixed(1)}
+${SHADER_START}
+    if (dot(normal, toViewer) < 0.0) normal = -normal;
+    vec3 seen = normalize((viewMatrix * vec4(normal, 0.0)).xyz);
+    float light = 0.5 + 0.5 * dot(seen, normalize(vec3(-0.45, 0.75, 0.55)));
+    vec3 color = vTint * (0.38 + 0.74 * light * light);
+    float step = fwidth(vHeight);
+    float line = 1.0 - smoothstep(0.4, 1.4, abs(fract(vHeight / LINE_GAP + 0.5) - 0.5) * LINE_GAP / step);
+    color *= 1.0 - 0.34 * line * (1.0 - smoothstep(0.15, 0.5, step / LINE_GAP));
+    color = mix(color, vec3(1.0), 0.45 * (1.0 - smoothstep(0.5, 1.6, abs(vHeight) / step)));
+    float edge = 1.0 - facing;
+    color += vTint * 0.35 * edge * edge * edge;
+    gl_FragColor = vec4(color, opacity * strength);
+  }
+`;
+
+function createGeometry({ positions, normals, indices }, { color, tints, grid: { cellSize, radius } }) {
   const geometry = new THREE.BufferGeometry();
+  const { r, g, b } = hexToUnitRgb(color ?? '#ffffff');
   geometry.setAttribute('position', new THREE.BufferAttribute(positions.map(value => value * cellSize - radius), 3));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  geometry.setAttribute('tint', new THREE.BufferAttribute(colors, 4));
+  geometry.setAttribute('tint', new THREE.BufferAttribute(
+    tints ?? Float32Array.from(positions, (_, index) => [r, g, b][index % 3]), 3
+  ));
   geometry.setIndex(indices);
+  return geometry;
+}
+
+function createMesh(geometry, fragmentShader, { origin, strength = 1, cut = Infinity, renderOrder = 0 }, options = {}) {
   const mesh = trackScreenUniforms(new THREE.Mesh(geometry, new THREE.ShaderMaterial({
     uniforms: {
       ...createScreenUniforms(),
       opacity: { value: 1 },
-      look: { value: new THREE.Vector2(...look) },
+      strength: { value: strength },
+      cut: { value: Math.min(cut, 1e6) },
       origin: { value: new THREE.Vector3(origin.x, origin.y, origin.z) },
       range: { value: new THREE.Vector2(0, 1e6) }
     },
     vertexShader: VERTEX_SHADER,
-    fragmentShader: FRAGMENT_SHADER,
+    fragmentShader,
+    extensions: { derivatives: true },
     transparent: true,
     depthWrite: false,
-    side: THREE.DoubleSide
+    side: THREE.DoubleSide,
+    ...options
   })));
-  mesh.renderOrder = 0;
+  mesh.renderOrder = renderOrder;
   return mesh;
+}
+
+/**
+ * @param {Object} surface - From buildSurface().
+ * @param {string} [options.color]
+ * @param {Float32Array} [options.tints] - Instead of one color: red, green and blue of every corner.
+ * @param {Object} options.grid - The VolumeGrid it was made from.
+ * @param {{x: number, y: number, z: number}} options.origin - The viewpoint, seen from the Sun.
+ * The shown distances from the viewpoint are the uniform `range`.
+ */
+export function createGasMesh(surface, options) {
+  return createMesh(createGeometry(surface, options), GAS_SHADER, options);
+}
+
+/**
+ * The same for a solid body. Only its nearest side is drawn, however many folds it has. With a `strength`
+ * below 1, what lies inside or behind it shines through. Nothing above the height `cut` is shown.
+ */
+export function createSolidMesh(surface, options) {
+  const geometry = createGeometry(surface, options);
+  const group = new THREE.Group();
+  // First only the depth, so that the farther sides are not drawn afterwards.
+  group.add(createMesh(geometry, SOLID_SHADER, options, { colorWrite: false, depthWrite: true }));
+  group.add(createMesh(geometry, SOLID_SHADER, { ...options, renderOrder: options.renderOrder + 0.05 }));
+  return group;
 }

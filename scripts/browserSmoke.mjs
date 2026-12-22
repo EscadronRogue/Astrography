@@ -184,6 +184,16 @@ const TESTS = {
         await user.screenshot('places');
         await user.settle(() => button.click());
         assert(await button.getAttribute('aria-pressed') === 'false', 'The sea is still selected');
+        assert(await user.get('place-view-sea').isChecked(), 'The 3D map does not show the seas');
+        const whole = await map.screenshot();
+        await user.openPanel('panel-places');
+        await user.settle(() => user.get('cut-places').check());
+        await user.settle(() => user.setNumber('place-height-number', 3));
+        await map.scrollIntoViewIfNeeded();
+        assert(!whole.equals(await map.screenshot()), 'The seas are not cut open');
+        await user.screenshot('places-cut');
+        await user.openPanel('panel-places');
+        await user.settle(() => user.get('cut-places').uncheck());
       },
       async 'finds a star and looks at the sky from there'(user) {
         await user.get('star-search-input').fill('gliese581');

@@ -2,7 +2,7 @@
  * @file The globe: the sky as a ball, seen from outside.
  */
 import * as THREE from '../../vendor/three.js';
-import { equatorialToCartesian } from '../../shared/celestialFrame.js';
+import { cartesianToEquatorial, equatorialToCartesian } from '../../shared/celestialFrame.js';
 import { GLOBE_RADIUS } from '../../shared/constants.js';
 import { TurningCamera } from '../cameras/turningCamera.js';
 import { GROUND_COLOR } from '../mapStyle.js';
@@ -29,6 +29,8 @@ export const GLOBE = Object.freeze({
   getLine: getSkyArc,
   getSkyPoint: (ra, dec) => equatorialToCartesian(ra, dec, GLOBE_RADIUS),
   toScene: point => point,
+  /** Where on the sky a point of the map is. */
+  toDirection: ({ x, y, z }) => cartesianToEquatorial(x, y, z),
   addSegment: (segments, a, b, style) => segments.push(a, b, style),
 
   /** Angle from east at which text runs along a line. */

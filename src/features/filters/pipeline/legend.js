@@ -5,7 +5,6 @@ import { GALACTIC_NORTH_COLOR, GALACTIC_SOUTH_COLOR, STELLAR_CLASS_NAMES } from 
 import { getAppearanceClass } from '../../../shared/stellarClassUtils.js';
 import { CROWDED_COLOR, EMPTY_COLOR } from '../../density/densityOverlay.js';
 import { ISOLATION_COLOR } from '../../isolation/isolationOverlay.js';
-import { getPlaceLegend } from '../../places/placeLayer.js';
 import { PLANES } from '../../planes/planeLayer.js';
 import { getStellarClassData } from '../logic/stellarClassData.js';
 
@@ -41,7 +40,6 @@ export function getLegend(filters, { stars, clouds = [], planes = [] }) {
       { color: toCss(EMPTY_COLOR), label: 'Empty space' }
     ] : []),
     ...(filters.enableIsolationFilter ? [{ color: toCss(ISOLATION_COLOR), label: 'Isolated space' }] : []),
-    ...(filters.showPlaces ? getPlaceLegend(filters) : []),
     ...clouds.map(({ name, color }) => ({ color, label: `${name} cloud` })),
     ...planes.map(plane => ({ color: PLANES[plane].color, label: PLANES[plane].label }))
   ];

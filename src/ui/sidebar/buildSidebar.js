@@ -4,7 +4,7 @@
 import { loadStellarClassData } from '../../features/filters/logic/stellarClassData.js';
 import { hiddenNames, hiddenStars } from '../../features/filters/logic/starVisibility.js';
 import { LOCAL_CLOUD } from '../../features/clouds/cloudModel.js';
-import { PLACE_TYPES, describePlace } from '../../features/places/placeData.js';
+import { describePlace } from '../../features/places/placeData.js';
 import { CATALOGUE_COMPLETE_LIMIT_LY, DUST_CLOUDS } from '../../shared/constants.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
 import { bindRangeItems, syncRangeItems } from './rangeControl.js';
@@ -130,7 +130,7 @@ export function buildPlaceList(places, onSelect) {
     button.className = 'place-button';
     const swatch = document.createElement('span');
     swatch.className = 'swatch';
-    swatch.style.background = PLACE_TYPES[place.type].color;
+    swatch.style.background = place.color;
     const name = document.createElement('span');
     name.className = 'place-name';
     name.textContent = place.name;

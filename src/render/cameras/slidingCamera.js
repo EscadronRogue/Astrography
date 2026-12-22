@@ -111,6 +111,13 @@ export class SlidingCamera extends MapCamera {
     this.setView(camera.position.x + point.x * camera.right * change, camera.position.y + point.y * camera.top * change, zoom, { byUser: true });
   }
 
+  /** What lies under a point of the page. */
+  getPointAt(clientX, clientY) {
+    const { camera } = this;
+    const { x, y } = this.toViewPoint(clientX, clientY);
+    return { x: camera.position.x + x * camera.right / camera.zoom, y: camera.position.y + y * camera.top / camera.zoom, z: 0 };
+  }
+
   /** Draws the ground and then every repetition of the map that is in view. */
   render(renderer, scene, camera) {
     const { x } = camera.position;

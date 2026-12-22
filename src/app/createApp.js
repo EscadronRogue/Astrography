@@ -36,7 +36,8 @@ const FONT_TIMEOUT_MS = 3000;
 /** Wait after a change, so a burst of changes causes one update. */
 const CHANGE_DELAY_MS = 60;
 /** While a slider is dragged the maps follow, as long as an update is quicker than this. */
-const LIVE_UPDATE_LIMIT_MS = 90;
+const LIVE_UPDATE_LIMIT_MS = 140;
+const LIVE_DELAY_MS = 15;
 
 const yieldToUI = () => new Promise(resolve => { scheduleAfterPaint(resolve); });
 
@@ -58,8 +59,10 @@ function updateStarCount({ filters, stars }) {
 }
 
 function createContext(form, maps, sidebar, requestRender) {
-  let lastDuration = 0;
   let timer = 0;
+  /** Name of the slider that moved since the last update, and how long updates took for each. */
+  let slider = '';
+  const durations = new Map();
   const ctx = {
     state,
     getMaps: () => maps,
@@ -69,6 +72,9 @@ function createContext(form, maps, sidebar, requestRender) {
 
     async applyFilters() {
       clearTimeout(timer);
+      timer = 0;
+      const changed = slider;
+      slider = '';
       const measure = startPerformanceMeasure('filters.apply');
       try {
         await buildAndApplyFilters(ctx);
@@ -76,7 +82,7 @@ function createContext(form, maps, sidebar, requestRender) {
         logError('Filter update failed:', error);
         notifyError('The maps could not be updated', error);
       } finally {
-        lastDuration = endPerformanceMeasure(measure).durationMs;
+        durations.set(changed, endPerformanceMeasure(measure).durationMs);
       }
     },
 
@@ -86,8 +92,10 @@ function createContext(form, maps, sidebar, requestRender) {
     },
 
     /** Updates the maps while a slider moves, unless that would make it stutter. */
-    scheduleLiveUpdate() {
-      if (lastDuration < LIVE_UPDATE_LIMIT_MS) ctx.scheduleFilters();
+    scheduleLiveUpdate(name) {
+      slider = name;
+      // An update that is already waiting is not put off, or nothing would change before the slider stops.
+      if (!timer && (durations.get(name) ?? 0) < LIVE_UPDATE_LIMIT_MS) timer = setTimeout(ctx.applyFilters, LIVE_DELAY_MS);
     },
 
     onFiltersApplied(result) {
@@ -142,10 +150,11 @@ function setupInteractions(ctx, maps) {
 async function selectPlace(ctx, maps, place, clickedMap) {
   state.selectedPlace = place?.name ?? null;
   if (place) {
-    const { isWater, isBody } = PLACE_TYPES[place.type];
-    ['enable-places', isWater ? 'show-water' : 'show-land', ...(isBody ? [] : ['show-place-parts'])].forEach(id => {
-      document.getElementById(id).checked = true;
-    });
+    document.getElementById('enable-places').checked = true;
+    const isWater = PLACE_TYPES[place.type].isWater ?? false;
+    document.getElementById(isWater ? 'place-view-sea' : 'place-view-land').checked = true;
+    // Where most of it is seen, if the bodies are cut open.
+    if (clickedMap?.projection.isSky !== false) document.getElementById('place-height-slider').value = place.height;
     ctx.syncControls();
     ctx.saveSettings();
   }
@@ -209,7 +218,7 @@ export async function bootstrapApp() {
       ctx.saveSettings();
     });
     form.addEventListener('input', event => {
-      if (event.target.type === 'range') ctx.scheduleLiveUpdate();
+      if (event.target.type === 'range') ctx.scheduleLiveUpdate(event.target.name);
     });
     await ctx.applyFilters();
 
