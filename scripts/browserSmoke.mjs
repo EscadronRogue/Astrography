@@ -192,6 +192,14 @@ const TESTS = {
         await user.settle(() => user.get('show-land').check());
         const whole = await map.screenshot();
         await user.openPanel('panel-places');
+        assert(!await user.get('show-plains').isChecked(), 'Beaches and plains would hide the rest of the 3D map');
+        await user.settle(() => user.page.getByRole('button', { name: /^Perseus Beach/ }).click());
+        assert(await user.get('show-plains').isChecked(), 'The selected beach is not shown');
+        await user.settle(() => user.page.getByRole('button', { name: /^Perseus Beach/ }).click());
+        await user.checkMaps();
+        await user.screenshot('plains');
+        await user.openPanel('panel-places');
+        await user.settle(() => user.get('show-plains').uncheck());
         await user.settle(() => user.get('cut-places').check());
         await user.settle(() => user.setNumber('place-height-number', 3));
         await map.scrollIntoViewIfNeeded();

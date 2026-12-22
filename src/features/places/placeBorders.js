@@ -128,9 +128,11 @@ export function getPictureBorders(seen, { columns, rows, wraps = false }, belong
 /**
  * Lines on the skin of a body where another part becomes the strongest, as lists of [x, y, z].
  * @param {Object} surface - `points` as x, y, z for every corner, and the `indices` of its triangles.
- * @param {Float32Array} weights - How strong each of `count` parts is at every corner.
+ * @param {Float32Array} weights - How strong each part is at every corner.
+ * @param {number[]} groups - A number for each part. Only parts with the same one have a border.
  */
-export function getSkinBorders({ points, indices }, weights, count) {
+export function getSkinBorders({ points, indices }, weights, groups) {
+  const count = groups.length;
   const strongest = Array.from({ length: weights.length / count }, (_, corner) => {
     let best = 0;
     for (let part = 1; part < count; part += 1) if (weights[corner * count + part] > weights[corner * count + best]) best = part;
@@ -155,7 +157,7 @@ export function getSkinBorders({ points, indices }, weights, count) {
     const corners = [indices[index], indices[index + 1], indices[index + 2]];
     const crossed = corners
       .map((corner, position) => [corner, corners[(position + 1) % 3]])
-      .filter(([from, to]) => strongest[from] !== strongest[to])
+      .filter(([from, to]) => strongest[from] !== strongest[to] && groups[strongest[from]] === groups[strongest[to]])
       .map(([from, to]) => getCrossing(from, to));
     if (crossed.length === 2) pieces.push(crossed);
     if (crossed.length === 3) {

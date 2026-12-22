@@ -17,6 +17,16 @@ globalThis.fetch = async path => {
   }
 };
 
+const PLACES = { minDistance: 0, maxDistance: 20, showPlaces: true, cutPlaces: false, placeHeight: 0, selectedPlace: null };
+/** Settings that show seas, land, or what lies in between. */
+export const PLACE_FILTERS = {
+  BOTH: { ...PLACES, showLand: true, showSeas: true },
+  LAND: { ...PLACES, showLand: true },
+  SEA: { ...PLACES, showSeas: true },
+  PLAINS: { ...PLACES, showPlains: true },
+  ALL: { ...PLACES, showLand: true, showSeas: true, showPlains: true }
+};
+
 export function getProjectPath(path) {
   return fileURLToPath(new URL(path, root));
 }

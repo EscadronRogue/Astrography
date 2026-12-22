@@ -3,7 +3,8 @@
  *
  * The number of systems around every point is smoothed and compared with the average. Everything below
  * sea level is water, everything above land level is land. What is connected is one body: an ocean, a
- * continent, an island. Bodies have parts, which are volumes inside of them: seas and gulfs around the
+ * continent, an island. In between lie a coast with beaches, which is a little emptier than the average, and
+ * plains, which are a little more crowded. Bodies have parts, which are volumes inside of them: seas and gulfs around the
  * emptiest points of an ocean, highlands around the most crowded points of a continent, straits and
  * isthmuses where a body is narrow, and at the extremes deeps and mountains.
  */
@@ -18,12 +19,16 @@ const SMOOTHING = 3;
 /** Densities, compared with the average, below which space is water and above which it is land. */
 const SEA_LEVEL = 0.7;
 const LAND_LEVEL = 1.35;
+/** Between them, beaches lie below the average and plains above it. */
+const AVERAGE = 1;
 /** Parts are only separate when the way between them rises this much above them (natural logarithm of the density). */
 const MIN_DEPTH = 0.45;
 /** Smaller bodies and seas, as shares of the map, change too much when a few systems are left out. */
 const MIN_SHARE = 0.015;
 /** The same for bodies on their own. Smaller ones are hardly visible on a map. */
 const MIN_BODY_SHARE = 0.001;
+/** Beaches and plains around smaller places have no name of their own. */
+const MIN_PLAIN_SHARE = 0.005;
 const SHARES = Object.freeze({ ocean: 0.1, sea: 0.025, continent: 0.05 });
 /** A passage is narrow up to this distance between its middle and the shore, in light-years. */
 const NARROW = 3;
@@ -240,6 +245,8 @@ function encodeDensities(densities) {
 }
 
 const capitalize = text => text[0].toUpperCase() + text.slice(1);
+/** "Boötes" for the Boötes Ocean. */
+const getNamesakeOf = ({ name }) => name.slice(0, name.lastIndexOf(' '));
 
 /**
  * @param {Object[]} systems - { name, x, y, z, distance, magnitude } of the brightest star of every system, seen from the Sun.
@@ -389,6 +396,42 @@ export function findPlaces(systems, getConstellation) {
     });
   });
 
+  // Between sea and land. Every beach belongs to the sea, and every plain to the land, that is reached first from it.
+  [
+    { types: ['coast', 'beach'], neighbors: ['ocean', 'lake', 'sea', 'gulf'], isIn: index => densities[index] >= SEA_LEVEL && densities[index] < AVERAGE },
+    { types: ['plains', 'plain'], neighbors: ['continent', 'island', 'highlands'], isIn: index => densities[index] >= AVERAGE && densities[index] <= LAND_LEVEL }
+  ].forEach(({ types: [bodyType, partType], neighbors, isIn }) => {
+    const rest = new Set(cells.keys().filter(index => cells[index].isMapped && isIn(index)));
+    let region = [];
+    while (rest.size > region.length) {
+      const [start] = rest;
+      const piece = flood(start, index => rest.has(index), touching);
+      piece.forEach(index => rest.delete(index));
+      if (piece.length > region.length) region = piece;
+    }
+    const isOpen = new Set(region);
+    const namesakes = new Map();
+    const bodies = places.filter(({ type }) => neighbors.includes(type));
+    bodies.forEach(place => place.region.forEach(index => namesakes.set(index, getNamesakeOf(place))));
+    const queue = [...namesakes.keys()].sort((left, right) => left - right);
+    for (let position = 0; position < queue.length; position += 1) {
+      touching[queue[position]].forEach(index => {
+        if (!isOpen.delete(index)) return;
+        namesakes.set(index, namesakes.get(queue[position]));
+        queue.push(index);
+      });
+    }
+    const members = region.filter(index => namesakes.has(index));
+    if (!members.length) return;
+    // Named like the largest body, around which most of it lies.
+    const main = getNamesakeOf(bodies[0]);
+    const body = add(bodyType, `${main} ${capitalize(bodyType)}`, members, null);
+    [...Map.groupBy(members, index => namesakes.get(index))]
+      .filter(([name, own]) => name !== main && own.length / mappedCount >= MIN_PLAIN_SHARE)
+      .sort(([, left], [, right]) => right.length - left.length)
+      .forEach(([name, own]) => add(partType, `${name} ${capitalize(partType)}`, own, body));
+  });
+
   const owners = new Map();
   places.forEach((place, index) => place.region.forEach(cell => owners.set(cell, index)));
   const isPartOf = (index, name) => index !== -1 && (
@@ -399,7 +442,7 @@ export function findPlaces(systems, getConstellation) {
     radius: GRID_RADIUS,
     cellSize: CELL,
     size,
-    levels: { sea: SEA_LEVEL, land: LAND_LEVEL },
+    levels: { sea: SEA_LEVEL, average: AVERAGE, land: LAND_LEVEL },
     places: places.map(({ type, name, parent, details }) => {
       const own = new Set(places.keys().filter(index => isPartOf(index, name)));
       const region = [...owners.keys()].filter(cell => own.has(owners.get(cell))).sort((left, right) => left - right);

@@ -243,6 +243,13 @@ function fitLetters(line, rooms, { widths, rows, fieldSize, minSize, maxSize, ma
   return best;
 }
 
+/** The part of a line that the letters fill, with as many points. */
+const cutPart = (line, { middle, length, total }) => line.map((_, index) => {
+  const position = Math.max(0, Math.min(SAMPLES - 1e-6, (middle + (index / SAMPLES - 0.5) * length / total) * SAMPLES));
+  const start = Math.floor(position);
+  return line[start].map((value, axis) => value + (line[start + 1][axis] - value) * (position - start));
+});
+
 const spreadLength = line => line.slice(1).reduce((sum, [x, y], index) => sum + Math.hypot(x - line[index][0], y - line[index][1]), 0);
 
 /**
@@ -302,9 +309,10 @@ function findLineInside(patch, grid, text) {
     return [3, 2, 1].map(degree => ({ curve: fitCurve(points, own, degree), value: stretchValue }));
   });
   [...curves, { curve: getLevelLine(patch, depths, grid), value: levelValue }].forEach(({ curve, value }) => {
-    const line = makeReadable(curve);
-    const found = fitLetters(line, line.map(getRoom), { ...text, fieldSize });
+    const found = fitLetters(curve, curve.map(getRoom), { ...text, fieldSize });
     if (!found) return;
+    // The name may only fill a part of the line, which has a direction of its own.
+    const line = makeReadable(cutPart(curve, found));
     const chord = [line.at(-1)[0] - line[0][0], line.at(-1)[1] - line[0][1]];
     const steepness = Math.abs(chord[1]) / (Math.hypot(...chord) || 1);
     // Long names along the area are better than large ones across it.
@@ -312,11 +320,6 @@ function findLineInside(patch, grid, text) {
     if (!best || score > best.score) best = { ...found, line, score };
   });
   if (!best) return null;
-  const { line, middle, length, total } = best;
-  const part = Array.from({ length: SAMPLES + 1 }, (_, index) => {
-    const position = Math.max(0, Math.min(SAMPLES - 1e-6, (middle + (index / SAMPLES - 0.5) * length / total) * SAMPLES));
-    const start = Math.floor(position);
-    return line[start].map((value, axis) => (value + (line[start + 1][axis] - value) * (position - start) + 0.5) * fieldSize);
-  });
-  return { points: part, size: best.size * fieldSize, spread: best.spread, choice: best.choice, length: length * fieldSize };
+  const points = best.line.map(point => point.map(value => (value + 0.5) * fieldSize));
+  return { points, size: best.size * fieldSize, spread: best.spread, choice: best.choice, length: best.length * fieldSize };
 }

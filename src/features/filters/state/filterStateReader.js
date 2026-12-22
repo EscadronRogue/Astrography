@@ -69,6 +69,7 @@ export function readFilterState(form) {
     showPlaceNames: isOn('show-place-names'),
     showLand: isOn('show-land'),
     showSeas: isOn('show-seas'),
+    showPlains: isOn('show-plains'),
     cutPlaces: isOn('cut-places'),
     placeHeight: number('place-height', 0),
     placeOpacity: percent('place-opacity', 85),

@@ -21,13 +21,18 @@ export function createVolumeGrid(radius, cellSize, getNumber) {
   return { numbers, size, cellSize, radius };
 }
 
-/** Number of the body at a point seen from the Sun. */
-export function getBodyNumber({ numbers, radius, cellSize, size }, x, y, z) {
+/** Index of the cell at a point seen from the Sun, or -1. */
+export function getCellIndex({ radius, cellSize, size }, x, y, z) {
   const i = Math.round((x + radius) / cellSize);
   const j = Math.round((y + radius) / cellSize);
   const k = Math.round((z + radius) / cellSize);
-  if (i < 0 || j < 0 || k < 0 || i >= size || j >= size || k >= size) return 0;
-  return numbers[(i * size + j) * size + k];
+  return i < 0 || j < 0 || k < 0 || i >= size || j >= size || k >= size ? -1 : (i * size + j) * size + k;
+}
+
+/** Number of the body at a point seen from the Sun, or 0. */
+export function getBodyNumber(grid, x, y, z) {
+  const index = getCellIndex(grid, x, y, z);
+  return index < 0 ? 0 : grid.numbers[index];
 }
 
 /** Rounds off a box of zeros and ones, a little along each axis. */

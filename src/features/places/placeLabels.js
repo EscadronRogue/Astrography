@@ -5,13 +5,12 @@
 import * as THREE from '../../vendor/three.js';
 import { AREA_STYLES } from '../../render/mapStyle.js';
 import { equatorialToCartesian } from '../../shared/celestialFrame.js';
-import { getBodyNumber } from '../../shared/volumeGrid.js';
+import { getCellIndex } from '../../shared/volumeGrid.js';
 import { PLACE_TYPES, getPlaceMap, getPlaceNumbers } from './placeData.js';
-import { SMALL_SHARE, getBodySkin, getCut, getSelectedPlace, getShownPart, getView, isShown, lookAround } from './placeLayer.js';
+import { SMALL_SHARE, getBodySkin, getCut, getPartOnSkin, getSelectedPlace, getView, isShown, lookAround, lookAtSelected } from './placeLayer.js';
 import { getPlaceInDirection } from './placeRelief.js';
 
-const WATER_NAME = '#d3e6fb';
-const LAND_NAME = '#f6efd8';
+const NAME_COLORS = Object.freeze({ water: '#d3e6fb', beach: '#fbf1da', plain: '#f1f5dc', land: '#f6efd8' });
 /** Strength of names while another place is selected. */
 const BACKGROUND_TEXT = 0.35;
 /** Light-years between two points at which a place is looked for: roughly, and where it matters. */
@@ -59,7 +58,7 @@ export function getPlaceAreas(filters) {
     return isCore || isNarrow ? 2 : 4;
   };
   return map.places.filter(place => isShown(place, filters)).sort((left, right) => getOrder(left) - getOrder(right) || right.share - left.share).map(place => {
-    const { isBody, isWater } = PLACE_TYPES[place.type];
+    const { isBody, zone } = PLACE_TYPES[place.type];
     const hasParts = isBody && map.places.some(({ parent }) => parent === place.name);
     const style = getStyle(place);
     const text = style.isUpperCase ? place.name.toUpperCase() : place.name;
@@ -72,7 +71,7 @@ export function getPlaceAreas(filters) {
       rows: getRows(text),
       isRepeated: !hasParts,
       isInside: place === selected,
-      color: isWater ? WATER_NAME : LAND_NAME,
+      color: NAME_COLORS[zone],
       alpha: chosen && !chosen.has(place.number) ? BACKGROUND_TEXT : 1
     };
   });
@@ -108,14 +107,15 @@ function createSpaceCast(filters, camera, width, height, area) {
   const ray = {};
   const setRay = createRays(camera, width, height, ray);
   const isSeen = map.places.map(place => (area ? area.numbers.has(place.number) : isShown(place, filters)));
-  const isSkinShown = place => PLACE_TYPES[place.type].isBody;
-  /** Number of the place at a distance along the ray, or 0. */
+  let cell = -1;
+  /** Number of the place at a distance along the ray, or 0. Its cell is kept in `cell`. */
   const getNumber = distance => {
     if (distance < from || distance > 1e6) return 0;
     const [x, y, z] = [ray.x + ray.right * distance, ray.y + ray.up * distance, ray.z + ray.back * distance];
     const gap = Math.sqrt(x * x + y * y + z * z);
     if (gap < from || gap > to || y + origin.y > cut) return 0;
-    const number = getBodyNumber(map, x + origin.x, y + origin.y, z + origin.z);
+    cell = getCellIndex(map, x + origin.x, y + origin.y, z + origin.z);
+    const number = cell < 0 ? 0 : map.numbers[cell];
     return number && isSeen[number - 1] ? number : 0;
   };
   return (left, top, out, isExact) => {
@@ -149,21 +149,21 @@ function createSpaceCast(filters, camera, width, height, area) {
     let number = 0;
     while (distance < end && !(number = getNumber(distance))) distance += step;
     if (!number) return;
-    out.number = area ? number : getShownPart(number).number;
+    out.number = area ? number : getPartOnSkin(cell);
     out.distance = distance;
     if (!isExact) return;
     const hit = [ray.x + ray.right * distance + origin.x, ray.y + ray.up * distance + origin.y, ray.z + ray.back * distance + origin.z];
     const place = area ? map.places.find(({ name }) => name === area.key) : map.places[map.places[number - 1].body - 1];
-    const { skin } = getBodySkin(area && !isSkinShown(place) ? place : map.places[place.body - 1]);
+    const { skin } = area ? getBodySkin(place) : getBodySkin(place, true);
     const ground = skin.project(hit, skin.getNormal(hit), 2) ?? { point: hit, normal: [-ray.right, -ray.up, -ray.back] };
     out.point = ground.point.map((value, axis) => value + ground.normal[axis] * LIFT - [origin.x, origin.y, origin.z][axis]);
     out.normal = ground.normal;
   };
 }
 
-/** Looks at a sky map. */
-function createSkyCast(projection, filters, camera, width, height) {
-  const { seen, grid } = lookAround(filters);
+/** Looks at a sky map. With an area only that place is seen, wherever it is lit up. */
+function createSkyCast(projection, filters, camera, width, height, area) {
+  const { seen, grid } = area ? lookAtSelected(filters) : lookAround(filters);
   const view = getView(filters);
   const ray = {};
   const setRay = createRays(camera, width, height, ray);
@@ -193,7 +193,7 @@ function createSkyCast(projection, filters, camera, width, height) {
     out.number = seen[row * grid.columns + column];
     if (!isExact) return;
     // Close to a border the exact place counts.
-    out.number = getPlaceInDirection(view, equatorialToCartesian(ra, dec)) || out.number;
+    if (!area) out.number = getPlaceInDirection(view, equatorialToCartesian(ra, dec)) || out.number;
     out.point = [point.x, point.y, point.z];
     out.normal = normal;
   };
@@ -202,7 +202,7 @@ function createSkyCast(projection, filters, camera, width, height) {
 /** Creates the function that AreaText.setAreas() needs to see which place is where. */
 export const createPlaceCast = (projection, filters) => (camera, width, height, area) => (
   projection.isSky
-    ? createSkyCast(projection, filters, camera, width, height)
+    ? createSkyCast(projection, filters, camera, width, height, area)
     : createSpaceCast(filters, camera, width, height, area)
 );
 

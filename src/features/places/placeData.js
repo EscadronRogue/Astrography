@@ -1,6 +1,6 @@
 /**
- * @file The seas and continents around the Sun: regions with few or many star systems, and their
- * parts. scripts/findPlaces.mjs finds them in the catalogue.
+ * @file The landscape around the Sun: seas with few star systems, continents with many, beaches and plains in
+ * between, and the parts of all of them. scripts/findPlaces.mjs finds them in the catalogue.
  */
 import { fetchWithTimeout } from '../../data/fetchWithTimeout.js';
 import { getBodyNumber } from '../../shared/volumeGrid.js';
@@ -8,32 +8,51 @@ import { getBodyNumber } from '../../shared/volumeGrid.js';
 const FILE = 'data/places.json';
 
 /**
- * The kinds of places. Water is where stars are rare, land where they are many. An ocean, a continent or an
- * island is one body. All others are parts of it: narrow ones, and cores deep inside.
+ * The zones of the landscape, from the emptiest to the most crowded space. Each lies between two levels of the
+ * place map. `setting` and `input` show it on the maps. Bodies have one of the `bodies` colors, and `tints` tell
+ * their parts apart. Zones with the same `skin` are drawn as one layer in space: each alone would be too thin.
  */
-export const PLACE_TYPES = Object.freeze({
-  ocean: { color: '#3767ad', isWater: true, isBody: true },
-  sea: { color: '#4a86bd', isWater: true },
-  gulf: { color: '#4a86bd', isWater: true },
-  strait: { color: '#6fd2ff', isWater: true, isNarrow: true },
-  deep: { color: '#25407f', isWater: true, isCore: true },
-  lake: { color: '#5a95c4', isWater: true, isBody: true },
-  continent: { color: '#6f9a5c', isBody: true },
-  highlands: { color: '#93a35a' },
-  isthmus: { color: '#e8cf6a', isNarrow: true },
-  mountain: { color: '#c08a58', isCore: true },
-  island: { color: '#7f9a5c', isBody: true }
+export const ZONES = Object.freeze({
+  water: {
+    setting: 'showSeas', input: 'show-seas', from: null, to: 'sea', bodies: ['#3f74c4'],
+    tints: ['#37a6cc', '#8a84e0', '#2f9aa0', '#7fb0f4', '#6f62c8', '#9fc0f0']
+  },
+  beach: {
+    setting: 'showPlains', input: 'show-plains', from: 'sea', to: 'average', skin: 'plains', bodies: ['#cdb98c'],
+    tints: ['#e6cf9a', '#b8a68c', '#dcb887', '#c9c4a0', '#e0c4a4', '#b9a878']
+  },
+  plain: {
+    setting: 'showPlains', input: 'show-plains', from: 'average', to: 'land', skin: 'plains', bodies: ['#a3b47c'],
+    tints: ['#b9c98a', '#8fae86', '#c2bf7e', '#9cc09a', '#adb06c']
+  },
+  land: {
+    setting: 'showLand', input: 'show-land', from: 'land', to: null,
+    bodies: ['#74a868', '#9db458', '#b5a45e', '#c0a470', '#a3a874'], tints: ['#cdb457', '#54b45a', '#a9cf6a']
+  }
 });
 
-/** Main colors of the bodies, and tints that tell their parts apart. */
-const BODY_COLORS = Object.freeze({
-  water: Object.freeze(['#3f74c4']),
-  land: Object.freeze(['#74a868', '#9db458', '#b5a45e', '#c0a470', '#a3a874'])
+/**
+ * The kinds of places. Oceans, continents and islands are bodies of their own, and so are the coast and the plains
+ * between them. All others are parts of a body: narrow ones, and cores deep inside.
+ */
+export const PLACE_TYPES = Object.freeze({
+  ocean: { zone: 'water', isBody: true },
+  sea: { zone: 'water' },
+  gulf: { zone: 'water' },
+  strait: { zone: 'water', isNarrow: true, color: '#6fd2ff' },
+  deep: { zone: 'water', isCore: true, color: '#25407f' },
+  lake: { zone: 'water', isBody: true },
+  coast: { zone: 'beach', isBody: true },
+  beach: { zone: 'beach' },
+  plains: { zone: 'plain', isBody: true },
+  plain: { zone: 'plain' },
+  continent: { zone: 'land', isBody: true },
+  highlands: { zone: 'land' },
+  isthmus: { zone: 'land', isNarrow: true, color: '#e8cf6a' },
+  mountain: { zone: 'land', isCore: true, color: '#c08a58' },
+  island: { zone: 'land', isBody: true }
 });
-const PART_TINTS = Object.freeze({
-  water: Object.freeze(['#37a6cc', '#8a84e0', '#2f9aa0', '#7fb0f4', '#6f62c8', '#9fc0f0']),
-  land: Object.freeze(['#cdb457', '#54b45a', '#a9cf6a'])
-});
+
 /** Share of its tint in the color of a part. The rest is the color of the body it belongs to. */
 const TINT_SHARE = 0.42;
 
@@ -86,16 +105,16 @@ export async function loadPlaces() {
     densities: decodeDensities(densities, data),
     places: places.map((place, index) => ({ ...place, number: index + 1 }))
   };
-  const counts = { bodies: { water: 0, land: 0 }, parts: { water: 0, land: 0 } };
+  const counts = Object.fromEntries(Object.keys(ZONES).map(zone => [zone, { bodies: 0, parts: 0 }]));
   map.places.forEach(place => {
-    /** Number of the ocean, continent or island it belongs to. */
+    /** Number of the body it belongs to. */
     place.body = getPlacePath(place).at(-1).number;
-    const { isWater, isBody, isCore, isNarrow, color } = PLACE_TYPES[place.type];
-    const kind = isWater ? 'water' : 'land';
-    if (isBody) place.color = BODY_COLORS[kind][counts.bodies[kind]++ % BODY_COLORS[kind].length];
+    const { zone, isBody, isCore, isNarrow, color } = PLACE_TYPES[place.type];
+    const { bodies, tints } = ZONES[zone];
+    if (isBody) place.color = bodies[counts[zone].bodies++ % bodies.length];
     else if (isCore) place.color = color;
     else {
-      const tint = isNarrow ? color : PART_TINTS[kind][counts.parts[kind]++ % PART_TINTS[kind].length];
+      const tint = isNarrow ? color : tints[counts[zone].parts++ % tints.length];
       place.color = mixColors(map.places[place.body - 1].color, tint, TINT_SHARE);
     }
     // The height above the Sun at which most of it is seen.
@@ -135,6 +154,9 @@ export function getPlacePoint({ point, anchors }) {
   const [x, y, z] = point ?? anchors[0];
   return { x, y, z };
 }
+
+/** The zone of a place, one of ZONES. */
+export const getZone = ({ type }) => ZONES[PLACE_TYPES[type].zone];
 
 /** One line about a place, for the list in the settings. */
 export function describePlace({ type, share, systems, between, width, gap, peak }) {

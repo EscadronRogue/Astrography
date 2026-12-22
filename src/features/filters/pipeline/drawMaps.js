@@ -26,7 +26,7 @@ import { getPlaceMap } from '../../places/placeData.js';
 import { createPlaceCast, createPlaceFinder, getPlaceAreas } from '../../places/placeLabels.js';
 import {
   buildCutFace, buildPlaceBodies, buildPlaceBorders, buildPlaceSkyBorders, buildSelectedPlace, getPlaceLegend, getPlaceTitle,
-  getSelectedPlace, paintPlaces
+  getSelectedPlace, getShownZones, paintPlaces
 } from '../../places/placeLayer.js';
 import {
   PLANES,
@@ -179,11 +179,12 @@ const arePlacesShown = filters => filters.showPlaces && getPlaceMap() !== null;
 function drawPlaces(map, filters) {
   const { projection } = map;
   const isOn = arePlacesShown(filters);
-  const { minDistance, maxDistance, showLand, showSeas, cutPlaces, placeHeight, placeOpacity } = filters;
+  const { minDistance, maxDistance, cutPlaces, placeHeight, placeOpacity } = filters;
+  const zones = Object.values(getShownZones(filters));
   const selected = isOn ? getSelectedPlace(filters) : null;
   const viewpoint = getViewpointStarId();
   if (projection.isSky) {
-    const signature = isOn && !selected && [minDistance, maxDistance, showLand, showSeas, viewpoint].join();
+    const signature = isOn && !selected && [minDistance, maxDistance, ...zones, viewpoint].join();
     map.setLayer('place-borders', signature, () => (signature ? buildPlaceSkyBorders(projection, filters) : null));
     map.setLayerOpacity('place-borders', placeOpacity);
   } else {
@@ -194,10 +195,10 @@ function drawPlaces(map, filters) {
     };
     const isCut = isOn && cutPlaces;
     const cut = isCut ? placeHeight : '';
-    setLayer('places', isOn, [showLand, showSeas, cut, selected?.name], () => buildPlaceBodies(filters, selected));
+    setLayer('places', isOn, [...zones, cut, selected?.name], () => buildPlaceBodies(filters, selected));
     setLayer('selected-place', selected !== null, [selected?.name, cut], () => buildSelectedPlace(selected, filters));
-    setLayer('cut-face', isCut, [showLand, showSeas, cut, minDistance, maxDistance, selected?.name], () => buildCutFace(filters, selected));
-    setLayer('place-borders', isOn, [showLand, showSeas, cut, minDistance, maxDistance, selected?.name], () => buildPlaceBorders(filters, selected));
+    setLayer('cut-face', isCut, [...zones, cut, minDistance, maxDistance, selected?.name], () => buildCutFace(filters, selected));
+    setLayer('place-borders', isOn, [...zones, cut, minDistance, maxDistance, selected?.name], () => buildPlaceBorders(filters, selected));
     // What lies below the cut would only disturb the picture.
     map.setLayerOpacity('cut-face', Math.min(1, 1.2 * placeOpacity));
     map.view.setHomeDirection(isCut ? CUT_DIRECTION : undefined);
@@ -226,7 +227,7 @@ function updateSkyOverlay({ overlays, showFills, cloudMap, clouds, filters }) {
   const range = [minDistance, maxDistance, getViewpointStarId()];
   const signature = JSON.stringify([
     showFills,
-    showPlaces && [...range, filters.showLand, filters.showSeas, placeOpacity, getSelectedPlace(filters)?.name],
+    showPlaces && [...range, ...Object.values(getShownZones(filters)), placeOpacity, getSelectedPlace(filters)?.name],
     clouds.length > 0 && [...range, cloudOpacity, clouds.map(({ name }) => name)],
     overlays.map(({ name, signature: own, opacity }) => [name, own, opacity])
   ]);

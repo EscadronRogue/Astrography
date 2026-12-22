@@ -13,9 +13,9 @@ import { hexToUnitRgb } from '../../shared/colorParsing.js';
 import { getViewpointPosition } from '../../shared/viewpoint.js';
 import { cutBox, getBody, getBodyNumber, smoothBox } from '../../shared/volumeGrid.js';
 import { buildBorders, buildSkyBorders, getPictureBorders, getSkinBorders, liftLines } from './placeBorders.js';
-import { PLACE_TYPES, getPlaceMap, getPlaceNumbers, getPlacePath } from './placeData.js';
+import { PLACE_TYPES, ZONES, getPlaceMap, getPlaceNumbers, getPlacePath, getZone } from './placeData.js';
 import {
-  getPlaceInDirection, getReliefGradient, getSkyRelief, getSlice, paintSky, paintSlice
+  CHOSEN_SHARE, getPlaceInDirection, getReliefGradient, getSkyRelief, getSlice, paintSky, paintSlice
 } from './placeRelief.js';
 
 const CUT_PIXELS = 720;
@@ -31,6 +31,8 @@ const BODY_OPACITY = 1;
 const BACKGROUND_OPACITY = 0.2;
 /** Slope with which bodies end at the edge of the map, in units of the logarithm of the density per light-year. */
 const EDGE_SLOPE = 0.12;
+/** By how much the layer between sea and land reaches into both, in the same logarithm. */
+const LAYER_OVERLAP = 0.05;
 /** Places smaller than this share of the map would vanish if they were smoothed as much as others. */
 export const SMALL_SHARE = 0.012;
 /** Fields of the picture of what one sees around. */
@@ -39,38 +41,58 @@ const SKY_ROWS = 72;
 
 const surfaces = new Map();
 const skins = new Map();
-/** The last result of lookAround(). */
+/** What getPartOnSkin() needs, with its results in `found`: 0 where it was not asked for yet. */
+let partsOnSkin = null;
+/** The last results of lookAround() and of getRelief(). */
 let surroundings = null;
+let lastRelief = null;
 
-/** The skin of a whole body, exactly where the density crosses sea or land level. */
-function buildBodySkin(place) {
+/** Whether a body has a skin that belongs to no other. */
+const hasOwnSkin = place => PLACE_TYPES[place.type].isBody && !getZone(place).skin;
+/** All bodies that share the skin of one. */
+const getSkinBodies = body => (hasOwnSkin(body) ? [body] : getPlaceMap().places.filter(place => (
+  PLACE_TYPES[place.type].isBody && getZone(place).skin === getZone(body).skin
+)));
+const getSkinKey = place => (hasOwnSkin(place) ? place.name : `${getZone(place).skin}:`);
+
+/** The skin of a whole body, exactly where the density crosses the levels of its zone. */
+function buildBodySkin(body) {
   const { size, numbers, densities, levels, cellSize, radius, mapRadius } = getPlaceMap();
-  const own = getPlaceNumbers(place);
-  const { isWater } = PLACE_TYPES[place.type];
-  const shore = Math.log(isWater ? levels.sea : levels.land);
+  const bodies = getSkinBodies(body);
+  const own = new Set(bodies.flatMap(place => [...getPlaceNumbers(place)]));
+  const isLayer = !hasOwnSkin(body);
+  const zones = bodies.map(getZone);
+  const lowest = Math.min(...zones.map(({ from }) => (from ? Math.log(levels[from]) : -Infinity)));
+  const highest = Math.max(...zones.map(({ to }) => (to ? Math.log(levels[to]) : Infinity)));
+  // A layer reaches a little under the skin of its neighbors, so there is no gap.
+  const overlap = isLayer ? LAYER_OVERLAP : 0;
   const box = cutBox(size, index => own.has(numbers[index]), index => {
-    if (Number.isNaN(densities[index])) return -1;
+    const density = densities[index];
+    if (Number.isNaN(density)) return -1;
     const [x, y, z] = [Math.floor(index / size / size), Math.floor(index / size) % size, index % size]
       .map(position => position * cellSize - radius);
     const height = Math.min(
-      isWater ? shore - densities[index] : densities[index] - shore,
+      density - lowest + overlap,
+      highest + overlap - density,
       EDGE_SLOPE * (mapRadius - Math.hypot(x, y, z))
     );
     // Small ones of the same kind that are not connected with it are left out.
-    return own.has(numbers[index]) || Math.hypot(x, y, z) > mapRadius ? height : Math.min(height, -0.01);
+    const isOther = !own.has(numbers[index]) && density > lowest && density < highest;
+    return isOther && Math.hypot(x, y, z) <= mapRadius ? Math.min(height, -0.01) : height;
   }, { rest: -1 });
   // The densities are rounded, which would show where they hardly change. More than this would tear narrow parts off.
   return buildSurface({ ...box, values: smoothBox(box.values, box.size, 1) }, 0, 10);
 }
 
-function getSurface(place) {
-  if (!surfaces.has(place.name)) {
+function getSurface(place, isWhole = hasOwnSkin(place)) {
+  const key = isWhole ? getSkinKey(place) : place.name;
+  if (!surfaces.has(key)) {
     const softness = place.share < SMALL_SHARE ? 1 : 2;
-    surfaces.set(place.name, place.parent === null
+    surfaces.set(key, isWhole
       ? buildBodySkin(place)
       : buildSurface(getBody(getPlaceMap(), getPlaceNumbers(place), softness), softness > 1 ? 0.5 : 0.4));
   }
-  return surfaces.get(place.name);
+  return surfaces.get(key);
 }
 
 export function getSelectedPlace({ selectedPlace }) {
@@ -80,11 +102,45 @@ export function getSelectedPlace({ selectedPlace }) {
 /** The part that is seen on the skin above a cell. What lies deep inside does not show. */
 export const getShownPart = number => getPlacePath(getPlaceMap().places[number - 1]).find(({ type }) => !PLACE_TYPES[type].isCore);
 
-/** The parts of a body at all corners of its skin: their colors, and the borders between them. */
-function describeSkin(surface, place) {
+/** The cells around a position in steps of the grid, with weights that fall with their distance. */
+function visitNeighborhood({ size }, [x, y, z], visit) {
+  const cell = [Math.round(x), Math.round(y), Math.round(z)];
+  for (let index = 0; index < 125; index += 1) {
+    const [i, j, k] = [cell[0] + Math.floor(index / 25) - 2, cell[1] + Math.floor(index / 5) % 5 - 2, cell[2] + index % 5 - 2];
+    if (i < 0 || j < 0 || k < 0 || i >= size || j >= size || k >= size) continue;
+    visit((i * size + j) * size + k, Math.exp(-((i - x) ** 2 + (j - y) ** 2 + (k - z) ** 2) / 2.4));
+  }
+}
+
+/**
+ * Number of the part whose color the skin of a body has next to a cell. It is the one that fills most of the
+ * neighborhood, not always the one of the cell itself.
+ */
+export function getPartOnSkin(cell) {
+  const map = getPlaceMap();
+  const { size, numbers, places } = map;
+  partsOnSkin ??= {
+    found: new Uint8Array(numbers.length),
+    keys: [null, ...places.map(({ body }) => getSkinKey(places[body - 1]))],
+    parts: [0, ...places.map(({ number }) => getShownPart(number).number)]
+  };
+  const { found, keys, parts } = partsOnSkin;
+  if (!found[cell] && numbers[cell]) {
+    const sums = new Float32Array(parts.length);
+    visitNeighborhood(map, [Math.floor(cell / size / size), Math.floor(cell / size) % size, cell % size], (other, weight) => {
+      if (keys[numbers[other]] === keys[numbers[cell]]) sums[parts[numbers[other]]] += weight;
+    });
+    found[cell] = sums.indexOf(Math.max(...sums));
+  }
+  return found[cell];
+}
+
+/** The parts of some bodies at all corners of their common skin: their colors, and the borders between them. */
+function describeSkin(surface, bodies) {
   const { positions, indices } = surface;
-  const { size, numbers, places } = getPlaceMap();
-  const own = getPlaceNumbers(place);
+  const { numbers, places } = getPlaceMap();
+  const [place] = bodies;
+  const own = new Set(bodies.flatMap(body => [...getPlaceNumbers(body)]));
   const { isBody } = PLACE_TYPES[place.type];
   const shown = [place, ...places].map((_, number) => (number && own.has(number) && isBody ? getShownPart(number) : place));
   const parts = [...new Set(shown)];
@@ -94,17 +150,13 @@ function describeSkin(surface, place) {
   const tints = new Float32Array(positions.length);
   const weights = new Float32Array(count * parts.length);
   for (let corner = 0; corner < count; corner += 1) {
-    const [x, y, z] = [positions[corner * 3], positions[corner * 3 + 1], positions[corner * 3 + 2]];
-    const cell = [Math.round(x), Math.round(y), Math.round(z)];
     let total = 0;
-    for (let index = 0; index < 125; index += 1) {
-      const [i, j, k] = [cell[0] + Math.floor(index / 25) - 2, cell[1] + Math.floor(index / 5) % 5 - 2, cell[2] + index % 5 - 2];
-      const number = numbers[(i * size + j) * size + k];
-      if (!own.has(number)) continue;
-      const weight = Math.exp(-((i - x) ** 2 + (j - y) ** 2 + (k - z) ** 2) / 2.4);
+    visitNeighborhood(getPlaceMap(), positions.subarray(corner * 3, corner * 3 + 3), (cell, weight) => {
+      const number = numbers[cell];
+      if (!own.has(number)) return;
       weights[corner * parts.length + partOf[number]] += weight;
       total += weight;
-    }
+    });
     // The change of color is softer than the border, but not by much.
     let sum = 0;
     const mixed = [0, 0, 0];
@@ -116,18 +168,30 @@ function describeSkin(surface, place) {
     tints.set(mixed.map(channel => channel / (sum || 1)), corner * 3);
   }
   const skin = new Skin(surface, getPlaceMap());
-  const borders = parts.length > 1 ? liftLines(getSkinBorders({ points: skin.points, indices }, weights, parts.length), skin) : [];
+  const borders = parts.length > 1 ? liftLines(getSkinBorders({ points: skin.points, indices }, weights, parts.map(({ body }) => body)), skin) : [];
   return { tints, skin, borders };
 }
 
-/** @returns {{ tints: Float32Array, skin: Skin, borders: number[][][] }} */
-export function getBodySkin(place) {
-  if (!skins.has(place.name)) skins.set(place.name, describeSkin(getSurface(place), place));
-  return skins.get(place.name);
+/**
+ * The skin of a body, or with `isWhole` false that of the volume of any place alone.
+ * @returns {{ tints: Float32Array, skin: Skin, borders: number[][][] }}
+ */
+export function getBodySkin(place, isWhole = hasOwnSkin(place)) {
+  const key = isWhole ? getSkinKey(place) : place.name;
+  if (!skins.has(key)) skins.set(key, describeSkin(getSurface(place, isWhole), isWhole ? getSkinBodies(place) : [place]));
+  return skins.get(key);
 }
 
-/** Whether a place is one of those that the settings show: seas, land or both. */
-export const isShown = (place, { showLand, showSeas }) => place !== undefined && Boolean(PLACE_TYPES[place.type].isWater ? showSeas : showLand);
+/** One of every group of shown bodies with a common skin. */
+const getShownSkins = filters => getPlaceMap().places.filter(place => (
+  PLACE_TYPES[place.type].isBody && isShown(place, filters) && getSkinBodies(place)[0] === place
+));
+
+/** Whether a place is one of those that the settings show. */
+export const isShown = (place, filters) => place !== undefined && Boolean(filters[getZone(place).setting]);
+
+/** Which zones are shown, as { showSeas, showPlains, showLand }. */
+export const getShownZones = filters => Object.fromEntries(Object.values(ZONES).map(({ setting }) => [setting, Boolean(filters[setting])]));
 
 /** The height above the Sun at which bodies are cut open, or Infinity. */
 export const getCut = ({ cutPlaces, placeHeight }) => (cutPlaces ? placeHeight : Infinity);
@@ -137,10 +201,9 @@ const SKIN_GAP = 0.08;
 /** Seas and land as solid bodies, with their parts in different colors. The nearest ones hide what is behind them. */
 export function buildPlaceBodies(filters, selected) {
   const group = new THREE.Group();
-  getPlaceMap().places.forEach(place => {
-    if (!PLACE_TYPES[place.type].isBody || !isShown(place, filters) || place === selected) return;
-    group.add(createSolidMesh(getSurface(place), {
-      tints: getBodySkin(place).tints,
+  getShownSkins(filters).filter(place => !hasOwnSkin(place) || place !== selected).forEach(place => {
+    group.add(createSolidMesh(getSurface(place, true), {
+      tints: getBodySkin(place, true).tints,
       grid: getPlaceMap(),
       origin: getViewpointPosition(),
       cut: getCut(filters) - SKIN_GAP,
@@ -164,12 +227,11 @@ export function createPointFilter(filters) {
 
 /** The borders between parts of the same body, on its skin and where it is cut open. */
 export function buildPlaceBorders(filters, selected) {
-  const map = getPlaceMap();
   const accepts = createPointFilter(filters);
-  const bodies = map.places.filter(place => PLACE_TYPES[place.type].isBody && isShown(place, filters));
-  const lines = bodies
-    .filter(place => !selected || place === selected)
-    .flatMap(place => getBodySkin(place).borders);
+  const shown = selected
+    ? [selected].filter(({ type }) => PLACE_TYPES[type].isBody).map(place => getBodySkin(place))
+    : getShownSkins(filters).map(place => getBodySkin(place, true));
+  const lines = shown.flatMap(({ borders }) => borders);
   const group = new THREE.Group();
   const add = (borders, isIn) => {
     const layer = buildBorders(borders, isIn, { renderOrder: BORDER_ORDER });
@@ -208,9 +270,9 @@ export function lookAtCut(filters) {
 /** The places that one mostly sees in every direction, as a picture of the sky unrolled by right ascension and declination. */
 export function lookAround(filters) {
   const view = getView(filters);
-  const { origin, from, to, showLand, showSeas } = view;
+  const { origin, from, to } = view;
   // Names and borders on both sky maps ask for the same, and again for every change that has nothing to do with it.
-  const key = [origin.x, origin.y, origin.z, from, to, showLand, showSeas].join();
+  const key = [origin.x, origin.y, origin.z, from, to, ...Object.values(getShownZones(view))].join();
   if (surroundings?.key !== key) {
     const grid = { columns: SKY_COLUMNS, rows: SKY_ROWS, wraps: true };
     const getDirection = (column, row) => ({ ra: column / SKY_COLUMNS * 2 * Math.PI, dec: (0.5 - row / SKY_ROWS) * Math.PI });
@@ -243,7 +305,8 @@ export const buildSelectedPlace = (place, filters) => createSolidMesh(getSurface
 });
 
 /** What one sees inside of the bodies where they are cut open. */
-export function buildCutFace({ placeHeight, showLand, showSeas, minDistance, maxDistance }, selected) {
+export function buildCutFace(filters, selected) {
+  const { placeHeight, minDistance, maxDistance } = filters;
   const map = getPlaceMap();
   const origin = getViewpointPosition();
   const canvas = document.createElement('canvas');
@@ -256,8 +319,7 @@ export function buildCutFace({ placeHeight, showLand, showSeas, minDistance, max
     origin,
     from: minDistance,
     to: maxDistance,
-    showLand,
-    showSeas,
+    ...getShownZones(filters),
     chosen: chosen && getSlice(map, placeHeight, index => (chosen.has(map.numbers[index]) ? 1 : 0))
   });
   context.putImageData(image, 0, 0);
@@ -275,16 +337,33 @@ export function buildCutFace({ placeHeight, showLand, showSeas, minDistance, max
 }
 
 /** Looking from the viewpoint, as far as something is shown. */
-export function getView({ minDistance, maxDistance, showLand, showSeas }) {
+export function getView(filters) {
+  const { minDistance, maxDistance } = filters;
   const map = getPlaceMap();
   const origin = getViewpointPosition();
-  return { map, origin, from: minDistance, to: Math.min(maxDistance, map.mapRadius + origin.length()), showLand, showSeas };
+  return { map, origin, from: minDistance, to: Math.min(maxDistance, map.mapRadius + origin.length()), ...getShownZones(filters) };
+}
+
+/** The relief of the sky with the selected place, for its picture and for the name of that place. */
+function getRelief(filters) {
+  const view = getView(filters);
+  const selected = getSelectedPlace(filters);
+  const key = [...Object.values(view.origin), view.from, view.to, ...Object.values(getShownZones(filters)), selected?.name].join();
+  if (lastRelief?.key !== key) lastRelief = { key, relief: getSkyRelief(view, selected && getPlaceNumbers(selected)) };
+  return lastRelief.relief;
+}
+
+/** Where the selected place is lit up on the sky maps, like lookAround() with nothing but this place. */
+export function lookAtSelected(filters) {
+  const { chosen, columns, rows } = getRelief(filters);
+  const { number } = getSelectedPlace(filters);
+  return { seen: Uint8Array.from(chosen, share => (share > CHOSEN_SHARE ? number : 0)), grid: { columns, rows, wraps: true } };
 }
 
 /** Paints what one mostly sees in every direction onto the shared picture of the sky. */
 export function paintPlaces(skyOverlay, filters) {
   const selected = getSelectedPlace(filters);
-  const relief = getSkyRelief(getView(filters), selected && getPlaceNumbers(selected));
+  const relief = getRelief(filters);
   skyOverlay.paintImage(SKY_PIXELS, image => paintSky(image, relief, selected !== null, filters.placeOpacity));
 }
 
@@ -295,8 +374,8 @@ export function getPlaceTitle(name) {
 }
 
 /** The colors of the relief, for the legend. Whole bodies in the 3D map have a color for each place instead. */
-export function getPlaceLegend(projection, { showPlaces, cutPlaces }) {
+export function getPlaceLegend(projection, { showPlaces, cutPlaces, showPlains }) {
   return showPlaces && getPlaceMap() && (projection.isSky || cutPlaces)
-    ? [{ labelBefore: 'Sea: few stars', gradient: getReliefGradient(), label: 'land: many stars' }]
+    ? [{ labelBefore: 'Sea: few stars', gradient: getReliefGradient(showPlains), label: 'land: many stars' }]
     : [];
 }
