@@ -24,7 +24,7 @@ const ALWAYS = 0.01;
 
 const DEFINES = Object.freeze({
   space: { IN_SPACE: 1 },
-  surface: { ON_SURFACE: 1, SKIN_TOLERANCE: '1.0' },
+  surface: { ON_SURFACE: 1 },
   globe: { ON_GLOBE: 1, MAX_BEND: MAX_BEND.toFixed(4) },
   flat: {}
 });
@@ -67,8 +67,8 @@ const VERTEX_SHADER = `
       vec3 ground = anchor + place.xyz * text.x + growth * text.y;
       vec3 toViewer = normalize(cameraPosition - ground);
       gl_Position = projectionMatrix * modelViewMatrix * vec4(ground, 1.0);
-      // Letters are flat and the skin is not. It may only hide them where it lies clearly in front of them.
-      vec4 nearer = projectionMatrix * modelViewMatrix * vec4(ground + toViewer * SKIN_TOLERANCE, 1.0);
+      // Something only hides them where it lies clearly in front of them.
+      vec4 nearer = projectionMatrix * modelViewMatrix * vec4(ground + toViewer * min(tone.z, 0.9 * distance(cameraPosition, ground)), 1.0);
       gl_Position.z = nearer.z / nearer.w * gl_Position.w;
       vInk.a *= smoothstep(0.08, 0.36, dot(normalize(cross(place.xyz, growth)), toViewer));
       vInk.a *= mix(1.0, getStrength(gl_Position.w), 0.6);
@@ -286,9 +286,9 @@ export class TextMesh {
     this.group.visible = this.count > 0;
     if (!this.count) return;
     this.reserve(this.count);
-    letters.forEach(({ point, right, up, box, cell, color, alpha, halo }, index) => {
+    letters.forEach(({ point, right, up, box, cell, color, alpha, halo, reach }, index) => {
       const { r, g, b } = hexToUnitRgb(color, '#ffffff');
-      this.buffer.array.set([...point, ...box, ...cell, r, g, b, alpha, ...right, 0, ...up, halo, 0, 1, LONG_AGO], index * FLOATS_PER_GLYPH);
+      this.buffer.array.set([...point, ...box, ...cell, r, g, b, alpha, ...right, 0, ...up, halo, 0, reach, LONG_AGO], index * FLOATS_PER_GLYPH);
     });
     this.geometry.instanceCount = this.count;
     Object.assign(this.buffer.updateRange, { offset: 0, count: this.count * FLOATS_PER_GLYPH });

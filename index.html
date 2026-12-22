@@ -240,10 +240,10 @@
           <div class="filter-content">
             <label class="filter-item"><input type="checkbox" id="enable-places" name="enable-places" /><span>Show the geography of the nearest 20 LY</span></label>
             <fieldset class="dependent" data-needs="enable-places">
+            <label class="filter-item"><input type="checkbox" id="show-land" name="show-land" checked /><span>Land: where stars are many</span></label>
+            <label class="filter-item"><input type="checkbox" id="show-seas" name="show-seas" checked /><span>Seas: where stars are rare</span></label>
             <label class="filter-item"><input type="checkbox" id="show-place-names" name="show-place-names" checked /><span>Names</span></label>
             <h4 class="filter-subhead">In the 3D map</h4>
-            <label class="filter-item"><input type="radio" id="place-view-land" name="place-view" value="land" checked /><span>Land: where stars are many</span></label>
-            <label class="filter-item"><input type="radio" id="place-view-sea" name="place-view" value="sea" /><span>Seas: where stars are rare</span></label>
             <label class="filter-item"><input type="checkbox" id="cut-places" name="cut-places" /><span>Cut open to see mountains and depths</span></label>
             <fieldset class="dependent" data-needs="cut-places">
             <div class="filter-item range-item">
@@ -252,14 +252,14 @@
               <input type="range" id="place-height-slider" name="place-height" min="-18" max="18" step="1" value="0" />
             </div>
             </fieldset>
-            <p class="hint">Lines run around the bodies every 2 LY of height, with a bright one at the height of the Sun.</p>
+            <p class="hint">Dark lines run around the bodies every 2 LY of height, with a bright one at the height of the Sun. Dashed lines show where parts of the same sea or continent meet, here and on the sky maps.</p>
             <div class="filter-item range-item">
               <label for="place-opacity-slider">Opacity</label>
               <span class="range-value"><input type="number" id="place-opacity-number" min="0" max="100" step="1" value="85" aria-label="Opacity" /><span class="unit">%</span></span>
               <input type="range" id="place-opacity-slider" name="place-opacity" min="0" max="100" step="1" value="85" />
             </div>
             </fieldset>
-            <p class="hint">On the sky maps blue is where stars are rare, green to brown where they are many, and dark where their number is average. This landscape came about by chance, but it will stay like this for tens of thousands of years. The names of constellations are hidden meanwhile.</p>
+            <p class="hint">On the sky maps blue is where stars are rare, green to brown where they are many, and dark where their number is average. This landscape came about by chance, but it will stay like this for tens of thousands of years.</p>
             <h4 class="filter-subhead">Places</h4>
             <p class="hint">Click one here or on a map to light it up, and again to show all alike.</p>
             <div id="place-list"></div>

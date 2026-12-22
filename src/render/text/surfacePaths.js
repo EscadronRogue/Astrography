@@ -84,6 +84,18 @@ export class Skin {
     return (Math.floor((x + radius) / REACH) * columns + Math.floor((y + radius) / REACH)) * columns + Math.floor((z + radius) / REACH);
   }
 
+  /** Where the skin looks at the corner closest to a point. */
+  getNormal([x, y, z]) {
+    let [best, closest] = [0, Infinity];
+    for (let index = 0; index < this.count; index += 1) {
+      const gap = (this.points[index * 3] - x) ** 2 + (this.points[index * 3 + 1] - y) ** 2 + (this.points[index * 3 + 2] - z) ** 2;
+      if (gap >= closest) continue;
+      closest = gap;
+      best = index;
+    }
+    return this.getCorner(this.normals, best);
+  }
+
   /** The middle of the body, and how far it reaches from there in a direction. */
   getReach([right, up, back]) {
     if (!this.center) {

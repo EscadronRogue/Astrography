@@ -105,8 +105,7 @@ export function buildDistanceRings(projection, maxDistance) {
       alpha: distance === maxDistance ? 0.4 : 0.22
     });
   });
-  // Drawn after the stars, but before seas and continents, which hide what is behind them.
-  return createLineLayer(segments, { renderOrder: 5.15 });
+  return createLineLayer(segments, { renderOrder: 0 });
 }
 
 /** Each ring has one label, which can stand anywhere on it. */

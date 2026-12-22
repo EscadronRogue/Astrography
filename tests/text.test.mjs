@@ -211,6 +211,21 @@ function createTurningView() {
   });
 }
 
+test('text in the 3D map stays where it is when the map is drawn again', () => {
+  const layout = new SpaceLayout(layoutText);
+  const getView = createTurningView();
+  // At the first of its points there is a name in the way.
+  const name = { x: 3, y: 0, z: 0, text: 'A star with a long name', size: 12, radius: 3, star: {}, stars: [] };
+  const createScale = () => ({ size: 10, centered: true, text: '5 LY', x: 4, y: 0, z: 0, places: [{ x: 4, y: 0, z: 0 }, { x: 0, y: 9, z: 0 }] });
+  let now = 0;
+  for (let round = 0; round < 4; round += 1) {
+    layout.setGroups([[name], [createScale()]]);
+    for (let frame = 0; frame < 12; frame += 1) layout.update(getView(0, now += 50, false));
+    const scale = layout.items.find(({ label }) => label.text === '5 LY');
+    assert(scale?.isShown && scale.label.y === 9, `Drawn ${round + 1} times`);
+  }
+});
+
 test('names in the 3D map stay calm while it turns', () => {
   const random = createRandom(21);
   const labels = Array.from({ length: 150 }, (_, index) => ({

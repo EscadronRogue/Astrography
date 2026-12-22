@@ -237,3 +237,17 @@ export function createSolidMesh(surface, options) {
   group.add(createMesh(geometry, SOLID_SHADER, { ...options, renderOrder: options.renderOrder + 0.05 }));
   return group;
 }
+
+/**
+ * Forgets how near everything is that was drawn before `renderOrder`, so it no longer hides what comes after.
+ */
+export function createDepthEraser(renderOrder) {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(9), 3));
+  // Without depthWrite the depth could not be cleared either.
+  const eraser = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ transparent: true, colorWrite: false, depthWrite: true }));
+  eraser.frustumCulled = false;
+  eraser.renderOrder = renderOrder;
+  eraser.onAfterRender = renderer => renderer.clearDepth();
+  return eraser;
+}

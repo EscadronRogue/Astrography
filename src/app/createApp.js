@@ -152,7 +152,7 @@ async function selectPlace(ctx, maps, place, clickedMap) {
   if (place) {
     document.getElementById('enable-places').checked = true;
     const isWater = PLACE_TYPES[place.type].isWater ?? false;
-    document.getElementById(isWater ? 'place-view-sea' : 'place-view-land').checked = true;
+    document.getElementById(isWater ? 'show-seas' : 'show-land').checked = true;
     // Where most of it is seen, if the bodies are cut open.
     if (clickedMap?.projection.isSky !== false) document.getElementById('place-height-slider').value = place.height;
     ctx.syncControls();

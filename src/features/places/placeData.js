@@ -25,8 +25,22 @@ export const PLACE_TYPES = Object.freeze({
   island: { color: '#7f9a5c', isBody: true }
 });
 
-const WATER_COLORS = Object.freeze(['#4275c8', '#3fa3c6', '#7484dc', '#3191a6', '#5d93e4', '#8074d2', '#8a9ee8']);
-const LAND_COLORS = Object.freeze(['#7fae62', '#b7a65a', '#6fae8c', '#93b85a', '#a3b886', '#c2a86c', '#7dbd74']);
+/** Main colors of the bodies, and tints that tell their parts apart. */
+const BODY_COLORS = Object.freeze({
+  water: Object.freeze(['#3f74c4']),
+  land: Object.freeze(['#74a868', '#9db458', '#b5a45e', '#c0a470', '#a3a874'])
+});
+const PART_TINTS = Object.freeze({
+  water: Object.freeze(['#37a6cc', '#8a84e0', '#2f9aa0', '#7fb0f4', '#6f62c8', '#9fc0f0']),
+  land: Object.freeze(['#cdb457', '#54b45a', '#a9cf6a'])
+});
+/** Share of its tint in the color of a part. The rest is the color of the body it belongs to. */
+const TINT_SHARE = 0.42;
+
+function mixColors(color, other, share) {
+  const [from, to] = [color, other].map(value => [1, 3, 5].map(start => parseInt(value.slice(start, start + 2), 16)));
+  return `#${from.map((channel, index) => Math.round(channel + (to[index] - channel) * share).toString(16).padStart(2, '0')).join('')}`;
+}
 
 let map = null;
 
@@ -72,14 +86,18 @@ export async function loadPlaces() {
     densities: decodeDensities(densities, data),
     places: places.map((place, index) => ({ ...place, number: index + 1 }))
   };
-  const counts = { water: 0, land: 0 };
+  const counts = { bodies: { water: 0, land: 0 }, parts: { water: 0, land: 0 } };
   map.places.forEach(place => {
     /** Number of the ocean, continent or island it belongs to. */
     place.body = getPlacePath(place).at(-1).number;
-    const { isWater, isCore, isNarrow, color } = PLACE_TYPES[place.type];
-    const colors = isWater ? WATER_COLORS : LAND_COLORS;
-    // Neighbors have different colors, so that one can tell them apart.
-    place.color = isCore || isNarrow ? color : colors[counts[isWater ? 'water' : 'land']++ % colors.length];
+    const { isWater, isBody, isCore, isNarrow, color } = PLACE_TYPES[place.type];
+    const kind = isWater ? 'water' : 'land';
+    if (isBody) place.color = BODY_COLORS[kind][counts.bodies[kind]++ % BODY_COLORS[kind].length];
+    else if (isCore) place.color = color;
+    else {
+      const tint = isNarrow ? color : PART_TINTS[kind][counts.parts[kind]++ % PART_TINTS[kind].length];
+      place.color = mixColors(map.places[place.body - 1].color, tint, TINT_SHARE);
+    }
     // The height above the Sun at which most of it is seen.
     const own = getPlaceNumbers(place);
     const layers = new Uint32Array(size);

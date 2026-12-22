@@ -140,10 +140,11 @@ const getLineShare = (value, level, slope, width) => Math.max(0, Math.min(1, wid
  *
  * @param {number} options.height - Of the slice above the Sun.
  * @param {Object} options.origin - The viewpoint, from which only distances between `from` and `to` are shown.
- * @param {boolean} [options.isWater] - Only paints seas if it is true, and only land if it is false.
+ * @param {boolean} options.showLand
+ * @param {boolean} options.showSeas - Nothing else is painted.
  * @param {Object} [options.chosen] - Another slice at the same height with 1 in the selected place and 0 elsewhere.
  */
-export function paintSlice(image, map, slice, { height, origin, from, to, isWater, chosen = null }) {
+export function paintSlice(image, map, slice, { height, origin, from, to, showLand, showSeas, chosen = null }) {
   const { width, data } = image;
   const { mapRadius, levels } = map;
   const [sea, land] = [Math.log(levels.sea), Math.log(levels.land)];
@@ -176,7 +177,8 @@ export function paintSlice(image, map, slice, { height, origin, from, to, isWate
       let edge = Math.min(mapRadius - getLength(x, z, height), to - distance, from ? distance - from : Infinity) / pixel;
       if (edge < 0) continue;
       const slope = getSlope(field, index);
-      if (isWater !== undefined) edge = Math.min(edge, (isWater ? sea - value : value - land) / Math.max(slope, 1e-4) + 1);
+      const beyondCoast = Math.max(showSeas ? sea - value : -Infinity, showLand ? value - land : -Infinity);
+      edge = Math.min(edge, beyondCoast / Math.max(slope, 1e-4) + 1);
       if (edge < 0) continue;
       let contour = 0;
       for (const level of CONTOURS) contour = Math.max(contour, getLineShare(value, level, slope, 1));
@@ -210,10 +212,10 @@ function walk({ map, origin, from, to }, direction, visit) {
  * What one mostly sees in every direction, as fields over the sky: `water` and `land` with their shares,
  * `height` with the mean relief of the stronger one, and `chosen` with the share of the selected place.
  *
- * @param {Object} view - { map, origin, from, to } with the viewpoint and the shown distances.
+ * @param {Object} view - { map, origin, from, to, showLand, showSeas } with the viewpoint and what is shown.
  */
 export function getSkyRelief(view, chosen = null) {
-  const { map, origin, from, to } = view;
+  const { map, origin, from, to, showLand, showSeas } = view;
   const { levels, size, cellSize, radius, mapRadius, numbers, densities } = map;
   const [sea, land] = [Math.log(levels.sea), Math.log(levels.land)];
   const count = SKY_COLUMNS * SKY_ROWS;
@@ -235,8 +237,8 @@ export function getSkyRelief(view, chosen = null) {
       // Far cells fill more of the space in this direction.
       const weight = distance * distance;
       const height = densities[cell];
-      const inWater = weight * getSoftStep(sea - height);
-      const onLand = weight * getSoftStep(height - land);
+      const inWater = showSeas ? weight * getSoftStep(sea - height) : 0;
+      const onLand = showLand ? weight * getSoftStep(height - land) : 0;
       all += weight;
       water += inWater;
       waterHeight += inWater * height;
@@ -331,7 +333,8 @@ export function getPlaceInDirection(view, direction) {
   walk(view, direction, (number, height, weight) => {
     sums[number] += weight;
     all += weight;
-    const [inWater, onLand] = [weight * getSoftStep(sea - height), weight * getSoftStep(height - land)];
+    const inWater = view.showSeas ? weight * getSoftStep(sea - height) : 0;
+    const onLand = view.showLand ? weight * getSoftStep(height - land) : 0;
     water.sum += inWater;
     ground.sum += onLand;
     if (number) return;

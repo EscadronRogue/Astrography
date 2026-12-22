@@ -12,8 +12,6 @@ import { getCrowding, getPerspective, getTextPerspective } from '../mapStyle.js'
 import { APART, CENTERED, PADDING, SIDES, UNCROWDED_STAR_COUNT, getTextOrigin } from './labelGeometry.js';
 
 const MARK_SIZE = 4;
-/** Points where text would be behind a body only come into question when there is no other. */
-const COVERED_POINT_COST = 8;
 /** Text that may stand at several points prefers the first ones, unless something is in the way there. */
 const LATER_POINT_COST = 0.2;
 /** Softens sudden changes, such as when a star passes another one in depth. */
@@ -158,7 +156,7 @@ export class SpaceLayout {
     const states = new Map();
     groups.forEach((labels, group) => labels.forEach(label => {
       const key = getKey(label);
-      const known = this.states.get(key);
+      const known = this.keepPoint(label, this.states.get(key));
       states.set(key, {
         side: null,
         /** How strong the text should be in the current view, and how strong it is drawn. */
@@ -174,6 +172,16 @@ export class SpaceLayout {
     }));
     this.states = states;
     this.isFresh = true;
+  }
+
+  /** Text that may stand at several points stays at the one where it was. If that is gone, it starts anew. */
+  keepPoint(label, known) {
+    if (!known || !label.places) return known;
+    const { x, y, z } = known.label;
+    const same = label.places.find(place => Math.hypot(place.x - x, place.y - y, place.z - z) < 1e-6);
+    if (!same) return null;
+    Object.assign(label, same);
+    return known;
   }
 
   getState(label) {
@@ -203,8 +211,6 @@ export class SpaceLayout {
    * @param {number} view.reference - The depth at which things have their normal size.
    * @param {Function} view.getRadius - (size, zoom, perspective) → radius of a star in pixels.
    * @param {boolean} view.hasMoved - Whether the camera moved since the last call.
-   * @param {Object} [view.viewer] - Where the camera is, for labels with `getCover(point, viewer)`: the share of
-   * them that is hidden behind something, from 0 to 1.
    * @param {Object[]} view.discs - Stars as { x, y, z, radius }, with their size from the settings as radius.
    * @param {Object[]} view.reserved - Boxes { x, y, width, height } to keep free.
    * @param {Object} [view.firstLabel] - Always shown, such as the name of the selected star.
@@ -264,7 +270,7 @@ export class SpaceLayout {
   /** Lower comes first: the selected star, text marked `isFirst`, then stars from near to far, then other text. */
   getOrder({ label, group, point, strength }, firstLabel) {
     if (label === firstLabel) return -Infinity;
-    if (label.isFirst) return -1e6 + 10 * group + (label.rank ?? 0);
+    if (label.isFirst) return -1e6 + group;
     // Text that can move has no depth of its own. It keeps the order of its group.
     const depth = label.places ? 0 : point.depth * (strength > 0.5 ? 1 - STAY_BONUS : 1);
     return label.star ? depth : (group + 1) * 1e6 + depth;
@@ -295,11 +301,6 @@ export class SpaceLayout {
     return STAR_POINTS.every(([right, up]) => view.covers.isHidden(x + right * radius, y + up * radius, depth));
   }
 
-  /** Which share of the text is not covered by bodies such as continents, from 0 to 1. */
-  getExposure({ label }, { viewer }) {
-    return label.getCover && viewer ? 1 - label.getCover(label, viewer) : 1;
-  }
-
   /** How free a box is from nearer text, from 0 to 1. */
   getOpenness(box, space, { blockers, taken }) {
     if (!taken.isFree(grow(box, -MARK_SIZE, -MARK_SIZE))) return 0;
@@ -320,7 +321,7 @@ export class SpaceLayout {
   getStrength(state, box, view) {
     const { label, point } = state;
     const { covers, stars } = view;
-    let strength = this.getOpenness(box, view.crowding, view) * this.getExposure(state, view);
+    let strength = this.getOpenness(box, view.crowding, view);
     if (label.span !== undefined) {
       // The length of a line is only written on lines that are longer than the text, and not on stars.
       strength *= smoothstep(1, 1.35, label.span * point.scale / (box.right - box.left));
@@ -348,11 +349,11 @@ export class SpaceLayout {
       const space = crowding * (side[1] ? APART : 1);
       const area = grow(box, PADDING.x * space, PADDING.y * space);
       if (!taken.isFree(this.isFresh ? area : grow(box, PADDING.x * space * APPEAR_GAP, PADDING.y * space * APPEAR_GAP))) continue;
-      // Names above or below their star also keep off its neighbours. Seas and continents lie below the stars.
-      const nearest = label.place ? Infinity : stars.getNearest(side[1] ? area : box);
+      // Names above or below their star also keep off its neighbours.
+      const nearest = stars.getNearest(side[1] ? area : box);
       if (keepsOffStars(label) && nearest < point.depth - MIN_DEPTH_DIFFERENCE) continue;
       const isCut = box.left < 4 || box.right > width - 4;
-      const cost = (isCut ? 4 : 0) + (nearest < Infinity ? 2 : 0) + (label.isFirst || occupied.isFree(box) ? 0 : 1);
+      const cost = (isCut ? 4 : 0) + (nearest < Infinity ? 2 : 0) + (occupied.isFree(box) ? 0 : 1);
       if (!best || cost < best.cost) best = { side, box, cost };
       if (cost === 0) break;
     }
@@ -367,7 +368,7 @@ export class SpaceLayout {
     label.places.forEach((position, index) => {
       Object.assign(label, position);
       const place = this.isInView(state, view) ? this.findPlace(state, view) : null;
-      const cost = (place?.cost ?? Infinity) + index * LATER_POINT_COST + (1 - this.getExposure(state, view)) * COVERED_POINT_COST;
+      const cost = (place?.cost ?? Infinity) + index * LATER_POINT_COST;
       if (cost < (best?.cost ?? Infinity)) best = { position, place, cost };
     });
     Object.assign(label, best?.position ?? start);
@@ -428,6 +429,13 @@ export class SpaceLayout {
     this.isFresh = true;
     this.fade(this.lastUpdate);
     this.isFresh = false;
+  }
+
+  /** Places on screen that text takes, as { x, y, width, height }. */
+  getBoxes() {
+    return [...this.states.values()].filter(({ strength, box }) => strength > 0.5 && box).map(({ box: { left, top, right, bottom } }) => (
+      { x: left, y: top, width: right - left, height: bottom - top }
+    ));
   }
 
   findLabelAt(x, y) {

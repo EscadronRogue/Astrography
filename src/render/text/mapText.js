@@ -11,7 +11,7 @@ import { SurfaceText } from './surfaceText.js';
 import { FADE_IN, TextMesh, createTextUniforms } from './textMesh.js';
 
 /** Kinds of text. Those listed first get their place first. */
-const SOURCES = Object.freeze(['main-stars', 'places', 'clouds', 'directions', 'constellations', 'scale', 'stars', 'connections']);
+const SOURCES = Object.freeze(['main-stars', 'clouds', 'directions', 'constellations', 'scale', 'stars', 'connections', 'places']);
 
 /** Milliseconds per frame for giving text its place: after a change, and while the map is looked at. */
 const CHANGE_BUDGET = 40;
@@ -26,6 +26,8 @@ const isOnSurface = label => Boolean(label.skin || label.flat);
  * - `note`: more text behind it, smaller and fainter
  * - `key`: what tells it apart from the others, if the text does not
  * - `place`: the sea or continent it names
+ * - `isBackground`: lies below all other text and keeps nothing away, with
+ *   `mayBeCovered` if it is shown even where there is no free place
  * - `star`, `stars` and `radius`: the star it names, all stars it stands for, and their size from the settings
  * - what TEXT_STYLES in mapStyle.js contains
  * - `centered`: sits on its point instead of beside it, `raise` pixels higher
@@ -126,6 +128,8 @@ export class SkyText extends MapText {
   constructor(placement, surface, starUniforms) {
     super(placement, starUniforms);
     this.layout = new SkyLayout(surface, label => this.atlas.layoutText(label));
+    this.backgroundMesh = new TextMesh(this.atlas, placement, { uniforms: this.uniforms, renderOrder: 3.5, haloStrength: 0.45 });
+    this.group.add(this.backgroundMesh.group);
     this.view = null;
     this.drawnCount = 0;
     this.fadesUntil = 0;
@@ -164,6 +168,24 @@ export class SkyText extends MapText {
     return !this.layout.isReady(view.zoom) || now < this.fadesUntil;
   }
 
+  /** Text of the background is drawn below stars and all other text. */
+  getLayers(items) {
+    return [
+      [this.backgroundMesh, items.filter(({ label }) => label.isBackground)],
+      [this.mesh, items.filter(({ label }) => !label.isBackground)]
+    ];
+  }
+
+  draw(items) {
+    this.isDrawn = true;
+    this.getLayers(items).forEach(([mesh, own]) => mesh.setItems(this.getDrawnItems(own)));
+  }
+
+  dispose() {
+    super.dispose();
+    this.backgroundMesh.dispose();
+  }
+
   /** Seconds, small enough for the graphics card. */
   getTime(now) {
     this.startTime ??= now;
@@ -182,7 +204,9 @@ export class SkyText extends MapText {
       item.bornAt = this.getTime(now);
       this.fadesUntil = now + FADE_IN * 1000;
     }
-    if (this.isDrawn && first > 0) this.mesh.addItems(this.getDrawnItems(items.slice(first)));
+    if (this.isDrawn && first > 0) {
+      this.getLayers(items.slice(first)).forEach(([mesh, own]) => mesh.addItems(this.getDrawnItems(own)));
+    }
     else this.draw(items);
     this.drawnCount = items.length;
     this.isReplacing = false;
@@ -227,7 +251,7 @@ export class SpaceText extends MapText {
     this.layout = new SpaceLayout(label => this.atlas.layoutText(label));
     /** Names on the skin of bodies, below all other text. */
     this.surface = new SurfaceText(label => this.atlas.layoutText(label));
-    this.surfaceMesh = new TextMesh(this.atlas, 'surface', { uniforms: this.uniforms, renderOrder: 5.8, haloStrength: 0.28 });
+    this.surfaceMesh = new TextMesh(this.atlas, 'surface', { uniforms: this.uniforms, renderOrder: -1.2, haloStrength: 0.28 });
     this.group.add(this.surfaceMesh.group);
   }
 
@@ -244,15 +268,14 @@ export class SpaceText extends MapText {
     }
     const hasMoved = view.viewKey !== this.lastViewKey;
     this.lastViewKey = view.viewKey;
-    const names = this.surface.update({ ...view, discs: this.discs });
-    if (names.hasChanged || !this.isDrawn) this.surfaceMesh.setLetters(this.surface.getLetters());
     const { hasChanged, isBusy } = this.layout.update({
       ...view,
       hasMoved,
-      reserved: [...view.reserved, ...this.surface.boxes],
       discs: this.discs,
       firstLabel: this.labelsByStar.get(view.firstStar)
     });
+    const names = this.surface.update({ ...view, discs: this.discs, texts: this.layout.getBoxes() });
+    if (names.hasChanged || !this.isDrawn) this.surfaceMesh.setLetters(this.surface.getLetters());
     if (hasChanged || !this.isDrawn) {
       this.draw(this.layout.items);
       this.isFocusStale = true;

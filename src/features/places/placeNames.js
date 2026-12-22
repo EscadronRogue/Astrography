@@ -5,7 +5,11 @@
 import { PLACE_TYPES, getPlaceMap, getPlaceNumbers } from './placeData.js';
 
 const NEIGHBORS = Object.freeze([[-1, 0], [1, 0], [0, -1], [0, 1]]);
-const MAX_POINTS = 6;
+const MAX_POINTS = 10;
+/** Names stand where a place is at least this share as wide as in its middle. */
+const MIN_DEPTH_SHARE = 0.6;
+/** Fields from the coast to the middle of patches that are large enough to repeat a name there. */
+const MIN_REPEATED_DEPTH = 4;
 
 /** Fields next to one another, as a function from a field to the numbers of its neighbors, or -1 outside. */
 const createNeighborFinder = ({ columns, rows, wraps }) => index => NEIGHBORS.map(([right, down]) => {
@@ -64,7 +68,8 @@ export function findMiddles(isIn, grid) {
  * @param {ArrayLike<number>} seen - Number of the place in every field, or 0.
  * @param {Object} grid - { columns, rows, wraps, apart, margin }: whether the right side continues at the left,
  * the distance between alternative points, and rows at the top and bottom without names.
- * @returns {{place: Object, fields: number[], isRepeated: boolean}[]} Fields for each name, best first. A place
+ * @returns {{place: Object, fields: number[], depth: number, isRepeated: boolean}[]} Fields for each name, best first,
+ * and how far the best one is from the border. A place
  * that is seen in several patches has its main name in the largest one and is repeated in others.
  */
 export function placeNames(seen, grid) {
@@ -78,24 +83,28 @@ export function placeNames(seen, grid) {
       .filter(({ depth }) => depth > 1 || PLACE_TYPES[place.type].isNarrow);
     // Bodies are named where they are open, or over their parts if there is no room.
     let middles = find(new Set([place.number]));
+    // Small remains of a place would not explain what it is.
+    middles = middles.filter(({ depth }) => depth >= MIN_DEPTH_SHARE * middles[0].depth);
     if (!middles.length) middles = find(getPlaceNumbers(place));
     if (!middles.length) return [];
     const patch = patches[middles[0].index];
     named.add(patch);
     return [{
       place,
+      depth: middles[0].depth,
       fields: middles.map(({ index }) => index).filter(index => patches[index] === patch),
       isRepeated: false
     }];
   });
   for (let patch = 1; patch <= count; patch += 1) {
     if (named.has(patch)) continue;
-    const middles = findMiddles(index => isUsable(index) && patches[index] === patch, grid).filter(({ depth }) => depth > 1);
+    const middles = findMiddles(index => isUsable(index) && patches[index] === patch, grid).filter(({ depth }) => depth >= MIN_REPEATED_DEPTH);
     if (!middles.length) continue;
     const sizes = new Uint32Array(places.length + 1);
     patches.forEach((other, index) => { if (other === patch) sizes[seen[index]] += 1; });
     names.push({
       place: places[sizes.indexOf(Math.max(...sizes)) - 1],
+      depth: middles[0].depth,
       fields: middles.map(({ index }) => index),
       isRepeated: true
     });
