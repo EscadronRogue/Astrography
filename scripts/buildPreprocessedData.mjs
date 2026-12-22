@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { validateManifestFiles, validateStarBatch } from '../src/data/dataValidation.js';
 import { normalizeStarRecord } from '../src/data/loaders/loadStarData.js';
-import { dropDuplicateStars } from '../src/data/starCorrections.js';
+import { dropWrongStars } from '../src/data/starCorrections.js';
 import { addMotion } from './addMotion.mjs';
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
@@ -47,7 +47,7 @@ async function main() {
   // The source has no motions, see scripts/findMotions.mjs.
   const motions = await readJson(join(root, 'data', 'motions.json'));
   // A star can be listed twice in different files.
-  const uniqueStars = new Map(dropDuplicateStars(batches.flatMap(({ stars }) => stars)).map(star => [star.starId, star]));
+  const uniqueStars = new Map(dropWrongStars(batches.flatMap(({ stars }) => stars)).map(star => [star.starId, star]));
 
   const generatedFiles = [];
   let totalStars = 0;

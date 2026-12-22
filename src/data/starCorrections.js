@@ -98,6 +98,22 @@ const LISTED_TWICE = Object.freeze({
   'Zeta1 Aquarii': 'Zeta Aquarii B'
 });
 
+/**
+ * Numbers of the second Gaia list (2018) that are no stars near the Sun. Nothing but that list ever placed them here. The
+ * third one (2022) has none of them at this distance: some are hundreds or thousands of light-years away, and for the
+ * others it gives no distance any more.
+ */
+const NOT_NEARBY = new Set([
+  '1160331255200399616', '1795813379365971072', '1807451911815822848', '1858619304615903360', '1940843120604424576',
+  '1950146977542203392', '2929720926315293568', '2930271811710225792', '3401403164000053248', '382242610351540992',
+  '388990137117346688', '3996137902634436480', '405169313282907392', '4129144660321847040', '4196294515480813056',
+  '4220955977177317248', '4525372848115836288', '478823780455331968', '478978296199510912', '52952724810126208',
+  '5312099874809857024', '5614338059145588608', '5614454680402273152', '5614623794729505536', '5615583844469253376',
+  '5715478732169133952', '5716540143147016192', '5725759307626562688', '5769937474369358976', '5825187972369019264',
+  '5870240358227856512', '6005546637062520576', '6006921297180728832', '6034204926626486784', '6095002662584979840',
+  '6109281367252825216', '6312500665441926912', '6644358941430944256', '955098506408767360', '975877803000350848'
+]);
+
 /** Other names that belong to a different star. */
 const FOREIGN_DESIGNATIONS = Object.freeze({
   '2MASS J0805+4812 A': ['Gaia EDR3 5698808589703862272'],
@@ -227,13 +243,13 @@ export function normalizeConstellationName(name, starName) {
   return CONSTELLATION_SPELLING[trimmed] ?? trimmed;
 }
 
-/** Merges records that describe the same object. What only the dropped record knows is kept. */
-export function dropDuplicateStars(stars) {
+/** Leaves out what is no star near the Sun, and merges records of the same object. What only the dropped one knows is kept. */
+export function dropWrongStars(stars) {
   const byId = new Map();
   const byName = new Map();
   const repeated = [];
   stars.forEach(star => {
-    if (byId.has(star.starId)) return;
+    if (byId.has(star.starId) || NOT_NEARBY.has(star.Common_name_of_the_star.replace(/^Gaia DR2 /, ''))) return;
     byId.set(star.starId, star);
     if (star.Common_name_of_the_star in LISTED_TWICE) repeated.push(star);
     else byName.set(star.Common_name_of_the_star, star);

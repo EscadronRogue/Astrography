@@ -1,6 +1,6 @@
 import { fetchWithTimeout } from '../fetchWithTimeout.js';
 import { validateManifestFiles, validateStarBatch } from '../dataValidation.js';
-import { dropDuplicateStars, normalizeConstellationName, repairSourceRecord, tidyStarName } from '../starCorrections.js';
+import { dropWrongStars, normalizeConstellationName, repairSourceRecord, tidyStarName } from '../starCorrections.js';
 import { logError, logWarn } from '../../shared/logger.js';
 import { endPerformanceMeasure, startPerformanceMeasure } from '../../shared/performanceMetrics.js';
 
@@ -136,7 +136,7 @@ async function loadStarFiles({ fileNames, baseUrl, sourceLabel, onProgress }) {
     }
   }));
 
-  const stars = dropDuplicateStars(batches.filter(Boolean).flat());
+  const stars = dropWrongStars(batches.filter(Boolean).flat());
   if (!stars.length && total) {
     throw new Error(`${sourceLabel} did not produce any valid star records.`);
   }

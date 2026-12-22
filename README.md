@@ -66,6 +66,7 @@ After changing the catalogue or `src/data/starCorrections.js`, run `npm run data
 
 - 72 stars just south of the celestial equator had lost their minus sign and were on the wrong side. Their Gaia numbers, which contain the position, prove it.
 - A few stars had the position of another star, a wrong constellation or the names of another star. Procyon had the number of Canopus. Six objects were listed twice.
+- 40 nameless entries are left out. Only the Gaia list of 2018 placed them near the Sun, and the one of 2022 does not.
 - Names are spelled in one way (`V401 Hydrae`, not `V401 Hydra`).
 
 **What is missing.** The catalogue has only 71 stars between 95 and 100 light-years, where about 1,350 would be expected, so the page says that space looks emptier there than it is. About 5,300 stars have no known brightness. They are drawn like typical stars of their class, and their details do not claim a value.

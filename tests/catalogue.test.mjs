@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { assert, assertArrayEqual, assertClose, assertEqual } from './assertions.mjs';
 import { findStar, loadCatalogue, readJson } from './support.mjs';
 import { normalizeStarRecord } from '../src/data/loaders/loadStarData.js';
-import { dropDuplicateStars, tidyStarName } from '../src/data/starCorrections.js';
+import { dropWrongStars, tidyStarName } from '../src/data/starCorrections.js';
 import {
   validateCloudData,
   validateConstellationCenters,
@@ -32,7 +32,7 @@ test('the prebuilt files are what the source files give', () => {
   const source = readJson('data/manifest.json');
   const names = validateManifestFiles(source, 'manifest');
   const motions = readJson('data/motions.json');
-  const fresh = dropDuplicateStars(names.flatMap(name => readJson(`data/${name}`)).map(normalizeStarRecord)).map(star => addMotion(star, motions));
+  const fresh = dropWrongStars(names.flatMap(name => readJson(`data/${name}`)).map(normalizeStarRecord)).map(star => addMotion(star, motions));
   const prebuilt = readJson('data/preprocessed/manifest.json').files.flatMap(({ file }) => readJson(`data/preprocessed/${file}`));
   assertEqual(prebuilt.length, fresh.length, 'Run "npm run data:preprocess" after changing the data or its rules');
   prebuilt.forEach((star, index) => assertArrayEqual(star, fresh[index], `"npm run data:preprocess" was not run (${star.starId})`));
@@ -138,6 +138,12 @@ test('stars are where the coordinates in their names say', () => {
     assert(offset < 0.8, `${name} is ${offset.toFixed(1)}° off`);
   });
   assert(checked > 1500, `Names with coordinates: ${checked}`);
+});
+
+test('what the newer Gaia list does not confirm is left out', () => {
+  // It was closer than Altair in 2018. In 2022, the star at its place is 9,000 light-years away.
+  assert(!stars.some(star => star.Common_name_of_the_star === 'Gaia DR2 5312099874809857024'), 'No star near the Sun');
+  assert(stars.some(star => star.Common_name_of_the_star === 'Gaia DR2 5692638306546374016'), 'This one is confirmed, with a new number');
 });
 
 test('objects listed twice are merged', () => {
