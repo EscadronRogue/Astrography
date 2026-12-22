@@ -274,6 +274,86 @@ test('names and emblems stand on the region they belong to', () => {
   });
 });
 
+test('emblems are there on small screens too, and names keep a readable size while zooming', () => {
+  const [width, height] = [364, 523];
+  const territories = getRegions({ showTerritories: false }, { empires: EMPIRES });
+  const text = new AreaText(({ text: name, size }) => ({
+    width: name.length * size * 0.6, height: size,
+    getQuads: () => [...name].map((_, index) => ({ x: index * size * 0.6, y: -size / 2, width: size * 0.6, height: size, cell: [0, 0, 1, 1], alpha: 1 }))
+  }));
+  const createCast = createTerritoryCast(SPACE, territories, getRegionBody(territories));
+  text.setAreas(getTerritoryAreas(territories), createCast);
+  const camera = new THREE.PerspectiveCamera(50, width / height, 0.1, 1000);
+  let round = 0;
+  const look = (distance, turn) => {
+    round += 1;
+    camera.position.set(Math.sin(turn), 0.35, Math.cos(turn)).multiplyScalar(distance);
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    camera.updateProjectionMatrix();
+    const project = createProjector(camera, width, height);
+    const view = { now: 1000 * round, width, height, camera, viewer: camera.position, isFlat: false, round: 0, reserved: [], viewKey: `${round}`, project };
+    text.update(view);
+    return { view, names: text.names.filter(({ isWanted }) => isWanted), cast: createCast(camera, width, height) };
+  };
+  const { names } = look(70, 0.3);
+  assert(names.some(({ letters }) => letters.length) && names.some(({ emblem }) => emblem), 'A name and an emblem without zooming in');
+
+  let count = 0;
+  // In and out again, while the map turns.
+  [70, 55, 42, 32, 25, 32, 42, 55, 70, 90, 120, 90, 70].forEach((distance, index) => {
+    const { view, names: shown, cast } = look(distance, 0.3 + 0.25 * index);
+    shown.forEach(({ area, letters, emblem }) => {
+      if (letters.length) {
+        const { point, up, box } = letters[0];
+        const [low, high] = [{}, {}];
+        view.project(...point, low);
+        view.project(...point.map((value, axis) => value + up[axis] * box[3]), high);
+        const size = Math.hypot(high.x - low.x, high.y - low.y);
+        // Letters on a surface that is seen from the side look lower.
+        assert(size > 3 && size < 1.5 * 1.45 * area.maxSize, `Letters of ${size.toFixed(0)} pixels at a distance of ${distance}`);
+      }
+      letters.forEach(({ point, box }, index) => letters.slice(0, index).forEach(other => (
+        assert(Math.hypot(...point.map((value, axis) => value - other.point[axis])) > 0.5 * box[2], 'No letter lies on another one')
+      )));
+      if (!emblem) return;
+      count += 1;
+      const middle = {};
+      const seen = {};
+      view.project(...emblem.points[emblem.points.length >> 1], middle);
+      cast(middle.x, middle.y, seen, true);
+      assert(area.numbers.has(seen.number), 'An emblem stands on its territory');
+      assert(text.isEmblemSeen(emblem, view, cast), 'Nothing hides a part of it');
+    });
+  });
+  assert(count >= 13, `${count} emblems in 13 views`);
+});
+
+test('names on the globe are written anew when zooming makes them too large or too small', () => {
+  const territories = getRegions({ showTerritories: false }, { empires: EMPIRES });
+  const text = new AreaText(({ text: name, size }) => ({
+    width: name.length * size * 0.6, height: size,
+    getQuads: () => [...name].map((_, index) => ({ x: index * size * 0.6, y: -size / 2, width: size * 0.6, height: size, cell: [0, 0, 1, 1], alpha: 1 }))
+  }));
+  text.setAreas(getTerritoryAreas(territories), createTerritoryCast(GLOBE, territories, getRegionBody(territories)));
+  const sizes = [260, 230, 200, 175, 155, 140, 128, 140, 170, 210, 260, 330, 420, 540].flatMap((distance, index) => {
+    const camera = createCamera(GLOBE);
+    camera.position.setLength(distance);
+    camera.updateMatrixWorld();
+    const project = createProjector(camera, WIDTH, HEIGHT);
+    text.update({ now: 1000 * (index + 1), width: WIDTH, height: HEIGHT, camera, viewer: camera.position, isFlat: false, round: 0, reserved: [], viewKey: `${distance} ${index}`, project });
+    return text.names.filter(({ isWanted, letters }) => isWanted && letters.length).map(({ letters }) => {
+      const { point, right, box } = letters[letters.length >> 1];
+      const [low, high] = [{}, {}];
+      project(...point, low);
+      project(...point.map((value, axis) => value + right[axis] * box[3]), high);
+      return Math.hypot(high.x - low.x, high.y - low.y);
+    });
+  });
+  assert(sizes.length >= 10, `${sizes.length} names in 14 views`);
+  assert(Math.max(...sizes) < 60 && Math.min(...sizes) > 7, `Letters have ${Math.min(...sizes).toFixed(0)} to ${Math.max(...sizes).toFixed(0)} pixels`);
+});
+
 test('a selected star shows all of its space and its neighbors', () => {
   const sirius = findStar(stars, 'Sirius A');
   const territories = getRegions({}, { star: sirius });

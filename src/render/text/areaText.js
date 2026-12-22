@@ -7,7 +7,7 @@
  * still runs across its area. When it does not any more, it fades out and a new one fades in at the right place.
  * This only depends on the view, not on whether the map moves, so nothing is left to change when the map stops.
  */
-import { ROW_HEIGHT, findAreaLine, findPatches } from './areaLines.js';
+import { ROW_HEIGHT, findAreaLine, findCircle, findPatches } from './areaLines.js';
 
 const FADE_MS = 280;
 /** Milliseconds between two looks at the view while the map moves. */
@@ -46,7 +46,17 @@ const NET_SIZE = 9;
 const NET_SMOOTHING = 3;
 /** Largest size of an emblem in heights of a letter, its distance from the name as a share of that, smaller sizes, and places along the name. */
 const EMBLEM_SIZE = 3.6;
-const EMBLEM_LIFT = 0.06;
+const EMBLEM_GAP = 0.45;
+/** Radius in pixels of emblems without a name, for areas that are too small for one. */
+const LONE_EMBLEM = Object.freeze({ from: 11, to: 26 });
+/** On ground that bends more than this (as a cosine) emblems only stand if there is no better place. */
+const FLAT_GROUND = 0.8;
+/** So many of these other places are tried. */
+const MORE_PLACES = 6;
+/** Names are written anew when zooming makes them this much smaller or larger than text of their kind should be. */
+const KEPT_SIZES = Object.freeze([0.7, 1.4]);
+/** When this much more of an area can be seen, there may be room for what had to be left out. */
+const MORE_ROOM = 1.5;
 const EMBLEM_SHARES = Object.freeze([1, 0.8, 0.64, 0.5]);
 const EMBLEM_PLACES = Object.freeze([0.5, 0.38, 0.62, 0.26, 0.74]);
 /** Points of an emblem that have to lie in its area. */
@@ -164,9 +174,9 @@ export class AreaText {
     // Names that still fit stay where they are, and all others go around them. Otherwise one name that moves
     // would drive away the next.
     targets.forEach(target => {
-      const { area, patches, all } = target;
+      const { area, own, patches, all } = target;
       const keep = patch => {
-        const name = this.keepName(area, patch, taken, grid, view);
+        const name = this.keepName(area, patch, taken, grid, view, own);
         if (name) markName(name, area);
         return Boolean(name);
       };
@@ -243,7 +253,7 @@ export class AreaText {
   }
 
   /** The name that already stands on a patch, if it still runs across it and no other name is in its way. */
-  keepName(area, patch, taken, grid, view) {
+  keepName(area, patch, taken, grid, view, cast) {
     const fields = new Set(patch);
     const { columns, fieldSize } = grid;
     const sum = patch.reduce(([x, y], field) => [x + field % columns, y + Math.floor(field / columns)], [0, 0]);
@@ -253,6 +263,10 @@ export class AreaText {
     this.names.filter(name => name.area.key === area.key && !name.isWanted).forEach(name => {
       const points = this.getScreenPoints(name, view);
       if (points.length < CHECKS) return;
+      const scale = this.getScale(name, view) / name.scale;
+      const size = name.shownSize * scale;
+      if (size < KEPT_SIZES[0] * Math.min(area.minSize, name.shownSize) || size > KEPT_SIZES[1] * Math.max(area.maxSize, name.shownSize)) return;
+      if (!name.isWhole && patch.length * fieldSize ** 2 > MORE_ROOM * name.room) return;
       const isInside = ({ x, y }) => {
         const field = Math.floor(y / fieldSize) * columns + Math.floor(x / fieldSize);
         return x >= 0 && x < columns * fieldSize && fields.has(field) && !taken[field];
@@ -260,8 +274,8 @@ export class AreaText {
       const inside = points.filter(isInside).length / CHECKS;
       // It may stand on another patch of the area.
       if (inside < MIN_INSIDE) return;
-      // Its emblem has to lie there as well.
-      if (name.emblem && !this.getNetRim(name.emblem, view).every(({ x, y }) => fields.has(Math.floor(y / fieldSize) * columns + Math.floor(x / fieldSize)))) return;
+      // Its emblem has to lie there as well, and not behind another part of the area.
+      if (name.emblem && !this.isEmblemSeen(name.emblem, view, cast, ({ x, y }) => fields.has(Math.floor(y / fieldSize) * columns + Math.floor(x / fieldSize)))) return;
       if (!name.known) Object.assign(name, { known: true, ...this.describe(points, middle, extent) });
       const { offset, length, angle } = this.describe(points, middle, extent);
       const turned = Math.cos(angle - name.angle);
@@ -299,15 +313,19 @@ export class AreaText {
 
   /** Writes a new name across a patch. Returns null if there is no room for it. */
   writeName(area, patch, grid, view, cast) {
-    // Empty rows above the name leave room for an emblem.
-    const { emblemRows = 0 } = area;
-    const layouts = area.rows.map(rows => [...Array(emblemRows).fill(''), ...rows].map(text => this.layoutText({ ...area, text, size: LAYOUT_SIZE })));
-    const line = findAreaLine(patch, grid, {
-      ...area,
-      widths: layouts.map(rows => Math.max(...rows.map(({ width }) => width)) / LAYOUT_SIZE),
-      rows: layouts.map(({ length }) => length)
-    }) ?? (area.isInside ? this.getEmergencyLine(patch, grid, area, layouts[0][0]) : null);
-    if (!line) return null;
+    const find = empty => {
+      const layouts = area.rows.map(rows => [...Array(empty).fill(''), ...rows].map(text => this.layoutText({ ...area, text, size: LAYOUT_SIZE })));
+      const line = findAreaLine(patch, grid, {
+        ...area,
+        widths: layouts.map(rows => Math.max(...rows.map(({ width }) => width)) / LAYOUT_SIZE),
+        rows: layouts.map(({ length }) => length)
+      }) ?? (area.isInside ? this.getEmergencyLine(patch, grid, area, layouts[0][0]) : null);
+      return line && { line, layouts, emptyRows: empty };
+    };
+    // Empty rows above the name leave room for an emblem. Without that much room, the name comes first.
+    const found = find(area.emblemRows ?? 0) ?? (area.emblemRows ? find(0) : null);
+    if (!found) return area.emblemRows ? this.writeEmblem(area, patch, grid, view, cast) : null;
+    const { line, layouts, emptyRows } = found;
     const path = this.layOnSurface(line.points, cast, view, area.smoothing);
     if (!path || !(area.isInside || this.isOnArea(path, area, cast, view))) return null;
 
@@ -345,31 +363,102 @@ export class AreaText {
     const strength = FADING.strengths[0] + (FADING.strengths[1] - FADING.strengths[0]) * share;
     // Around large letters a halo would look like a shadow.
     const halo = 1 - 0.7 * share;
-    const drop = (rows.length - emblemRows) / 2 * ROW_HEIGHT * size;
-    const emblem = emblemRows ? this.placeEmblem(share => getPathPoint(path, lengths, total * share), drop, EMBLEM_SIZE * size, area, cast, view) : null;
-    const name = { area, alpha: 0, letters, path, emblem, strength, halo, shownSize: line.size, rowCount: rows.length, known: false };
+    const [above, below] = [rows.length / 2 - emptyRows, rows.length / 2].map(count => count * ROW_HEIGHT * size + EMBLEM_GAP * size);
+    const placeElsewhere = () => {
+      const reach = (rows.length - emptyRows) * ROW_HEIGHT * line.size / 2 + grid.fieldSize;
+      const places = this.getScreenPoints({ path }, view, path.length);
+      const isFree = field => {
+        const [x, y] = [field % grid.columns, Math.floor(field / grid.columns)].map(value => (value + 0.5) * grid.fieldSize);
+        return places.every(place => Math.abs(place.x - x) > reach || Math.abs(place.y - y) > reach);
+      };
+      return this.layFreeEmblem(area, patch.filter(isFree), grid, view, cast)?.emblem ?? null;
+    };
+    const emblem = !area.emblemRows ? null : this.placeEmblem(
+      share => getPathPoint(path, lengths, total * share), [[above, 1], [-below, -1]], EMBLEM_SIZE * size, area, cast, view
+    ) ?? placeElsewhere();
+    const isWhole = !area.emblemRows || Boolean(emblem);
+    const name = { area, alpha: 0, letters, path, emblem, strength, halo, shownSize: line.size, rowCount: rows.length, scale: out.scale, isWhole, room: patch.length * grid.fieldSize ** 2, known: false };
     this.names.push(name);
     return name;
   }
 
-  /**
-   * Finds a place for an emblem above a name, as large as it fits into the area: above its middle or a little to the
-   * side. `getPoint` gives points of the path from 0 to 1, and `base` is how high the letters reach above it.
-   */
-  placeEmblem(getPoint, base, size, area, cast, view) {
+  /** Marks an area that is too small for its name with nothing but its emblem. */
+  writeEmblem(area, patch, grid, view, cast) {
+    const free = this.layFreeEmblem(area, patch, grid, view, cast);
+    if (!free) return null;
+    const { emblem, path, radius, scale } = free;
+    const name = { area, alpha: 0, letters: [], path, emblem, strength: 1, halo: 0, shownSize: 2 * radius / EMBLEM_SIZE, rowCount: EMBLEM_SIZE, scale, isWhole: false, room: patch.length * grid.fieldSize ** 2, known: false };
+    this.names.push(name);
+    return name;
+  }
+
+  /** Lays an emblem where some fields leave the most room: { emblem, path, radius, scale }, with its radius in pixels, or null. */
+  layFreeEmblem(area, fields, grid, view, cast) {
+    if (!fields.length) return null;
+    const { x, y, radius: room } = findCircle(fields, grid);
+    if (room < LONE_EMBLEM.from) return null;
+    const path = this.layOnSurface(Array.from({ length: CHECKS }, (_, index) => [x + (index / (CHECKS - 1) - 0.5) * room, y]), cast, view, area.smoothing);
     const out = {};
+    if (!path || !view.project(...path[CHECKS >> 1].point, out)) return null;
+    const { scale } = out;
+    const radius = Math.min(room, LONE_EMBLEM.to);
+    const emblem = this.placeEmblem(() => ({ ...path[CHECKS >> 1] }), null, 2 * radius / scale, area, cast, view);
+    return emblem && { emblem, path, radius, scale };
+  }
+
+  /** Pixels per unit of the scene where a name stands. */
+  getScale({ path }, { project, viewer, round }) {
+    const out = {};
+    const [x, y, z] = path[path.length >> 1].point;
+    return project(x + (round ? Math.round((viewer.x - x) / round) * round : 0), y, z, out) ? out.scale : 0;
+  }
+
+  /**
+   * Finds a place for an emblem next to a name, as large as it fits into the area: above or below its middle, or a little
+   * to the side, best where the ground is flat. `getPoint` gives points of the path from 0 to 1, and `edges` are the
+   * heights where the emblem can begin and whether it goes up or down from there. Without them it lies on the path.
+   */
+  placeEmblem(getPoint, edges, size, area, cast, view) {
+    const out = {};
+    const look = point => {
+      out.point = null;
+      if (view.project(...point, out)) cast(out.x, out.y, out, true);
+      return out.point && { point: [...out.point], normal: [...out.normal] };
+    };
+    const isOnFlatGround = ({ point, right, up }, radius) => {
+      const middle = view.isFlat || look(point);
+      return view.isFlat || Boolean(middle) && RIM.every(([x, y], index) => {
+        if (index % 2) return true;
+        const other = look(add(add(point, right, x * radius), up, y * radius));
+        return other && dot(middle.normal, other.normal) > FLAT_GROUND;
+      });
+    };
     const isInside = ({ point, right, up }, radius) => RIM.every(([x, y]) => {
       if (!view.project(...add(add(point, right, x * radius), up, y * radius), out)) return false;
       cast(out.x, out.y, out, false);
       return area.numbers.has(out.number);
     });
+    const others = [];
+    const lay = ({ place, radius }) => {
+      const net = this.layNet(place, radius, cast, view);
+      return this.isEmblemSeen(net, view, cast) ? net : null;
+    };
     for (const share of EMBLEM_SHARES) {
-      for (const at of EMBLEM_PLACES) {
-        const radius = size * share / 2;
-        const place = getPoint(at);
-        place.point = add(place.point, place.up, base + EMBLEM_LIFT * size + radius);
-        if (isInside(place, radius * 1.08)) return this.layNet(place, radius, cast, view);
+      const radius = size * share / 2;
+      for (const [edge, side] of edges ?? [[0, 0]]) {
+        for (const at of edges ? EMBLEM_PLACES : [0.5]) {
+          const place = getPoint(at);
+          place.point = add(place.point, place.up, edge + side * radius);
+          if (!isInside(place, radius * 1.08)) continue;
+          const net = isOnFlatGround(place, radius) ? lay({ place, radius }) : null;
+          if (net) return net;
+          others.push({ place, radius });
+        }
       }
+    }
+    for (const other of others.slice(0, MORE_PLACES)) {
+      const net = lay(other);
+      if (net) return net;
     }
     return null;
   }
@@ -406,10 +495,29 @@ export class AreaText {
       points = smooth(1);
       points = smooth(NET_SIZE);
     }
+    // Smoothing cuts off the edges of the ground. The emblem goes over them.
+    points = points.map((point, index) => {
+      const depth = heights[index] ? dot(add(add(guesses[index], heights[index], 1), point, -1), normal) : 0;
+      return depth > 0 ? add(point, normal, depth) : point;
+    });
     return { points, size: NET_SIZE };
   }
 
-  /** The outermost points of a net on the screen, in eight directions. */
+  /** Whether all of an emblem can be seen. `isInside` can ask more of its outermost points. */
+  isEmblemSeen(net, view, cast, isInside = () => true) {
+    const rim = this.getNetRim(net, view);
+    if (rim.length < 8 || !rim.every(isInside)) return false;
+    if (view.isFlat) return true;
+    const reach = getLength(add(net.points[0], net.points.at(-1), -1)) / 4;
+    const out = {};
+    return rim.every(({ x, y, point }) => {
+      out.point = null;
+      cast(x, y, out, true);
+      return out.point && getLength(add(out.point, point, -1)) < reach;
+    });
+  }
+
+  /** The outermost points of a net in eight directions, as { x, y } on the screen and `point` in the scene. */
   getNetRim({ points, size }, { project, viewer, round }) {
     const last = size - 1;
     const at = (x, y) => points[Math.round((y + 1) / 2 * last) * size + Math.round((x + 1) / 2 * last)];
@@ -417,7 +525,7 @@ export class AreaText {
     return [[-1, 0], [1, 0], [0, -1], [0, 1], [-0.7, -0.7], [0.7, -0.7], [-0.7, 0.7], [0.7, 0.7]].flatMap(([x, y]) => {
       const out = {};
       const point = at(x, y);
-      return project(point[0] + shift, point[1], point[2], out) ? [{ x: out.x, y: out.y }] : [];
+      return project(point[0] + shift, point[1], point[2], out) ? [{ x: out.x, y: out.y, point }] : [];
     });
   }
 

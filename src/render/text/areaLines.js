@@ -270,6 +270,18 @@ export function findAreaLine(patch, { columns: allColumns, fieldSize }, text) {
   return line && { ...line, points: line.points.map(([x, y]) => [x + corner[0] * fieldSize, y + corner[1] * fieldSize]) };
 }
 
+/** The largest circle inside of a patch, as its middle and radius in pixels. */
+export function findCircle(patch, { columns: allColumns, fieldSize }) {
+  const [cut, grid, corner] = cutOut(patch, allColumns);
+  const depths = getDepths(cut, grid);
+  const deepest = cut.reduce((best, field) => (depths[field] > depths[best] ? field : best));
+  return {
+    x: (deepest % grid.columns + corner[0] + 0.5) * fieldSize,
+    y: (Math.floor(deepest / grid.columns) + corner[1] + 0.5) * fieldSize,
+    radius: depths[deepest] * fieldSize
+  };
+}
+
 /** The part of the picture around a patch: its fields there, its size, and its left upper corner. */
 function cutOut(patch, columns) {
   let [left, top, right, bottom] = [Infinity, Infinity, 0, 0];
