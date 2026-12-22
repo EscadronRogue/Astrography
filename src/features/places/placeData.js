@@ -1,6 +1,6 @@
 /**
- * @file The landscape around the Sun: seas with few star systems, continents with many, beaches and plains in
- * between, and the parts of all of them. scripts/findPlaces.mjs finds them in the catalogue.
+ * @file The landscape around the Sun: seas with few star systems, continents with many, shallow water and
+ * coasts in between, and the parts of all of them. scripts/findPlaces.mjs finds them in the catalogue.
  */
 import { fetchWithTimeout } from '../../data/fetchWithTimeout.js';
 import { getBodyNumber } from '../../shared/volumeGrid.js';
@@ -9,43 +9,47 @@ const FILE = 'data/places.json';
 
 /**
  * The zones of the landscape, from the emptiest to the most crowded space. Each lies between two levels of the
- * place map. `setting` and `input` show it on the maps. Bodies have one of the `bodies` colors, and `tints` tell
- * their parts apart. Zones with the same `skin` are drawn as one layer in space: each alone would be too thin.
+ * place map, and the average is the line between water and land. A zone is shown when all of its `settings` are on.
+ * Bodies have one of the `bodies` colors, and `tints` tell their parts apart. Zones with the same `skin` are drawn
+ * as one layer in space: each alone would be too thin.
  */
 export const ZONES = Object.freeze({
-  water: {
-    setting: 'showSeas', input: 'show-seas', from: null, to: 'sea', bodies: ['#3f74c4'],
+  sea: {
+    isWater: true, settings: ['showSeas'], from: null, to: 'sea', bodies: ['#3f74c4'],
     tints: ['#37a6cc', '#8a84e0', '#2f9aa0', '#7fb0f4', '#6f62c8', '#9fc0f0']
   },
-  beach: {
-    setting: 'showPlains', input: 'show-plains', from: 'sea', to: 'average', skin: 'plains', bodies: ['#cdb98c'],
-    tints: ['#e6cf9a', '#b8a68c', '#dcb887', '#c9c4a0', '#e0c4a4', '#b9a878']
+  shelf: {
+    isWater: true, settings: ['showSeas', 'showMargins'], from: 'sea', to: 'average', skin: 'margins', bodies: ['#7cb4dc'],
+    tints: ['#8ccadc', '#76a4dc', '#a0d0e8', '#66b2c8', '#a2bcea', '#84d2d6']
   },
-  plain: {
-    setting: 'showPlains', input: 'show-plains', from: 'average', to: 'land', skin: 'plains', bodies: ['#a3b47c'],
-    tints: ['#b9c98a', '#8fae86', '#c2bf7e', '#9cc09a', '#adb06c']
+  coast: {
+    isWater: false, settings: ['showLand', 'showMargins'], from: 'average', to: 'land', skin: 'margins', bodies: ['#c6b684'],
+    tints: ['#dac692', '#a8b272', '#cfae7c', '#b6c08c', '#e0ca9e']
   },
   land: {
-    setting: 'showLand', input: 'show-land', from: 'land', to: null,
+    isWater: false, settings: ['showLand'], from: 'land', to: null,
     bodies: ['#74a868', '#9db458', '#b5a45e', '#c0a470', '#a3a874'], tints: ['#cdb457', '#54b45a', '#a9cf6a']
   }
 });
 
+/** Settings that show zones, with the names of their inputs. */
+export const ZONE_SETTINGS = Object.freeze({ showSeas: 'show-seas', showMargins: 'show-margins', showLand: 'show-land' });
+
 /**
- * The kinds of places. Oceans, continents and islands are bodies of their own, and so are the coast and the plains
+ * The kinds of places. Oceans, continents and islands are bodies of their own, and so are the shelf and the coast
  * between them. All others are parts of a body: narrow ones, and cores deep inside.
  */
 export const PLACE_TYPES = Object.freeze({
-  ocean: { zone: 'water', isBody: true },
-  sea: { zone: 'water' },
-  gulf: { zone: 'water' },
-  strait: { zone: 'water', isNarrow: true, color: '#6fd2ff' },
-  deep: { zone: 'water', isCore: true, color: '#25407f' },
-  lake: { zone: 'water', isBody: true },
-  coast: { zone: 'beach', isBody: true },
-  beach: { zone: 'beach' },
-  plains: { zone: 'plain', isBody: true },
-  plain: { zone: 'plain' },
+  ocean: { zone: 'sea', isBody: true },
+  sea: { zone: 'sea' },
+  gulf: { zone: 'sea' },
+  strait: { zone: 'sea', isNarrow: true, color: '#6fd2ff' },
+  deep: { zone: 'sea', isCore: true, color: '#25407f' },
+  lake: { zone: 'sea', isBody: true },
+  shelf: { zone: 'shelf', isBody: true },
+  shallows: { zone: 'shelf' },
+  coast: { zone: 'coast', isBody: true },
+  shore: { zone: 'coast' },
   continent: { zone: 'land', isBody: true },
   highlands: { zone: 'land' },
   isthmus: { zone: 'land', isNarrow: true, color: '#e8cf6a' },

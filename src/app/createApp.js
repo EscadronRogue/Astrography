@@ -14,7 +14,7 @@ import { updateViewpointControls } from './viewpointControls.js';
 import { loadStarData } from '../data/loaders/loadStarData.js';
 import { loadConstellationData } from '../features/constellations/constellationDataService.js';
 import { buildAndApplyFilters } from '../features/filters/pipeline/filterPipeline.js';
-import { getPlacePoint, getZone, loadPlaces } from '../features/places/placeData.js';
+import { ZONE_SETTINGS, getPlacePoint, getZone, loadPlaces } from '../features/places/placeData.js';
 import { formatDistance } from '../features/filters/logic/starVisibility.js';
 import { initStarInteractions, selectStar, setupSelectionControls } from '../render/interactions/starInteractions.js';
 import { setTooltipActions } from '../render/interactions/tooltips.js';
@@ -151,7 +151,7 @@ async function selectPlace(ctx, maps, place, clickedMap) {
   state.selectedPlace = place?.name ?? null;
   if (place) {
     document.getElementById('enable-places').checked = true;
-    document.getElementById(getZone(place).input).checked = true;
+    getZone(place).settings.forEach(setting => { document.getElementById(ZONE_SETTINGS[setting]).checked = true; });
     // Where most of it is seen, if the bodies are cut open.
     if (clickedMap?.projection.isSky !== false) document.getElementById('place-height-slider').value = place.height;
     ctx.syncControls();

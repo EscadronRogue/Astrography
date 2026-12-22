@@ -5,7 +5,7 @@
  * `relief` values are natural logarithms of the density compared with the average, as in the place map.
  */
 import { equatorialToCartesian } from '../../shared/celestialFrame.js';
-import { PLACE_TYPES } from './placeData.js';
+import { PLACE_TYPES, ZONES } from './placeData.js';
 
 /** Density → color, from sea to land. */
 const createColors = between => Object.freeze([
@@ -20,18 +20,22 @@ const createColors = between => Object.freeze([
   [2.4, [134, 84, 56]],
   [3.1, [176, 152, 132]]
 ].map(([density, color]) => Object.freeze([Math.log(density), color])));
-/** Space with an average number of stars is dark, or has beaches and plains. */
+/** Space close to the average is dark, or shows shallow water below the average and coasts above it. */
 const COLORS = createColors([[0.7, [35, 40, 48]], [1.35, [44, 50, 54]]]);
-const COLORS_WITH_PLAINS = createColors([
-  [0.7, [186, 168, 124]],
-  [0.85, [164, 150, 110]],
-  [1, [138, 136, 96]],
-  [1.15, [112, 126, 82]],
-  [1.35, [90, 116, 72]]
+const COLORS_WITH_MARGINS = createColors([
+  [0.7, [92, 150, 198]],
+  [0.85, [112, 170, 208]],
+  [1, [136, 190, 216]],
+  [1, [184, 166, 122]],
+  [1.15, [140, 142, 96]],
+  [1.35, [92, 118, 72]]
 ]);
 /** Lines of equal density. */
 const CONTOURS = Object.freeze([0.2, 0.35, 0.5, 1.7, 2, 2.4].map(Math.log));
 const COAST = Object.freeze([222, 232, 240]);
+/** Strength of the coastline, and of the edges of shallow water and coasts if they are shown as well. */
+const COAST_ALPHA = 0.85;
+const EDGE_ALPHA = 0.22;
 const SELECTED_LINE = Object.freeze([255, 214, 138]);
 /** The selected place is lit up this much, but its brightest channel not beyond the limit, or its name would be hard to read. */
 const LIGHT = 1.3;
@@ -43,7 +47,9 @@ const SLICE_SAMPLES = 180;
 /** Directions for which the sky is calculated. */
 const SKY_COLUMNS = 288;
 const SKY_ROWS = 144;
-/** Share of what lies in a direction from which it counts as sea or land. */
+/** A direction with more than half of it below the average is water. */
+const WATER_SHARE = 0.5;
+/** Share of open sea or high land in a direction from which it is shown as such, not as shallow water or coast. */
 const SKY_SHARE = 0.36;
 /** The same for the selected place, which is lit up there. */
 export const CHOSEN_SHARE = 0.24;
@@ -57,8 +63,8 @@ const getLength = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z);
 /** How much a color from a table is lit up. */
 const getLight = (table, color) => Math.min(LIGHT, BRIGHTEST / Math.max(table[color], table[color + 1], table[color + 2]));
 
-export function getReliefColor(value, showPlains = false) {
-  const colors = showPlains ? COLORS_WITH_PLAINS : COLORS;
+export function getReliefColor(value, showMargins = false) {
+  const colors = showMargins ? COLORS_WITH_MARGINS : COLORS;
   if (value <= colors[0][0]) return colors[0][1];
   for (let index = 1; index < colors.length; index += 1) {
     const [end, color] = colors[index];
@@ -74,15 +80,15 @@ export function getReliefColor(value, showPlains = false) {
 const TABLE_START = Math.log(0.05);
 const TABLE_STEPS = 1500;
 const TABLE_SCALE = TABLE_STEPS / (Math.log(3.5) - TABLE_START);
-const [TABLE, TABLE_WITH_PLAINS] = [false, true].map(showPlains => Float32Array.from({ length: TABLE_STEPS * 3 }, (_, index) => (
-  getReliefColor(TABLE_START + (Math.floor(index / 3) + 0.5) / TABLE_SCALE, showPlains)[index % 3]
+const [TABLE, TABLE_WITH_MARGINS] = [false, true].map(showMargins => Float32Array.from({ length: TABLE_STEPS * 3 }, (_, index) => (
+  getReliefColor(TABLE_START + (Math.floor(index / 3) + 0.5) / TABLE_SCALE, showMargins)[index % 3]
 )));
 const findInTable = value => 3 * Math.max(0, Math.min(TABLE_STEPS - 1, Math.floor((value - TABLE_START) * TABLE_SCALE)));
 
 /** The colors as CSS, for the legend. */
-export function getReliefGradient(showPlains = false) {
-  return [0.1, 0.4, 0.69, ...(showPlains ? [0.71, 1, 1.34] : [1]), 1.4, 1.9, 2.4, 3.1].map(density => (
-    `rgb(${getReliefColor(Math.log(density), showPlains).map(channel => Math.round(channel * 1.15)).join(', ')})`
+export function getReliefGradient(showMargins = false) {
+  return [0.1, 0.4, 0.69, ...(showMargins ? [0.71, 0.99, 1.01, 1.34] : [1]), 1.4, 1.9, 2.4, 3.1].map(density => (
+    `rgb(${getReliefColor(Math.log(density), showMargins).map(channel => Math.round(channel * 1.15)).join(', ')})`
   ));
 }
 
@@ -156,16 +162,16 @@ const getLineShare = (value, level, slope, width) => Math.max(0, Math.min(1, wid
  * @param {number} options.height - Of the slice above the Sun.
  * @param {Object} options.origin - The viewpoint, from which only distances between `from` and `to` are shown.
  * @param {boolean} options.showSeas
- * @param {boolean} options.showPlains - Also beaches.
- * @param {boolean} options.showLand - Nothing else is painted.
+ * @param {boolean} options.showLand
+ * @param {boolean} options.showMargins - Also shallow water next to the seas and coasts next to the land, up to the average.
  * @param {Object} [options.chosen] - Another slice at the same height with 1 in the selected place and 0 elsewhere.
  */
-export function paintSlice(image, map, slice, { height, origin, from, to, showSeas, showPlains, showLand, chosen = null }) {
+export function paintSlice(image, map, slice, { height, origin, from, to, showSeas, showMargins, showLand, chosen = null }) {
   const { width, data } = image;
   const { mapRadius, levels } = map;
   const [sea, land] = [Math.log(levels.sea), Math.log(levels.land)];
   const pixel = 2 * mapRadius / width;
-  const table = showPlains ? TABLE_WITH_PLAINS : TABLE;
+  const table = showMargins ? TABLE_WITH_MARGINS : TABLE;
   const toSample = value => (value / mapRadius / 1.02 + 1) / 2 * (slice.size - 1);
   const enlarge = ({ samples, size }) => {
     const large = new Float32Array(width * width);
@@ -195,15 +201,17 @@ export function paintSlice(image, map, slice, { height, origin, from, to, showSe
       if (edge < 0) continue;
       const slope = getSlope(field, index);
       const beyondCoast = Math.max(
-        showSeas ? sea - value : -Infinity,
-        showPlains ? Math.min(value - sea, land - value) : -Infinity,
-        showLand ? value - land : -Infinity
+        showSeas ? (showMargins ? 0 : sea) - value : -Infinity,
+        showLand ? value - (showMargins ? 0 : land) : -Infinity
       );
       edge = Math.min(edge, beyondCoast / Math.max(slope, 1e-4) + 1);
       if (edge < 0) continue;
       let contour = 0;
       for (const level of CONTOURS) contour = Math.max(contour, getLineShare(value, level, slope, 1));
-      const coast = Math.max(getLineShare(value, sea, slope, 1.6), getLineShare(value, land, slope, 1.6)) * (share ? 0.3 : 0.85);
+      const edges = Math.max(getLineShare(value, sea, slope, 1.6), getLineShare(value, land, slope, 1.6));
+      const coast = (share ? 0.3 : 1) * (
+        showMargins ? Math.max(COAST_ALPHA * getLineShare(value, 0, slope, 1.6), EDGE_ALPHA * edges) : COAST_ALPHA * edges
+      );
       const border = share ? getLineShare(share[index], 0.5, getSlope(share, index), 2.4) : 0;
       const color = findInTable(value);
       const light = (1 - 0.22 * contour) * (share ? (share[index] > 0.5 ? getLight(table, color) : BACKGROUND) : 1);
@@ -230,19 +238,20 @@ function walk({ map, origin, from, to }, direction, visit) {
 }
 
 /**
- * What one mostly sees in every direction, as fields over the sky: `water` and `land` with their shares,
+ * What one sees in every direction, as fields over the sky: `below` with the share of space below the average, which
+ * makes it water, `water` and `land` with the shares of open sea and high land,
  * `height` with the mean relief of the stronger one that is shown, `chosen` with the share of the selected place,
  * and `chosenHeight` with its own mean relief.
  *
- * @param {Object} view - { map, origin, from, to, showSeas, showPlains, showLand } with the viewpoint and what is shown.
+ * @param {Object} view - { map, origin, from, to, showSeas, showMargins, showLand } with the viewpoint and what is shown.
  */
 export function getSkyRelief(view, chosen = null) {
-  const { map, origin, from, to, showSeas, showPlains, showLand } = view;
+  const { map, origin, from, to, showSeas, showMargins, showLand } = view;
   const { levels, size, cellSize, radius, mapRadius, numbers, densities } = map;
   const [sea, land] = [Math.log(levels.sea), Math.log(levels.land)];
   const count = SKY_COLUMNS * SKY_ROWS;
   const fields = { water: new Float32Array(count), land: new Float32Array(count), height: new Float32Array(count) };
-  Object.assign(fields, { chosen: new Float32Array(count), chosenHeight: new Float32Array(count) });
+  Object.assign(fields, { below: new Float32Array(count).fill(WATER_SHARE), mapped: new Float32Array(count), chosen: new Float32Array(count), chosenHeight: new Float32Array(count) });
   const isChosen = Uint8Array.from({ length: map.places.length + 1 }, (_, number) => (chosen?.has(number) ? 1 : 0));
   const toCell = value => Math.round((value + radius) / cellSize);
   for (let index = 0; index < count; index += 1) {
@@ -250,7 +259,7 @@ export function getSkyRelief(view, chosen = null) {
       (index % SKY_COLUMNS) / SKY_COLUMNS * 2 * Math.PI,
       (0.5 - (Math.floor(index / SKY_COLUMNS) + 0.5) / SKY_ROWS) * Math.PI
     );
-    let [all, water, waterHeight, ground, groundHeight, own, ownHeight] = [0, 0, 0, 0, 0, 0, 0];
+    let [all, below, water, waterHeight, ground, groundHeight, own, ownHeight] = [0, 0, 0, 0, 0, 0, 0, 0];
     for (let distance = from + cellSize / 2; distance < to; distance += cellSize) {
       const x = origin.x + right * distance;
       const y = origin.y + up * distance;
@@ -263,6 +272,7 @@ export function getSkyRelief(view, chosen = null) {
       const inWater = weight * getSoftStep(sea - height);
       const onLand = weight * getSoftStep(height - land);
       all += weight;
+      below += weight * getSoftStep(-height);
       water += inWater;
       waterHeight += inWater * height;
       ground += onLand;
@@ -271,24 +281,23 @@ export function getSkyRelief(view, chosen = null) {
       own += weight;
       ownHeight += weight * height;
     }
-    if (!all) {
-      // Here the map ends.
-      [fields.water[index], fields.land[index]] = [-1, -1];
-      continue;
-    }
+    // In some directions from other stars there is nothing left of the map.
+    if (!all) continue;
+    fields.mapped[index] = 1;
+    fields.below[index] = below / all;
     fields.water[index] = water / all;
     fields.land[index] = ground / all;
     fields.chosen[index] = own / all;
     fields.chosenHeight[index] = ownHeight / all;
-    const [seen, ashore] = [showSeas ? water : 0, showLand ? ground : 0];
-    fields.height[index] = seen > ashore ? waterHeight / seen : ashore ? groundHeight / ashore : 0;
+    const isSea = below > WATER_SHARE * all;
+    fields.height[index] = isSea ? (water && waterHeight / water) : ground && groundHeight / ground;
   }
   Object.keys(fields).forEach(name => { fields[name] = blurSky(fields[name], SKY_COLUMNS, SKY_ROWS); });
   // Places that are thin or far away fill no direction. They show where one sees the most of them.
   const most = Math.max(...fields.chosen);
   fields.chosenHeight = fields.chosenHeight.map((sum, index) => (fields.chosen[index] > 1e-3 ? sum / fields.chosen[index] : 0));
   if (most) fields.chosen = fields.chosen.map(share => share * Math.max(1, 2 * CHOSEN_SHARE / most));
-  return { ...fields, columns: SKY_COLUMNS, rows: SKY_ROWS, showSeas, showPlains, showLand };
+  return { ...fields, columns: SKY_COLUMNS, rows: SKY_ROWS, showSeas, showMargins, showLand };
 }
 
 /** Takes out the steps of a grid over the sky, evenly on the sphere: near the poles over more columns. */
@@ -311,12 +320,6 @@ export function blurSky(field, columns, rows) {
   return current;
 }
 
-/**
- * The relief where one mostly sees neither sea nor land: beaches in directions with more sea than land, and
- * plains in the others. `lead` is by how much the share of the sea is larger.
- */
-const getMiddleRelief = lead => Math.min(1, Math.abs(lead) / SKY_SHARE) * Math.log(lead > 0 ? 0.71 : 1.34);
-
 /** Paints the relief of the sky into `image`, unrolled by right ascension and declination. */
 export function paintSky(image, fields, hasChosen, opacity) {
   const { width, height, data } = image;
@@ -330,54 +333,55 @@ export function paintSky(image, fields, hasChosen, opacity) {
     }
     return large;
   };
-  const { showSeas, showPlains, showLand } = fields;
-  const [water, land, heights] = [fields.water, fields.land, fields.height].map(enlarge);
+  const { showSeas, showMargins, showLand } = fields;
+  const [water, land, below, heights, mapped] = [fields.water, fields.land, fields.below, fields.height, fields.mapped].map(enlarge);
   const [chosen, chosenHeights] = hasChosen ? [fields.chosen, fields.chosenHeight].map(enlarge) : [null, null];
   const [highestSea, lowestLand, average] = [Math.log(0.69), Math.log(1.36), findInTable(0)];
-  /** How much of a coast at SKY_SHARE covers a pixel, for the larger one of two fields if there is a second one. */
-  const getCoast = (index, right, below, first, second = first) => {
-    const value = Math.max(first[index], second[index]);
-    const slope = getLength(Math.max(first[right], second[right]) - value, Math.max(first[below], second[below]) - value);
-    return getLineShare(value, SKY_SHARE, slope, 1.2);
-  };
+  // Just below and above the average, where the colors change.
+  const [shallowest, lowestCoast] = [Math.log(0.995), Math.log(1.005)];
   for (let index = 0; index < width * height; index += 1) {
-    const right = index + 1 - (index % width === width - 1 ? width : 0);
-    const below = Math.min(index + width, width * height - 1);
-    const [inWater, onLand] = [showSeas && water[index] > SKY_SHARE, showLand && land[index] > SKY_SHARE];
-    const isPlace = inWater || onLand;
-    const isBetween = showPlains && water[index] >= 0 && Math.max(water[index], land[index]) <= SKY_SHARE;
-    // The coast, also where sea and land meet without ordinary space in between.
-    const lead = water[index] - land[index];
-    const leadSlope = getLength(water[right] - land[right] - lead, water[below] - land[below] - lead);
-    const line = Math.max(
-      showPlains || (showSeas && showLand)
-        ? getCoast(index, right, below, water, land)
-        : getCoast(index, right, below, showSeas ? water : land),
-      inWater && onLand ? getLineShare(lead, 0, leadSlope, 1.2) : 0
+    const next = [index + 1 - (index % width === width - 1 ? width : 0), Math.min(index + width, width * height - 1)];
+    const getLine = (field, level) => (
+      getLineShare(field[index], level, getLength(field[next[0]] - field[index], field[next[1]] - field[index]), 1.2)
     );
+    const isWater = below[index] > WATER_SHARE;
+    const share = isWater ? water : land;
+    const isOpen = share[index] > SKY_SHARE;
+    const isMapped = mapped[index] > 0.5;
+    const isPlace = isMapped && (isWater ? showSeas : showLand) && (isOpen || showMargins);
     let color = average;
-    // The mean along a line of sight is flatter than the landscape. This brings back some of its relief.
-    if (isPlace) {
+    if (isPlace && isOpen) {
+      // The mean along a line of sight is flatter than the landscape. This brings back some of its relief.
       const relief = heights[index] * 1.12;
-      color = findInTable(inWater && (!onLand || lead > 0) ? Math.min(relief, highestSea) : Math.max(relief, lowestLand));
-    } else if (isBetween) color = findInTable(getMiddleRelief(lead));
-    let table = isBetween ? TABLE_WITH_PLAINS : TABLE;
+      color = findInTable(isWater ? Math.min(relief, highestSea) : Math.max(relief, lowestLand));
+    } else if (isPlace) {
+      const way = share[index] / SKY_SHARE;
+      color = findInTable(isWater ? mix(shallowest, Math.log(0.71), way) : mix(lowestCoast, Math.log(1.34), way));
+    }
+    // The average is the coastline. Without shallow water and coasts, sea and land have lines of their own.
+    let line = 0;
+    if (isMapped && (isWater ? showSeas : showLand)) {
+      const edge = getLine(share, SKY_SHARE);
+      line = showMargins ? Math.max(getLine(below, WATER_SHARE), EDGE_ALPHA / COAST_ALPHA * edge) : edge;
+      if (isOpen && !showMargins && showSeas && showLand) line = Math.max(line, getLine(below, WATER_SHARE));
+    }
+    let table = isPlace && !isOpen ? TABLE_WITH_MARGINS : TABLE;
     let light = 1;
     let border = 0;
     if (chosen) {
       const isLit = chosen[index] > CHOSEN_SHARE;
       // Something else may fill more of this direction, but what is lit up has its own color.
-      if (isLit) [color, table] = [findInTable(chosenHeights[index]), TABLE_WITH_PLAINS];
+      if (isLit) [color, table] = [findInTable(chosenHeights[index]), TABLE_WITH_MARGINS];
       light = isLit ? getLight(table, color) : BACKGROUND;
-      const chosenSlope = getLength(chosen[right] - chosen[index], chosen[below] - chosen[index]);
+      const chosenSlope = getLength(chosen[next[0]] - chosen[index], chosen[next[1]] - chosen[index]);
       border = getLineShare(chosen[index], CHOSEN_SHARE, chosenSlope, 2.4);
     }
     for (let channel = 0; channel < 3; channel += 1) {
       data[index * 4 + channel] = mix(
-        mix(table[color + channel] * light, SELECTED_LINE[channel], border), COAST[channel], line * (chosen ? 0.2 : 0.8)
+        mix(table[color + channel] * light, SELECTED_LINE[channel], border), COAST[channel], line * (chosen ? 0.2 : COAST_ALPHA)
       );
     }
-    data[index * 4 + 3] = 255 * opacity * (isPlace || isBetween || line > 0 ? 1 : 0.55);
+    data[index * 4 + 3] = 255 * opacity * (isPlace || line > 0 ? 1 : 0.55);
   }
 }
 
@@ -389,12 +393,14 @@ export function lookInDirection(view, direction) {
   const { places, levels } = view.map;
   const [sea, land] = [Math.log(levels.sea), Math.log(levels.land)];
   const shares = new Float32Array(places.length + 1);
-  /** Share of each zone. Of these, `nameless` lie in bodies too small to have a name. */
+  /** Share of open sea and high land. Of these, `nameless` lie in bodies too small to have a name. */
   const [water, ground] = [{ sum: 0, nameless: 0 }, { sum: 0, nameless: 0 }];
   let all = 0;
+  let below = 0;
   walk(view, direction, (number, height, weight) => {
     shares[number] += weight;
     all += weight;
+    below += weight * getSoftStep(-height);
     const inWater = weight * getSoftStep(sea - height);
     const onLand = weight * getSoftStep(height - land);
     water.sum += inWater;
@@ -404,15 +410,14 @@ export function lookInDirection(view, direction) {
     if (height > land) ground.nameless += onLand;
   });
   if (!all) return { body: 0, shares };
-  const isLarge = ({ sum }) => sum > SKY_SHARE * all;
-  const [inWater, onLand] = [view.showSeas && isLarge(water), view.showLand && isLarge(ground)];
-  let zone = null;
-  let nameless = 0;
-  if (inWater && (!onLand || water.sum > ground.sum)) [zone, nameless] = ['water', water.nameless];
-  else if (onLand) [zone, nameless] = ['land', ground.nameless];
-  else if (view.showPlains && !isLarge(water) && !isLarge(ground)) zone = water.sum > ground.sum ? 'beach' : 'plain';
+  const isWater = below > WATER_SHARE * all;
+  const { sum, nameless: small } = isWater ? water : ground;
+  const isOpen = sum > SKY_SHARE * all;
+  const zone = isOpen ? (isWater ? 'sea' : 'land') : isWater ? 'shelf' : 'coast';
+  const nameless = isOpen ? small : 0;
+  const isZoneShown = ZONES[zone].settings.every(setting => view[setting]);
   const sizes = new Float32Array(places.length + 1);
-  if (zone) {
+  if (isZoneShown) {
     places.forEach(({ type, body, number }) => { if (PLACE_TYPES[type].zone === zone) sizes[body] += shares[number]; });
   }
   const largest = Math.max(...sizes);

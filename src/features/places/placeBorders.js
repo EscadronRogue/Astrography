@@ -14,7 +14,7 @@ const DASHES = Object.freeze({ space: Object.freeze([0.75, 0.55]), sky: Object.f
 /** Rounds in which the corners are taken out of a line. */
 const SMOOTHING = 12;
 /** Light-years between a line and the skin below it. */
-const LIFT = 0.18;
+export const LINE_LIFT = 0.18;
 /** Shorter lines are only remains of where three places meet. */
 const MIN_LENGTH = 1.6;
 
@@ -129,10 +129,9 @@ export function getPictureBorders(seen, { columns, rows, wraps = false }, belong
  * Lines on the skin of a body where another part becomes the strongest, as lists of [x, y, z].
  * @param {Object} surface - `points` as x, y, z for every corner, and the `indices` of its triangles.
  * @param {Float32Array} weights - How strong each part is at every corner.
- * @param {number[]} groups - A number for each part. Only parts with the same one have a border.
+ * @param {Function} areApart - Whether there is a line between two parts, given by their positions.
  */
-export function getSkinBorders({ points, indices }, weights, groups) {
-  const count = groups.length;
+export function getSkinBorders({ points, indices }, weights, count, areApart) {
   const strongest = Array.from({ length: weights.length / count }, (_, corner) => {
     let best = 0;
     for (let part = 1; part < count; part += 1) if (weights[corner * count + part] > weights[corner * count + best]) best = part;
@@ -157,7 +156,7 @@ export function getSkinBorders({ points, indices }, weights, groups) {
     const corners = [indices[index], indices[index + 1], indices[index + 2]];
     const crossed = corners
       .map((corner, position) => [corner, corners[(position + 1) % 3]])
-      .filter(([from, to]) => strongest[from] !== strongest[to] && groups[strongest[from]] === groups[strongest[to]])
+      .filter(([from, to]) => strongest[from] !== strongest[to] && areApart(strongest[from], strongest[to]))
       .map(([from, to]) => getCrossing(from, to));
     if (crossed.length === 2) pieces.push(crossed);
     if (crossed.length === 3) {
@@ -171,11 +170,13 @@ export function getSkinBorders({ points, indices }, weights, groups) {
 /**
  * Draws lines in space, given as lists of [x, y, z] in light-years from the Sun.
  * @param {Function} accepts - Whether something is shown at a point.
+ * @param {boolean} [options.isDashed] - Borders inside of a sea or continent are, the coast is not.
  */
-export function buildBorders(lines, accepts, { alpha = 1, renderOrder }) {
+export function buildBorders(lines, accepts, { alpha = 1, isDashed = true, renderOrder }) {
   const origin = getViewpointPosition();
   const segments = new SegmentBuffer();
-  lines.flatMap(line => cutDashes(line, DASHES.space)).filter(dash => dash.every(accepts)).forEach(dash => {
+  const split = isDashed ? line => cutDashes(line, DASHES.space) : line => line.slice(1).map((point, index) => [line[index], point]);
+  lines.flatMap(split).filter(dash => dash.every(accepts)).forEach(dash => {
     segments.pushPolyline(dash.map(([x, y, z]) => new THREE.Vector3(x, y, z).sub(origin)), { color: COLOR, width: WIDTH, alpha: ALPHA * alpha });
   });
   return createLineLayer(segments, { renderOrder });
@@ -194,5 +195,5 @@ export function buildSkyBorders(projection, lines, getPoint) {
 /** Lifts lines a little off a skin, so it does not cut into them. */
 export const liftLines = (lines, skin) => lines.map(line => line.map(point => {
   const place = skin.project(point, skin.getNormal(point), 2);
-  return place ? place.point.map((value, axis) => value + place.normal[axis] * LIFT) : point;
+  return place ? place.point.map((value, axis) => value + place.normal[axis] * LINE_LIFT) : point;
 }));

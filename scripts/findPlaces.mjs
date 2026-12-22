@@ -3,8 +3,8 @@
  *
  * The number of systems around every point is smoothed and compared with the average. Everything below
  * sea level is water, everything above land level is land. What is connected is one body: an ocean, a
- * continent, an island. In between lie a coast with beaches, which is a little emptier than the average, and
- * plains, which are a little more crowded. Bodies have parts, which are volumes inside of them: seas and gulfs around the
+ * continent, an island. The average is the line between water and land: next to the seas, a shelf
+ * of shallow water reaches up to it, and beyond it coasts lead to the land. Bodies have parts, which are volumes inside of them: seas and gulfs around the
  * emptiest points of an ocean, highlands around the most crowded points of a continent, straits and
  * isthmuses where a body is narrow, and at the extremes deeps and mountains.
  */
@@ -21,7 +21,7 @@ const SMOOTHING = 3;
 /** Densities, compared with the average, below which space is water and above which it is land. */
 const SEA_LEVEL = 0.7;
 const LAND_LEVEL = 1.35;
-/** Between them, beaches lie below the average and plains above it. */
+/** Between them, shallow water lies below the average and coasts above it. */
 const AVERAGE = 1;
 /** Parts are only separate when the way between them rises this much above them (natural logarithm of the density). */
 const MIN_DEPTH = 0.45;
@@ -29,8 +29,8 @@ const MIN_DEPTH = 0.45;
 const MIN_SHARE = 0.015;
 /** The same for bodies on their own. Smaller ones are hardly visible on a map. */
 const MIN_BODY_SHARE = 0.001;
-/** Beaches and plains around smaller places have no name of their own. */
-const MIN_PLAIN_SHARE = 0.005;
+/** Shallows and shores around smaller places have no name of their own. */
+const MIN_MARGIN_SHARE = 0.005;
 const SHARES = Object.freeze({ ocean: 0.1, sea: 0.025, continent: 0.05 });
 /** A passage is narrow up to this distance between its middle and the shore, in light-years. */
 const NARROW = 3;
@@ -254,10 +254,10 @@ const KINDS = Object.freeze({
   strait: 'Fretum',
   deep: 'Abyssus',
   lake: 'Lacus',
+  shelf: 'Vada',
+  shallows: 'Vadum',
   coast: 'Ora',
-  beach: 'Litus',
-  plains: 'Planitia',
-  plain: 'Campus',
+  shore: 'Litus',
   continent: 'Terra',
   highlands: 'Montes',
   isthmus: 'Isthmus',
@@ -412,10 +412,10 @@ export function findPlaces(systems, getConstellation) {
     });
   });
 
-  // Between sea and land. Every beach belongs to the sea, and every plain to the land, that is reached first from it.
+  // Between sea and land. Shallows belong to the sea, and shores to the land, that is reached first from them.
   [
-    { types: ['coast', 'beach'], neighbors: ['ocean', 'lake', 'sea', 'gulf'], isIn: index => densities[index] >= SEA_LEVEL && densities[index] < AVERAGE },
-    { types: ['plains', 'plain'], neighbors: ['continent', 'island', 'highlands'], isIn: index => densities[index] >= AVERAGE && densities[index] <= LAND_LEVEL }
+    { types: ['shelf', 'shallows'], neighbors: ['ocean', 'lake', 'sea', 'gulf'], isIn: index => densities[index] >= SEA_LEVEL && densities[index] < AVERAGE },
+    { types: ['coast', 'shore'], neighbors: ['continent', 'island', 'highlands'], isIn: index => densities[index] >= AVERAGE && densities[index] <= LAND_LEVEL }
   ].forEach(({ types: [bodyType, partType], neighbors, isIn }) => {
     const rest = new Set(cells.keys().filter(index => cells[index].isMapped && isIn(index)));
     let region = [];
@@ -443,7 +443,7 @@ export function findPlaces(systems, getConstellation) {
     const main = bodies[0].namesake;
     const body = add(bodyType, main, members, null);
     [...Map.groupBy(members, index => namesakes.get(index))]
-      .filter(([name, own]) => name !== main && own.length / mappedCount >= MIN_PLAIN_SHARE)
+      .filter(([name, own]) => name !== main && own.length / mappedCount >= MIN_MARGIN_SHARE)
       .sort(([, left], [, right]) => right.length - left.length)
       .forEach(([name, own]) => add(partType, name, own, body));
   });

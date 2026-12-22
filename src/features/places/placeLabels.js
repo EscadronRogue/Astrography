@@ -8,7 +8,7 @@ import { getCellIndex } from '../../shared/volumeGrid.js';
 import { PLACE_TYPES, getPlaceMap, getPlaceNumbers } from './placeData.js';
 import { SMALL_SHARE, getBodySkin, getCut, getPartOnSkin, getPlaceOnSky, getSelectedPlace, getView, isShown, lookAround, lookAtSelected } from './placeLayer.js';
 
-const NAME_COLORS = Object.freeze({ water: '#d3e6fb', beach: '#fbf1da', plain: '#f1f5dc', land: '#f6efd8' });
+const NAME_COLORS = Object.freeze({ sea: '#d3e6fb', shelf: '#e2f3fd', coast: '#fbf1da', land: '#f6efd8' });
 /** Strength of names while another place is selected. */
 const BACKGROUND_TEXT = 0.35;
 /** Light-years between two points at which a place is looked for: roughly, and where it matters. */
@@ -149,12 +149,12 @@ function createSpaceCast(filters, camera, width, height, area) {
     let number = 0;
     while (distance < end && !(number = getNumber(distance))) distance += step;
     if (!number) return;
-    out.number = area ? number : getPartOnSkin(cell);
+    out.number = area ? number : getPartOnSkin(cell, filters);
     out.distance = distance;
     if (!isExact) return;
     const hit = [ray.x + ray.right * distance + origin.x, ray.y + ray.up * distance + origin.y, ray.z + ray.back * distance + origin.z];
     const place = area ? map.places.find(({ name }) => name === area.key) : map.places[map.places[number - 1].body - 1];
-    const { skin } = area ? getBodySkin(place) : getBodySkin(place, true);
+    const { skin } = area ? getBodySkin(place, null) : getBodySkin(place, filters);
     const getSteepness = normal => -(normal[0] * ray.right + normal[1] * ray.up + normal[2] * ray.back);
     let ground = skin.project(hit, skin.getNormal(hit), 2) ?? { point: hit, normal: [-ray.right, -ray.up, -ray.back] };
     // The skin lies a little deeper than the cells. Going there straight would lead away from this point of the screen.

@@ -14,7 +14,7 @@ import { getBodyNumber } from '../src/shared/volumeGrid.js';
 import * as THREE from '../src/vendor/three.js';
 
 const places = await loadPlaces();
-const { BOTH, LAND, SEA, ALL, PLAINS } = PLACE_FILTERS;
+const { BOTH, LAND, SEA, ALL, ALL_WATER } = PLACE_FILTERS;
 const getPlace = name => places.find(place => place.name === name);
 /** The place at a position in light-years from the Sun. */
 const getPlaceAt = ([x, y, z]) => places[getBodyNumber(getPlaceMap(), x, y, z) - 1] ?? null;
@@ -117,7 +117,7 @@ test('the pointer finds places', () => {
   const expected = filters => {
     for (let z = 20; z > -20; z -= 0.1) {
       const place = getPlaceAt([0, 0, z]);
-      if (place && filters[getZone(place).setting]) return place;
+      if (place && getZone(place).settings.every(setting => filters[setting])) return place;
     }
     return null;
   };
@@ -234,7 +234,7 @@ test('names stay when the flat map passes its edge', () => {
 });
 
 test('settings can change while names fade', () => {
-  const all = [BOTH, ALL, { ...PLAINS, selectedPlace: 'Ora Boötis' }, { ...BOTH, cutPlaces: true, placeHeight: 3 }, { ...BOTH, selectedPlace: 'Fretum Struve' }, SEA, { ...BOTH, showLand: false, showSeas: false }];
+  const all = [BOTH, ALL, { ...ALL_WATER, selectedPlace: 'Vada Boötis' }, { ...BOTH, cutPlaces: true, placeHeight: 3 }, { ...BOTH, selectedPlace: 'Fretum Struve' }, SEA, { ...BOTH, showLand: false, showSeas: false }];
   all.forEach(before => all.forEach(after => {
     const { text, view, look, change } = createAreaView(SPACE, before);
     look();

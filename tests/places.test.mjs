@@ -29,9 +29,9 @@ import * as THREE from '../src/vendor/three.js';
 
 const stars = loadCatalogue();
 const places = await loadPlaces();
-const { BOTH, LAND, SEA, ALL, PLAINS } = PLACE_FILTERS;
+const { BOTH, LAND, SEA, ALL, ALL_LAND, ALL_WATER } = PLACE_FILTERS;
 const getZoneName = ({ type }) => PLACE_TYPES[type].zone;
-const isWater = place => getZoneName(place) === 'water';
+const isWater = place => getZone(place).isWater;
 const getPlace = name => places.find(place => place.name === name);
 
 test('the map of the seas and continents belongs to the current catalogue', async () => {
@@ -43,7 +43,7 @@ test('what is connected is one place, and parts lie inside of it', () => {
   const bodies = places.filter(({ parent }) => parent === null);
   assertArrayEqual(bodies.map(({ name }) => name), [
     'Oceanus Boötis', 'Terra Sirii', 'Insula 61 Cygni', 'Insula Gliese 440', 'Insula Groombridge 1618', 'Insula Gliese 752',
-    'Ora Boötis', 'Planitia Sirii'
+    'Vada Boötis', 'Ora Sirii'
   ], 'Bodies');
   const bodyOf = new Map(places.map(place => [place.number, getPlacePath(place).at(-1)]));
   const steps = [1, size, size * size];
@@ -97,7 +97,7 @@ test('places have correct Latin names', () => {
 
 test('seas are empty and continents are not', () => {
   const near = stars.filter(({ distance }) => distance <= MAP_RADIUS);
-  const inWater = near.filter(star => getPlaceOfStar(star) && isWater(getPlaceOfStar(star)));
+  const inWater = near.filter(star => getPlaceOfStar(star) && getZoneName(getPlaceOfStar(star)) === 'sea');
   assertArrayEqual(inWater.map(star => star.Common_name_of_the_star), [], 'Stars in the water');
   [['Sirius A', 'Montes Sirii'], ['Tau Ceti', 'Montes Tau Ceti'], ['61 Cygni A', 'Insula 61 Cygni']].forEach(([star, name]) => {
     const path = getPlacePath(getPlaceOfStar(findStar(stars, star))).map(place => place.name);
@@ -241,64 +241,83 @@ test('on the sky, parts of seas and continents do not fall into splinters', () =
   assertEqual(places[getPlaceOnSky(BOTH, direction) - 1].name, deep.name, 'The loneliest point is a part of what one sees');
 });
 
-test('beaches and plains fill the space between sea and land', () => {
+test('the average is the line between water and land', () => {
   const map = getPlaceMap();
   const { numbers, densities, levels, size, cellSize, radius } = map;
-  let [inside, nameless] = [0, 0];
+  let [inside, nameless, water, below] = [0, 0, 0, 0];
   numbers.forEach((number, index) => {
     const position = [Math.floor(index / size / size), Math.floor(index / size) % size, index % size].map(value => value * cellSize - radius);
     if (Math.hypot(...position) > MAP_RADIUS) return;
     inside += 1;
+    if (densities[index] < 0) below += 1;
     if (!number) { nameless += 1; return; }
-    const { from, to } = getZone(places[number - 1]);
+    const place = places[number - 1];
+    const { from, to } = getZone(place);
     // Densities in the file are rounded to about 1 %.
     const density = Math.exp(densities[index]);
-    assert(density > (levels[from] ?? 0) * 0.98 && density < (levels[to] ?? Infinity) * 1.02, `${places[number - 1].name}: ${density}`);
+    assert(density > (levels[from] ?? 0) * 0.98 && density < (levels[to] ?? Infinity) * 1.02, `${place.name}: ${density}`);
+    assert(isWater(place) ? density < 1.02 : density > 0.98, `${place.name} is ${isWater(place) ? 'water' : 'land'}`);
+    if (isWater(place)) water += 1;
   });
   assert(nameless / inside < 0.01, `Hardly anything is left (${(nameless / inside * 100).toFixed(1)} %)`);
-  assertEqual(ZONES.beach.to, ZONES.plain.from, 'Beaches are next to the sea, plains next to the land');
-  places.filter(({ type }) => type === 'beach').forEach(({ name }) => (
-    assert(['Mare', 'Sinus'].some(kind => getPlace(name.replace('Litus', kind))), `${name} belongs to a sea`)
+  assert(water / inside > 0.5, 'There is more water than land');
+  assertEqual(ZONES.shelf.to, ZONES.coast.from, 'Shallow water ends where the coast begins');
+  places.filter(({ type }) => type === 'shallows').forEach(({ name }) => (
+    assert(['Mare', 'Sinus'].some(kind => getPlace(name.replace('Vadum', kind))), `${name} belongs to a sea`)
   ));
-  places.filter(({ type }) => type === 'plain').forEach(({ name }) => (
-    assert(['Montes', 'Insula'].some(kind => getPlace(name.replace('Campus', kind))), `${name} belongs to land`)
+  places.filter(({ type }) => type === 'shore').forEach(({ name }) => (
+    assert(['Montes', 'Insula'].some(kind => getPlace(name.replace('Litus', kind))), `${name} belongs to land`)
   ));
 
-  // On the sky nothing stays dark, and names and colors agree.
+  // On the sky nothing stays dark, names and colors agree, and there is about as much water as in space.
   const view = getView(ALL);
   const [width, height] = [96, 48];
   const image = { width, height, data: new Uint8ClampedArray(width * height * 4) };
   paintSky(image, getSkyRelief(view), false, 1);
-  const count = { water: 0, beach: 0, plain: 0, land: 0 };
-  let [same, unnamed] = [0, 0];
+  const count = { sea: 0, shelf: 0, coast: 0, land: 0 };
+  let [same, unnamed, wet, sky] = [0, 0, 0, 0];
   for (let index = 0; index < width * height; index += 1) {
-    const number = getPlaceOnSky(ALL, toDirection((index % width + 0.5) / width * 24, 90 - (Math.floor(index / width) + 0.5) / height * 180));
+    const direction = toDirection((index % width + 0.5) / width * 24, 90 - (Math.floor(index / width) + 0.5) / height * 180);
+    const number = getPlaceOnSky(ALL, direction);
     assertEqual(image.data[index * 4 + 3], 255, 'Every direction has a color');
     // Some tiny seas and islands have no name.
     if (!number) { unnamed += 1; continue; }
-    const [red, green, blue] = image.data.slice(index * 4, index * 4 + 3);
-    const zone = getZoneName(places[number - 1]);
-    count[zone] += 1;
-    if (zone === 'water' ? blue > red : zone === 'beach' ? red > 1.02 * green && red > blue : green > blue) same += 1;
+    const [red, , blue] = image.data.slice(index * 4, index * 4 + 3);
+    const place = places[number - 1];
+    count[getZoneName(place)] += 1;
+    sky += Math.cos(direction.dec);
+    if (isWater(place)) wet += Math.cos(direction.dec);
+    if (isWater(place) === blue > red) same += 1;
   }
   Object.entries(count).forEach(([zone, number]) => assert(number > 0.05 * width * height, `${zone}: ${number}`));
   assert(unnamed / (width * height) < 0.005, `Nearly all have a name (${unnamed} do not)`);
-  assert(same / (width * height) > 0.8, `Colors tell what it is (${same} of ${width * height})`);
-  const { seen } = lookAround(PLAINS);
-  assert(seen.some(number => number) && seen.every(number => !number || getZone(places[number - 1]).setting === 'showPlains'), 'Alone, they are where nothing else is');
+  assert(same / (width * height) > 0.95, `Water is blue and land is not (${same} of ${width * height})`);
+  assertClose(wet / sky, below / inside, 0.06, 'As much water as in space');
+  [[ALL_WATER, true], [ALL_LAND, false]].forEach(([filters, wants]) => {
+    const { seen } = lookAround(filters);
+    assert(seen.some(number => number && getZoneName(places[number - 1]) === (wants ? 'shelf' : 'coast')), 'Each switch shows its half');
+    assert(seen.every(number => !number || isWater(places[number - 1]) === wants), wants ? 'Only water' : 'Only land');
+  });
 
-  // In space they are one layer in one piece.
-  const layers = getSolids(buildPlaceBodies(PLAINS, null));
-  assertEqual(layers.length, 1, 'One layer');
-  const { index: { array: indices }, attributes: { position } } = layers[0].children[1].geometry;
-  const roots = Uint32Array.from({ length: position.count }, (_, corner) => corner);
-  const find = corner => { let root = corner; while (roots[root] !== root) root = roots[root] = roots[roots[root]]; return root; };
-  for (let corner = 0; corner < indices.length; corner += 1) roots[find(indices[corner])] = find(indices[corner - corner % 3]);
-  const sizes = new Map();
-  roots.forEach((_, corner) => sizes.set(find(corner), (sizes.get(find(corner)) ?? 0) + 1));
-  const [largest] = [...sizes.values()].sort((left, right) => right - left);
-  assert(largest / position.count > 0.6, `It is not torn (${[...sizes.values()]})`);
-  assertEqual(getSolids(buildPlaceBodies(PLAINS, getPlace('Planitia Sirii'))).length, 1, 'It stays when a part of it is lit up');
+  // In space they are one layer in one piece, also if only one half of it is shown.
+  [[ALL, 0.6], [ALL_WATER, 0.6], [ALL_LAND, 0.6]].forEach(([filters, share]) => {
+    const isLayer = ({ children }) => children[1].geometry.getAttribute('position').count;
+    const names = places.filter(place => place.parent === null && !getZone(place).skin && getZone(place).settings.every(setting => filters[setting]));
+    const solids = getSolids(buildPlaceBodies(filters, null));
+    assertEqual(solids.length, names.length + 1, 'Every body, and one layer');
+    const layer = solids.at(-1);
+    assert(isLayer(layer) > 1000, 'With a form');
+    const { index: { array: indices }, attributes: { position } } = layer.children[1].geometry;
+    const roots = Uint32Array.from({ length: position.count }, (_, corner) => corner);
+    const find = corner => { let root = corner; while (roots[root] !== root) root = roots[root] = roots[roots[root]]; return root; };
+    for (let corner = 0; corner < indices.length; corner += 1) roots[find(indices[corner])] = find(indices[corner - corner % 3]);
+    const sizes = new Map();
+    roots.forEach((_, corner) => sizes.set(find(corner), (sizes.get(find(corner)) ?? 0) + 1));
+    const [largest] = [...sizes.values()].sort((left, right) => right - left);
+    assert(largest / position.count > share, `It is not torn (${[...sizes.values()]})`);
+  });
+  assert(getBodySkin(getPlace('Ora Sirii'), ALL).coasts.length > 0, 'A line where water meets land');
+  assertEqual(getBodySkin(getPlace('Ora Sirii'), ALL_LAND).coasts.length, 0, 'None without water');
 });
 
 test('a selected place is lit up on the sky in its own color', () => {
@@ -308,7 +327,7 @@ test('a selected place is lit up on the sky in its own color', () => {
     const lit = seen.filter(number => number === place.number).length;
     assert(lit > 10 && lit < seen.length, `${place.name} is seen somewhere (${lit})`);
   });
-  const colors = ['Litus Persei', 'Campus Tau Ceti', 'Fretum Struve'].map(name => {
+  const colors = ['Vadum Persei', 'Litus Tau Ceti', 'Fretum Struve'].map(name => {
     const relief = getSkyRelief(getView(ALL), getPlaceNumbers(getPlace(name)));
     const image = { width: relief.columns, height: relief.rows, data: new Uint8ClampedArray(relief.columns * relief.rows * 4) };
     paintSky(image, relief, true, 1);
@@ -316,9 +335,9 @@ test('a selected place is lit up on the sky in its own color', () => {
     assert(relief.chosen[best] > CHOSEN_SHARE, name);
     return image.data.slice(best * 4, best * 4 + 3);
   });
-  assert(colors[0][0] > colors[0][1] && colors[0][1] > colors[0][2], `Sand (${colors[0]})`);
-  assert(colors[1][1] > colors[1][0] && colors[1][1] > colors[1][2], `Grass (${colors[1]})`);
-  assert(colors[2][2] > colors[2][0], `Water (${colors[2]})`);
+  assert(colors[0][2] > colors[0][0] && colors[0][1] > 1.4 * colors[2][1], `Light blue (${colors[0]})`);
+  assert(colors[1][0] > colors[1][2] && colors[1][1] > colors[1][2], `Sand and grass (${colors[1]})`);
+  assert(colors[2][2] > 1.5 * colors[2][0], `Blue (${colors[2]})`);
 });
 
 test('the relief has the colors of an atlas', () => {
@@ -338,20 +357,23 @@ test('the relief has the colors of an atlas', () => {
     paintSlice(image, map, slice, { height: 0, origin: { x: 0, y: 0, z: 0 }, from: 0, to: 20, ...shown });
     return image.data;
   };
-  const [sea, land, both, plains, all] = [SEA, LAND, BOTH, PLAINS, ALL].map(({ showLand, showSeas, showPlains }) => paint({ showLand, showSeas, showPlains }));
-  let [seaCount, landCount, plainCount] = [0, 0, 0];
+  const [sea, land, both, water, ground, all] = [SEA, LAND, BOTH, ALL_WATER, ALL_LAND, ALL]
+    .map(({ showLand, showSeas, showMargins }) => paint({ showLand, showSeas, showMargins }));
+  let [seaCount, landCount, marginCount] = [0, 0, 0];
   for (let index = 0; index < width * width; index += 1) {
     const [inSea, onLand] = [sea[index * 4 + 3] === 255, land[index * 4 + 3] === 255];
     assert(!(inSea && onLand), 'Either sea or land');
     assertEqual(both[index * 4 + 3] === 255, inSea || onLand, 'Both together');
-    const isPlain = plains[index * 4 + 3] === 255;
-    assert(!isPlain || !(inSea || onLand), 'Plains are somewhere else');
-    if (isPlain || inSea || onLand) assertEqual(all[index * 4 + 3], 255, 'Everything together');
-    if (isPlain) plainCount += 1;
+    const [isWet, isDry] = [water[index * 4 + 3] === 255, ground[index * 4 + 3] === 255];
+    // Exactly at the average, a pixel can belong to both.
+    if (inSea) assert(isWet && !isDry, 'The sea is water');
+    if (onLand) assert(isDry && !isWet, 'The land is not');
+    if (isWet || isDry) assertEqual(all[index * 4 + 3], 255, 'Everything together');
+    if ((isWet || isDry) && !inSea && !onLand) marginCount += 1;
     if (inSea) seaCount += 1;
     if (onLand) landCount += 1;
   }
-  assert(seaCount > 300 && landCount > 300 && plainCount > 300, `There is some of each (${seaCount}, ${landCount}, ${plainCount})`);
+  assert(seaCount > 300 && landCount > 300 && marginCount > 300, `There is some of each (${seaCount}, ${landCount}, ${marginCount})`);
 });
 
 /** Solid bodies among the things that buildPlaceBodies() returns. */
