@@ -243,13 +243,59 @@ test('names in the 3D map stay calm while it turns', () => {
     sum += shown.size;
   }
   assert(sum / 300 > 20, `Enough names are shown (${(sum / 300).toFixed(0)})`);
-  assert(changes < 150, `Few names come and go: ${changes} in 300 frames`);
+  // Half a turn brings most of the 150 stars to the front once and behind others once.
+  assert(changes < 1.6 * labels.length, `Few names come and go: ${changes} changes in 300 frames`);
 
   const boxes = layout.items.filter(item => item.isShown).map(({ label }) => layout.getState(label).box);
   boxes.forEach((a, index) => boxes.slice(index + 1).forEach(b => {
     const width = Math.min(a.right, b.right) - Math.max(a.left, b.left);
     const height = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
     assert(width < 25 || height < 9, 'Names hardly touch');
+  }));
+});
+
+test('text changes while the 3D map moves, and not when it stops', () => {
+  const getView = createTurningView();
+  let whileMoving = 0;
+  let afterwards = 0;
+  for (let seed = 1; seed <= 25; seed += 1) {
+    const random = createRandom(seed * 15485863);
+    const stars = Array.from({ length: 120 }, (_, index) => ({
+      x: random() * 40 - 20, y: random() * 30 - 15, z: random() * 40 - 20,
+      text: `Star ${index}`, note: '12.3 LY', size: 12, radius: 3 + random() * 6, star: {}, stars: []
+    }));
+    const layout = new SpaceLayout(layoutText);
+    layout.setGroups([[], stars]);
+    let before = null;
+    const countChanges = frame => {
+      layout.update(getView(Math.min(frame, 60) * 0.02, 1000 + frame * 16, frame > 0 && frame <= 60, stars));
+      const shown = new Set(layout.items.filter(item => item.isShown).map(({ label }) => label.text));
+      const changes = before ? [...shown].filter(text => !before.has(text)).length + [...before].filter(text => !shown.has(text)).length : 0;
+      before = shown;
+      return changes;
+    };
+    for (let frame = 0; frame <= 60; frame += 1) whileMoving += countChanges(frame);
+    for (let frame = 61; frame <= 121; frame += 1) afterwards += countChanges(frame);
+  }
+  assert(whileMoving > 400, `Names follow the movement (${whileMoving} changes)`);
+  assert(afterwards < 0.05 * whileMoving, `Nothing is left to change afterwards (${afterwards} changes)`);
+});
+
+test('text around the view of a sky map comes first', () => {
+  const { layout } = createSkyLayout('flat map', 900, 13);
+  layout.isInView = ({ x, y }) => Math.abs(x) < 30 && Math.abs(y) < 20;
+  layout.extendTo(3);
+  assert(layout.isReady(3) && !layout.isComplete(), 'The rest of the map can wait');
+  assert(layout.items.length > 20 && layout.items.every(({ label }) => layout.isInView(label)), 'Only what can be seen');
+  const early = layout.items.slice();
+  layout.complete();
+  assert(layout.isComplete() && layout.items.length > 3 * early.length, 'Then it follows');
+  assert(early.every((item, index) => layout.items[index] === item), 'And changes nothing of what is there');
+  assert(layout.items.slice(early.length).some(({ appearsAt }) => appearsAt <= 1), 'It is also there when the viewer zooms out');
+  const lines = layout.items.map(item => getMiddleLine(layout, item, 3));
+  lines.forEach(({ points, half }, index) => lines.slice(index + 1).forEach(other => {
+    const reach = 0.85 * (half + other.half);
+    assert(!points.some(a => other.points.some(b => Math.abs(a.x - b.x) < reach && Math.hypot(a.x - b.x, a.y - b.y) < reach)), 'Without overlaps');
   }));
 });
 

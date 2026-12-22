@@ -12,7 +12,11 @@ import { DISTANCE_PER_ATLAS } from './glyphAtlas.js';
 import { MIN_STAR_RADIUS_PX, VIEW_SHADER } from '../mapStyle.js';
 import { CENTERED, MAX_BEND, getTextOrigin } from './labelGeometry.js';
 
-const FLOATS_PER_GLYPH = 25;
+const FLOATS_PER_GLYPH = 26;
+/** Seconds in which text that comes late fades in. */
+export const FADE_IN = 0.3;
+/** For text that has always been there. */
+const LONG_AGO = -1000;
 const HALO_COLOR = new THREE.Color(0x090d19);
 const NO_LIMIT = 1e6;
 /** A zoom that no map gets below. */
@@ -32,10 +36,11 @@ const VERTEX_SHADER = `
   attribute vec4 ink;
   attribute vec4 place;
   attribute vec3 growth;
-  // Strength of the halo, how fast the text fades while the viewer zooms in, and 1 for text that never fades.
-  attribute vec3 tone;
+  // Strength of the halo, how fast the text fades while the viewer zooms in, 1 for text that never fades, and when it came.
+  attribute vec4 tone;
   uniform float unit;
   uniform float zoom;
+  uniform float time;
   uniform float crowd;
   uniform float starScale;
   varying vec2 vCell;
@@ -47,6 +52,7 @@ const VERTEX_SHADER = `
     vHalo = mix(tone.x, 1.0, crowd);
     vCell = mix(cell.xy, cell.zw, position.xy);
     vInk = ink;
+    vInk.a *= clamp((time - tone.w) / ${FADE_IN.toFixed(3)}, 0.0, 1.0);
     vec2 text = box.xy + position.xy * box.zw;
     float turn = place.w > 9.0 ? 0.0 : place.w;
 
@@ -151,6 +157,8 @@ export function createTextUniforms({ starScale }) {
     /** Scene units per CSS pixel, where the ground is closest to the viewer. */
     unit: { value: 1 },
     zoom: { value: 1 },
+    /** Seconds since the first text. */
+    time: { value: 0 },
     /** From 0 for a map with room to 1 for one full of stars. */
     crowd: { value: 0 },
     starScale
@@ -188,8 +196,10 @@ export class TextMesh {
     this.renderOrder = renderOrder;
   }
 
+  /** Makes room for so many letters and keeps those that are there. */
   reserve(count) {
     if (count <= this.capacity) return;
+    const old = this.buffer?.array;
     this.capacity = Math.max(256, Math.ceil(count * 1.5));
     this.group.clear();
     this.geometry?.dispose();
@@ -198,7 +208,8 @@ export class TextMesh {
     geometry.setIndex([0, 1, 2, 0, 2, 3]);
     this.buffer = new THREE.InstancedInterleavedBuffer(new Float32Array(this.capacity * FLOATS_PER_GLYPH), FLOATS_PER_GLYPH);
     this.buffer.setUsage(THREE.DynamicDrawUsage);
-    [['anchor', 3, 0], ['box', 4, 3], ['cell', 4, 7], ['ink', 4, 11], ['place', 4, 15], ['growth', 3, 19], ['tone', 3, 22]]
+    if (old) this.buffer.array.set(old);
+    [['anchor', 3, 0], ['box', 4, 3], ['cell', 4, 7], ['ink', 4, 11], ['place', 4, 15], ['growth', 3, 19], ['tone', 4, 22]]
       .forEach(([name, size, offset]) => {
         geometry.setAttribute(name, new THREE.InterleavedBufferAttribute(this.buffer, size, offset));
       });
@@ -211,20 +222,27 @@ export class TextMesh {
   }
 
   /**
-   * Replaces the text. Each item is { label, side, alpha, appearsAt, isFirm }: `side` is one
-   * of SIDES, `appearsAt` the zoom from which it is shown, and firm text does not fade with
-   * the zoom or the distance.
+   * Replaces the text. Each item is { label, side, alpha, appearsAt, bornAt, isFirm }: `side` is
+   * one of SIDES, `appearsAt` the zoom from which it is shown, `bornAt` the time at which it
+   * begins to fade in, and firm text does not fade with the zoom or the distance.
    */
   setItems(items) {
-    const layouts = items.map(({ label }) => (label.layout ??= this.atlas.layoutText(label)));
-    this.count = layouts.reduce((sum, layout) => sum + layout.getQuads().length, 0);
+    this.count = 0;
+    this.addItems(items);
     this.group.visible = this.count > 0;
-    if (!this.count) return;
-    this.reserve(this.count);
+  }
 
-    const { array } = this.buffer;
-    let offset = 0;
-    items.forEach(({ label, side = CENTERED, alpha = 1, appearsAt = ALWAYS, isFirm = false }, index) => {
+  addItems(items) {
+    const layouts = items.map(({ label }) => (label.layout ??= this.atlas.layoutText(label)));
+    const first = this.count;
+    this.count += layouts.reduce((sum, layout) => sum + layout.getQuads().length, 0);
+    if (this.count === first) return;
+    this.reserve(this.count);
+    this.group.visible = true;
+
+    const { array, updateRange } = this.buffer;
+    let offset = first * FLOATS_PER_GLYPH;
+    items.forEach(({ label, side = CENTERED, alpha = 1, appearsAt = ALWAYS, bornAt = LONG_AGO, isFirm = false }, index) => {
       const layout = layouts[index];
       const origin = getTextOrigin(label, layout, side);
       const { r, g, b } = hexToUnitRgb(label.color, '#ffffff');
@@ -236,14 +254,18 @@ export class TextMesh {
           r, g, b, alpha * quad.alpha,
           side[0], side[1], label.radius ?? 0, label.turn ?? 10,
           label.growth ?? 0, appearsAt, label.maxScale ?? NO_LIMIT,
-          label.halo ?? 1, label.fade ?? 0, isFirm ? 1 : 0
+          label.halo ?? 1, label.fade ?? 0, isFirm ? 1 : 0, bornAt
         ], offset);
         offset += FLOATS_PER_GLYPH;
       });
     });
     this.geometry.instanceCount = this.count;
+    // Only what changed goes to the graphics card, together with changes it has not received yet (a count of -1 means it has).
+    const start = first * FLOATS_PER_GLYPH;
+    const from = updateRange.count < 0 ? start : Math.min(start, updateRange.offset);
+    const to = updateRange.count < 0 ? offset : Math.max(offset, updateRange.offset + updateRange.count);
+    Object.assign(updateRange, { offset: from, count: to - from });
     this.buffer.needsUpdate = true;
-    this.buffer.updateRange.count = offset;
   }
 
   dispose() {

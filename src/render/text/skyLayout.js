@@ -5,6 +5,9 @@
  * or moving a map can never make text jump or vanish. Zoom is divided into
  * steps. Text that has a place at one step keeps it at all later ones, where
  * there is more room, so zooming in only ever adds text.
+ *
+ * Each step first places the text around the current view, so that it is there without
+ * delay. The rest of the sky follows later.
  */
 import { NAME_GAP, getCrowding, getMinorZoom } from '../mapStyle.js';
 import {
@@ -110,6 +113,8 @@ export class SkyLayout {
   reset({ groups, discs, unit, minZoom, getRadius }) {
     Object.assign(this, { discs, unit, getRadius });
     this.waiting = groups.flat();
+    /** The last step at which a label was tried. */
+    this.triedAt = new Map();
     this.discNumbers = new Map();
     this.crowding = getCrowding(discs.length);
     /** Text that may cover stars rather than be left out. */
@@ -119,26 +124,45 @@ export class SkyLayout {
     /** The step being worked on. */
     this.step = null;
     this.nextStep = Math.floor(Math.log(minZoom) / Math.log(ZOOM_STEP) + 1e-6);
+    /** The first step at which only text around the view has been tried. */
+    this.openStep = this.nextStep;
+    this.isInView = () => true;
   }
 
-  /** Whether all text up to a zoom has been placed. */
+  /** Whether all text around the view has been placed up to a zoom. */
   isReady(zoom) {
     return !this.waiting.length || ZOOM_STEP ** this.nextStep * FADE_START > zoom;
   }
 
+  /** Whether that is true for the text of the whole map. */
+  isComplete() {
+    return !this.waiting.length || this.openStep >= this.nextStep;
+  }
+
   /**
-   * Places the text for all steps up to a zoom, or as much of it as it can until
-   * `deadline` (on the clock of performance.now()). Returns whether there is more text than before.
+   * Places the text around the view for all steps up to a zoom, or as much of it as it can
+   * until `deadline` (on the clock of performance.now()).
    */
   extendTo(zoom, deadline = Infinity) {
-    const before = this.items.length;
+    if (this.isReady(zoom)) return;
+    // What can be seen is more urgent than the rest of the map.
+    if (this.step && this.step.number < this.nextStep) this.step = null;
     while (!this.isReady(zoom)) {
-      this.step ??= this.startStep(ZOOM_STEP ** this.nextStep);
-      if (!this.continueStep(this.step, deadline)) break;
+      this.step ??= this.startStep(this.nextStep, this.isInView);
+      if (!this.continueStep(this.step, deadline)) return;
       this.step = null;
       this.nextStep += 1;
     }
-    return this.items.length > before;
+  }
+
+  /** Does the same for the rest of the map. */
+  complete(deadline = Infinity) {
+    while (!this.isComplete()) {
+      this.step ??= this.startStep(this.openStep, () => true);
+      if (this.step.candidates.length && !this.continueStep(this.step, deadline)) return;
+      this.step = null;
+      this.openStep += 1;
+    }
   }
 
   /** Scene units per pixel of a label's text. */
@@ -157,39 +181,42 @@ export class SkyLayout {
     return { zoom, unit, size, ...grid };
   }
 
-  startStep(appearsAt) {
+  startStep(number, isWanted) {
+    const candidates = this.waiting.filter(label => (this.triedAt.get(label) ?? -Infinity) < number && isWanted(label.places?.[0] ?? label));
+    if (!candidates.length) return { number, candidates, next: 0, known: [] };
+    const appearsAt = ZOOM_STEP ** number;
     const grid = this.createGrid(appearsAt * FADE_START);
     return {
       ...grid,
+      number,
+      candidates,
       appearsAt,
       text: new Uint8Array(grid.count),
       discs: this.markDiscs(grid),
       known: this.items.slice(),
-      left: [],
       next: 0
     };
   }
 
   /** Returns whether the step is finished. */
   continueStep(step, deadline) {
-    const { known, left, appearsAt } = step;
-    for (; step.next < known.length + this.waiting.length; step.next += 1) {
+    const { number, known, candidates, appearsAt } = step;
+    for (; step.next < known.length + candidates.length; step.next += 1) {
       if (step.next % LABELS_PER_CHECK === 0 && performance.now() > deadline) return false;
       if (step.next < known.length) {
         this.markText(step, known[step.next]);
         continue;
       }
-      const label = this.waiting[step.next - known.length];
+      const label = candidates[step.next - known.length];
+      this.triedAt.set(label, number);
       const side = this.findSide(step, label);
-      if (!side) {
-        left.push(label);
-        continue;
-      }
+      if (!side) continue;
       const item = { label, side, appearsAt };
       this.markText(step, item);
       this.items.push(item);
+      this.triedAt.set(label, Infinity);
     }
-    this.waiting = left;
+    this.waiting = this.waiting.filter(label => this.triedAt.get(label) !== Infinity);
     return true;
   }
 

@@ -7,7 +7,7 @@ import { getGlyphAtlas } from './glyphAtlas.js';
 import { SIDES } from './labelGeometry.js';
 import { SkyLayout, ZOOM_STEP } from './skyLayout.js';
 import { SpaceLayout } from './spaceLayout.js';
-import { TextMesh, createTextUniforms } from './textMesh.js';
+import { FADE_IN, TextMesh, createTextUniforms } from './textMesh.js';
 
 /** Kinds of text. Those listed first get their place first. */
 const SOURCES = Object.freeze(['main-stars', 'directions', 'constellations', 'scale', 'stars', 'connections']);
@@ -15,6 +15,8 @@ const SOURCES = Object.freeze(['main-stars', 'directions', 'constellations', 'sc
 /** Milliseconds per frame for giving text its place: after a change, and while the map is looked at. */
 const CHANGE_BUDGET = 40;
 const FRAME_BUDGET = 6;
+
+const getKey = ({ label }) => label.key ?? label.text;
 
 /**
  * Labels are { x, y, z, text, size, color } with optional
@@ -86,9 +88,14 @@ class MapText {
     });
   }
 
+  /** Items of the layout with everything that decides how strong they are. */
+  getDrawnItems(items) {
+    return items.map(item => ({ ...item, alpha: (item.alpha ?? 1) * item.label.source.opacity * (item.label.alpha ?? 1) }));
+  }
+
   draw(items) {
     this.isDrawn = true;
-    this.mesh.setItems(items.map(item => ({ ...item, alpha: (item.alpha ?? 1) * item.label.source.opacity * (item.label.alpha ?? 1) })));
+    this.mesh.setItems(this.getDrawnItems(items));
   }
 
   drawFocus() {
@@ -116,6 +123,8 @@ export class SkyText extends MapText {
     super(placement, starUniforms);
     this.layout = new SkyLayout(surface, label => this.atlas.layoutText(label));
     this.view = null;
+    this.drawnCount = 0;
+    this.fadesUntil = 0;
   }
 
   /**
@@ -124,49 +133,81 @@ export class SkyText extends MapText {
    * @param {number} view.zoom
    * @param {number} view.minZoom
    * @param {Function} view.getRadius - (size, zoom) → drawn radius of a star in pixels.
+   * @param {Function} view.isInView - Whether a scene position is in or near the view.
    * @returns {boolean} Whether it has to be called again soon.
    */
   update(view) {
+    const { now } = view;
     const isNew = this.isStale || view.unit !== this.view?.unit || view.minZoom !== this.view?.minZoom;
     this.view = view;
     this.uniforms.crowd.value = getCrowdShare(this.discs.length);
     this.uniforms.unit.value = view.unit / view.zoom;
     this.uniforms.zoom.value = view.zoom;
+    this.uniforms.time.value = this.getTime(now);
     if (isNew) {
       this.isStale = false;
       this.isFocusStale = true;
       this.isDrawn = false;
+      if (!this.isReplacing) this.known = new Set(this.layout.items.filter(({ appearsAt }) => appearsAt <= view.zoom).map(getKey));
+      /** While the new text is not there yet, the old one stays. */
+      this.isReplacing = true;
       this.layout.reset({ ...view, groups: this.collectGroups(), discs: this.discs });
     }
-    this.place(view.zoom, performance.now() + (isNew ? CHANGE_BUDGET : FRAME_BUDGET));
-    return !this.layout.isReady(view.zoom);
+    this.layout.isInView = view.isInView;
+    this.layout.extendTo(view.zoom, performance.now() + (isNew ? CHANGE_BUDGET : FRAME_BUDGET));
+    this.drawPlaced(now);
+    if (this.isFocusStale) this.drawFocus();
+    return !this.layout.isReady(view.zoom) || now < this.fadesUntil;
+  }
+
+  /** Seconds, small enough for the graphics card. */
+  getTime(now) {
+    this.startTime ??= now;
+    return (now - this.startTime) / 1000;
+  }
+
+  /** Draws text that got its place since the last time. What can be seen at once fades in, unless it was there before. */
+  drawPlaced(now) {
+    const { items } = this.layout;
+    if (this.isReplacing && !this.layout.isReady(this.view.zoom)) return;
+    const first = this.isReplacing ? 0 : this.drawnCount;
+    if (first === items.length && this.isDrawn) return;
+    for (let index = first; index < items.length; index += 1) {
+      const item = items[index];
+      if (item.appearsAt > this.view.zoom || (this.isReplacing && this.known.has(getKey(item)))) continue;
+      item.bornAt = this.getTime(now);
+      this.fadesUntil = now + FADE_IN * 1000;
+    }
+    if (this.isDrawn && first > 0) this.mesh.addItems(this.getDrawnItems(items.slice(first)));
+    else this.draw(items);
+    this.drawnCount = items.length;
+    this.isReplacing = false;
+    this.isFocusStale = true;
+  }
+
+  /**
+   * Works on text that cannot be seen yet: that of the rest of the map, and that of the next
+   * zoom step, so it is there when the viewer gets to it.
+   */
+  prepareNext() {
+    const next = this.view.zoom * ZOOM_STEP;
+    const deadline = performance.now() + FRAME_BUDGET;
+    if (this.layout.isComplete()) this.layout.extendTo(next, deadline);
+    else this.layout.complete(deadline);
+    this.drawPlaced(this.view.now);
+    return !this.layout.isReady(next) || !this.layout.isComplete();
+  }
+
+  /** Places all text that can be seen at once and ends all fades, for a picture of the map. */
+  finish() {
+    this.layout.extendTo(this.view.zoom);
+    this.drawPlaced(this.view.now);
+    this.uniforms.time.value += FADE_IN;
   }
 
   getFocusSide(label) {
     const place = this.layout.items.find(item => item.label === label);
     return place?.side ?? this.layout.getSideInside(label, this.view.zoom);
-  }
-
-  /** Works on the text of the next step, so it is there when the viewer zooms in. Nothing of it can be seen yet. */
-  prepareNext() {
-    const next = this.view.zoom * ZOOM_STEP;
-    this.place(next, performance.now() + FRAME_BUDGET);
-    return !this.layout.isReady(next);
-  }
-
-  place(zoom, deadline) {
-    if (this.layout.extendTo(zoom, deadline)) this.isDrawn = false;
-    // Until the most important text is back in place after a change, the old one stays.
-    if (!this.isDrawn && this.layout.isReady(this.view.zoom)) {
-      this.draw(this.layout.items);
-      this.isFocusStale = true;
-    }
-    if (this.isFocusStale) this.drawFocus();
-  }
-
-  /** Places all text at once, for a picture of the map. */
-  finish() {
-    this.place(this.view.zoom, Infinity);
   }
 
   findStarAt(x, y, view) {

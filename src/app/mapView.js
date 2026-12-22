@@ -20,6 +20,8 @@ const HOVERED_COLOR = '#f2f5fb';
 const MAIN_STAR_COUNT = 15;
 /** Pixels, more than any star at the edge of the globe needs. */
 const STAR_LIFT = 30;
+/** What is closer to the middle than this share of the view counts as in view, with some space around it. */
+const NEAR_VIEW = 0.75;
 
 export class MapView {
   /**
@@ -280,6 +282,8 @@ export class MapView {
     const zoom = this.view.getZoom();
     const map = { starCount: this.starSet.size, mapSize: this.view.getMapSize() };
     const starScale = getStarScale({ ...map, zoom });
+    const project = this.view.getProjector(this.camera, width, height);
+    const point = {};
     return {
       width,
       height,
@@ -287,7 +291,9 @@ export class MapView {
       minZoom: this.view.getMinZoom(),
       unit: this.view.getUnit(),
       reference: this.view.getDepths().reference,
-      project: this.view.getProjector(this.camera, width, height),
+      project,
+      isInView: ({ x, y, z }) => this.view.getVisibility(x, y, z) > 0.5 && project(x, y, z, point) &&
+        Math.abs(point.x / width - 0.5) < NEAR_VIEW && Math.abs(point.y / height - 0.5) < NEAR_VIEW,
       viewKey: [...this.camera.matrixWorld.elements, width, height].join(),
       now: performance.now(),
       firstStar: this.state.selectedStarData,
