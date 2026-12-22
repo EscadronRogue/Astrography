@@ -63,14 +63,17 @@ test('a preset starts from the defaults and leaves the page as it is', () => {
   form.get('enable-save-presets').checked = true;
   form.get('enable-density-filter').checked = true;
   form.get('max-distance-slider').value = '70';
-  applyPreset(form, PRESETS.find(({ id }) => id === 'crystal'));
-  assert(form.get('show-territories').checked && form.get('territory-color-star').checked, 'What it says');
-  assertEqual(Number(form.get('territory-gap-slider').value), 30, 'Amounts too');
+  applyPreset(form, PRESETS.find(({ id }) => id === 'night-sky'));
+  assert(form.get('show-constellation-overlay').checked && form.get('stars-shown-visible').checked, 'What it says');
+  assertEqual(Number(form.get('max-distance-slider').value), 100, 'Amounts too');
   assert(!form.get('enable-density-filter').checked, 'Nothing is left of what was there before');
-  assertEqual(form.get('max-distance-slider').value, '20', 'Everything else is as usual');
+  assert(!form.get('show-star-names').checked, 'What is switched off as well');
   assert(!form.get('map-globe').checked && form.get('enable-save-presets').checked, 'Hidden maps stay hidden');
   applyPreset(form, PRESETS.find(({ id }) => id === 'clouds'));
   assert(form.get('dust-cloud-leo').checked, 'All clouds have one name');
+  assertEqual(form.get('max-distance-slider').value, '20', 'Back to the usual distance');
+  const withEmpires = PRESETS.filter(preset => { applyPreset(form, preset); return form.get('show-empires').checked; });
+  assertArrayEqual(withEmpires.map(({ id }) => id), ['empires'], 'Empires are only on their own map');
 });
 
 test('every change can be undone and done again', () => {

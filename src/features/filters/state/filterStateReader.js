@@ -39,6 +39,7 @@ export function readFilterState(form) {
     color: choice('color'),
     opacity: choice('opacity'),
     starOpacity: percent('star-opacity'),
+    showStarNames: isOn('show-star-names'),
     starNameOpacity: percent('star-name-opacity'),
     showDistanceInLabels: isOn('show-distance-in-labels'),
     stellarClassStarSizes: byClass('star-size'),

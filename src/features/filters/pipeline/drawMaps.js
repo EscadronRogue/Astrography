@@ -291,7 +291,7 @@ export function drawMaps(ctx, { filters, cloudMap, stars, connections, route, sk
     drawPlanes(map, filters, atSun);
     drawScale(map, filters);
     map.setStarOpacity(filters.starOpacity);
-    map.setStarNameOpacity(filters.starNameOpacity);
+    map.setStarNameOpacity(filters.showStarNames ? filters.starNameOpacity : 0);
     map.setStars(isSky ? skyStars : stars, names, getStarStrength(map.projection, arePlacesShown(filters) ? null : territories, filters));
     drawConnections(map, isSky ? skyConnections : connections, filters);
     drawRoute(map, route, isSky ? skyStars : stars, filters);

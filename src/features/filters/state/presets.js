@@ -3,17 +3,17 @@
  * `images/presets/` are made from them by scripts/makePresetPictures.mjs.
  */
 const PLAIN_SKY = Object.freeze({ 'show-constellation-boundaries': false, 'show-constellation-names': false });
+/** For maps on which there is a lot to see without the names of stars. */
+const NAMELESS = Object.freeze({ ...PLAIN_SKY, 'show-star-names': false });
 
 export const PRESETS = Object.freeze([
   { id: 'stars', title: 'Nearby Stars', settings: {} },
-  { id: 'landscape', title: 'Seas and Land', settings: { ...PLAIN_SKY, 'enable-places': true } },
-  { id: 'relief', title: 'Cut Open', settings: { ...PLAIN_SKY, 'enable-places': true, 'show-margins': true, 'cut-places': true } },
-  { id: 'countries', title: 'Countries', settings: { ...PLAIN_SKY, 'show-territories': true, 'show-empires': false } },
-  { id: 'crystal', title: 'Crystal', settings: { ...PLAIN_SKY, 'show-territories': true, 'show-empires': false, 'territory-gap-slider': 30, 'territory-color-star': true } },
-  { id: 'empires', title: 'Empires', settings: PLAIN_SKY },
-  { id: 'network', title: 'Network', settings: { ...PLAIN_SKY, 'enable-connections': true } },
-  { id: 'clouds', title: 'Gas Clouds', settings: { ...PLAIN_SKY, 'dust-clouds': true } },
-  { id: 'night-sky', title: 'Night Sky', settings: { 'max-distance-slider': 100, 'stars-shown-visible': true, 'show-constellation-overlay': true } }
+  { id: 'landscape', title: 'Seas and Land', settings: { ...NAMELESS, 'enable-places': true } },
+  { id: 'relief', title: 'Cut Open', settings: { ...NAMELESS, 'enable-places': true, 'show-margins': true, 'cut-places': true } },
+  { id: 'network', title: 'Network', settings: { ...PLAIN_SKY, 'enable-connections': true, 'show-connection-distances': false } },
+  { id: 'clouds', title: 'Gas Clouds', settings: { ...NAMELESS, 'dust-clouds': true } },
+  { id: 'night-sky', title: 'Night Sky', settings: { 'max-distance-slider': 100, 'stars-shown-visible': true, 'show-constellation-overlay': true, 'show-star-names': false } },
+  { id: 'empires', title: 'Empires', settings: { ...NAMELESS, 'show-empires': true } }
 ]);
 
 /** What a preset leaves alone: which maps there are, and how the page works. */

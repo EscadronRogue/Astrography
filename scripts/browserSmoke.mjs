@@ -209,7 +209,7 @@ const TESTS = {
       },
       async 'finds settings, explains words, and switches a layer on with its controls'(user) {
         const { page } = user;
-        await user.get('settings-search').fill('crystal');
+        await user.get('settings-search').fill('gas cl');
         assert(await page.locator('.preset:visible').count() === 1, 'The search does not find a preset');
         await user.get('settings-search').fill('voronoi');
         assert(await page.locator('.panel-title:visible').allInnerTexts().then(titles => titles.join() === 'Star Cells'), 'The search does not find the cells');

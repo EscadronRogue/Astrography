@@ -85,6 +85,8 @@ export const SETTINGS = Object.freeze([
       {
         id: 'panel-names',
         title: 'Star Names',
+        layer: 'show-star-names',
+        isOn: true,
         words: 'labels',
         controls: [check('show-distance-in-labels', 'With distance', true), opacity('star-name-opacity', 100)],
         more: [slot('name-sizes')]
@@ -201,7 +203,6 @@ export const SETTINGS = Object.freeze([
         id: 'panel-empires',
         title: 'Empires',
         layer: 'show-empires',
-        isOn: true,
         about: 'The cells of their stars form one territory.',
         words: 'star empires territory emblem flag',
         controls: [slot('empire-list'), slot('empire-editor'), opacity('empire-opacity', 65, { min: 10 })]
